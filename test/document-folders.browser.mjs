@@ -85,7 +85,7 @@ try{
   const expected='2026.09.20 Договор № 1_МТ Иванова А. И. (МТ).docx';
   await r.getByText(expected,{exact:true}).waitFor();
   assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'filenames fit mobile');
-  if(shotDir){await r.locator('.docs-filenames').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
+  if(shotDir){await r.locator('[data-out]').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
   const pending=r.waitForEvent('download');await r.locator('[data-make="contract"]').click();
   const download=await pending;assert.equal(download.suggestedFilename(),expected);assert.equal(await download.failure(),null);
   await r.locator('[data-back]').click();

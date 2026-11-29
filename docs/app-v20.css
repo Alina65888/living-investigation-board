@@ -433,3 +433,9 @@ li.ok{background:#eaf2e6;color:#2f6239;font-weight:700}
 .task-delete{color:#983d35!important;font-size:13px!important;white-space:nowrap;min-height:40px}.my-top .task-delete{margin-left:auto}.kan-tags .task-delete{order:10;margin-left:auto}.task-primary-actions .task-delete{margin-left:auto}
 
 .budget-table-grant{min-width:1220px}.budget-table-grant [data-budget-requested]{text-align:right}
+
+.docs-export-list { display: grid; gap: 0; }
+.doc-export-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.doc-export-row > div:first-child { min-width: 0; flex: 1 1 16rem; }
+.doc-export-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .doc-export-row .docs-buttons { width: 100%; } }

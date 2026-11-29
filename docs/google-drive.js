@@ -1,4 +1,4 @@
-import {apiUrl,hosted} from './workspace-store.js?v=70';
+import {apiUrl,hosted} from './workspace-store.js?v=71';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){
@@ -16,6 +16,29 @@ export async function saveToDrive(blob,name,project,year){
  const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(new Error('Не удалось прочитать файл.'));r.readAsDataURL(blob);});
  return api('upload',{project,year:String(year),name,content});
 }
+// Route each generated file to the one destination selected by the administrator.
+export async function deliverDocument(destination, blob, name, project, year) {
+  if (destination === 'computer') {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(link.href);
+      link.remove();
+    }, 2000);
+    return 'Скачивание началось: ' + name;
+  }
+  if (destination !== 'drive') throw new Error('Выберите, куда сохранить документ.');
+  const result = await saveToDrive(blob, name, project, year);
+  if (result.skipped) {
+    throw new Error('Для этого проекта за ' + year + ' год не привязана папка. Откройте «Документы → Google Диск» и выберите папку проекта.');
+  }
+  if (!result.id) throw new Error('Google Диск не подтвердил сохранение файла.');
+  return 'Файл сохранён на Google Диске: ' + name;
+}
+
 export function openDriveManager({folders,flush,toast}){
  const dialog=document.createElement('dialog');dialog.style.cssText='max-width:680px;width:calc(100% - 32px);max-height:85vh;overflow:auto;border:1px solid #ddd;border-radius:20px;padding:24px';dialog.setAttribute('aria-label','Google Диск');
  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
@@ -25,7 +48,7 @@ export function openDriveManager({folders,flush,toast}){
   dialog.innerHTML='<p>Проверяю подключение…</p><button class="btn" data-close>Закрыть</button><p data-error role="alert"></p>';dialog.querySelector('[data-close]').onclick=()=>dialog.close();
   const s=await api('status');if(!dialog.isConnected)return;
   const projects=folders.filter(f=>f.organization==='МАНТ');
-  dialog.innerHTML=`<div class="home-panel-head"><h2>Google Диск</h2><button class="btn" data-close>Закрыть</button></div><p>${s.connected?'Подключён: '+esc(s.account):'Google Диск не подключён'}</p><p><a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(s.root)}">Общая папка МАНТ ↗</a></p>${!s.configured?'<p class="docs-warn">На сервере ещё не настроен секретный ключ Google. Добавьте его в закрытые настройки хостинга по инструкции server/GOOGLE-DRIVE.md.</p>':`<p>Google запрашивает доступ ко всему Диску. Сайт использует его для работы внутри папки МАНТ. Файлы не удаляются и не перезаписываются. <a href="privacy.html" target="_blank" rel="noopener">Какие данные получает и хранит приложение</a>.</p><button class="btn primary" data-connect>${s.connected?'Подключить заново / другой аккаунт':'Подключить Google Диск'}</button>${s.connected?' <button class="btn" data-disconnect>Отключить от сайта</button>':''}`}<h3>Папки проектов</h3><p>После привязки при скачивании договора, акта, счёта, УПД, платёжного поручения, сметы или реестра копия сохраняется в папку проекта. Изменения сметы на Диске пока не загружаются на сайт.</p>${(s.bindings||[]).map((b,i)=>`<p>${esc(projects.find(f=>f.id===b.project)?.name||b.project)} · ${esc(b.year)} — <a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(b.folder)}">${esc(b.name)}</a> <button class="btn ghost" data-unbind="${i}">Отвязать</button></p>`).join('')}${s.connected?`<form data-bind class="docs-grid"><label class="field"><span>Проект МАНТ</span><select name="project" required>${projects.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label><label class="field"><span>Год</span><input name="year" type="number" min="2000" max="9999" value="2026" required></label><label class="field wide"><span>Ссылка на папку проекта внутри МАНТ</span><input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…"></label><button class="btn primary" type="submit">Привязать папку</button></form>`:''}<p data-error role="alert" class="docs-warn"></p><small>В тестовом режиме Google подключение действует до 7 дней. При истечении доступа подключитесь заново. Отключение от сайта не удаляет файлы и не отзывает разрешение в Google-аккаунте.</small>`;
+  dialog.innerHTML=`<div class="home-panel-head"><h2>Google Диск</h2><button class="btn" data-close>Закрыть</button></div><p>${s.connected?'Подключён: '+esc(s.account):'Google Диск не подключён'}</p><p><a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(s.root)}">Общая папка МАНТ ↗</a></p>${!s.configured?'<p class="docs-warn">На сервере ещё не настроен секретный ключ Google. Добавьте его в закрытые настройки хостинга по инструкции server/GOOGLE-DRIVE.md.</p>':`<p>Google запрашивает доступ ко всему Диску. Сайт использует его для работы внутри папки МАНТ. Файлы не удаляются и не перезаписываются. <a href="privacy.html" target="_blank" rel="noopener">Какие данные получает и хранит приложение</a>.</p><button class="btn primary" data-connect>${s.connected?'Подключить заново / другой аккаунт':'Подключить Google Диск'}</button>${s.connected?' <button class="btn" data-disconnect>Отключить от сайта</button>':''}`}<h3>Папки проектов</h3><p>Чтобы сохранить документ в привязанную папку проекта, нажмите «Сохранить на Google Диск». Изменения сметы на Диске пока не загружаются на сайт.</p>${(s.bindings||[]).map((b,i)=>`<p>${esc(projects.find(f=>f.id===b.project)?.name||b.project)} · ${esc(b.year)} — <a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(b.folder)}">${esc(b.name)}</a> <button class="btn ghost" data-unbind="${i}">Отвязать</button></p>`).join('')}${s.connected?`<form data-bind class="docs-grid"><label class="field"><span>Проект МАНТ</span><select name="project" required>${projects.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label><label class="field"><span>Год</span><input name="year" type="number" min="2000" max="9999" value="2026" required></label><label class="field wide"><span>Ссылка на папку проекта внутри МАНТ</span><input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…"></label><button class="btn primary" type="submit">Привязать папку</button></form>`:''}<p data-error role="alert" class="docs-warn"></p><small>В тестовом режиме Google подключение действует до 7 дней. При истечении доступа подключитесь заново. Отключение от сайта не удаляет файлы и не отзывает разрешение в Google-аккаунте.</small>`;
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
   dialog.querySelector('[data-connect]')?.addEventListener('click',()=>run(async()=>{await flush();const r=await api('connect',{});location.assign(r.url);}));
   dialog.querySelector('[data-disconnect]')?.addEventListener('click',()=>run(async()=>{await api('disconnect',{});await render();}));

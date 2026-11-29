@@ -1,23 +1,25 @@
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=70';
-import {saveToDrive} from './google-drive.js?v=70';
-import * as G from './docgen.js?v=70';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=70';
-import {estimateDocx,registryDocx} from './project-docx.js?v=70';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=70';
-import {importBudgetDocx} from './project-budget-import.js?v=70';
-import {resolveSourcePrice} from './pearl-budget.js?v=70';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=71';
+import {hosted} from './workspace-store.js?v=71';
+import {deliverDocument} from './google-drive.js?v=71';
+import * as G from './docgen.js?v=71';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=71';
+import {estimateDocx,registryDocx} from './project-docx.js?v=71';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=71';
+import {importBudgetDocx} from './project-budget-import.js?v=71';
+import {resolveSourcePrice} from './pearl-budget.js?v=71';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
-function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
 export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate',persist,flush,back,remove,onView,createDeal,openDeal,openParties,toast}){
  if(synchronizeProjectDocuments(data))persist();
  let selected=new Set(),busy=false;
+ const canUseDrive=hosted && folder.organization==='МАНТ';
  const card=()=>projectCard(folder,e.year);
  const customer=()=>data.parties.find(p=>p.id===e.customerId);
  const save=()=>{e.updatedAt=new Date().toISOString();persist();};
  const links=()=>budgetItemLinks(e,data.deals);
- main.innerHTML=`<div class="main-scroll docs-page budget-page"><button class="btn ghost" data-budget-back>← ${esc(folder.name)}</button><div class="page-head"><div><small>${esc(folder.organization)} · ${esc(projectCode(folder))} · <span data-doc-save>Сохранено</span></small><h1>${view==='register'?'Реестр документов':'Смета проекта'}</h1><p>${esc(folder.name)} · ${esc(e.year)}</p></div><button class="btn primary" data-budget-download>${view==='register'?'Скачать реестр':'Скачать смету'} .docx</button></div><div class="docs-tabs"><button data-budget-view="estimate" class="${view==='estimate'?'active':''}">1. Смета</button><button data-budget-view="deals">2. Договоры</button><button data-budget-view="register" class="${view==='register'?'active':''}">3. Реестр</button></div>
+ main.innerHTML=`<div class="main-scroll docs-page budget-page"><button class="btn ghost" data-budget-back>← ${esc(folder.name)}</button><div class="page-head"><div><small>${esc(folder.organization)} · ${esc(projectCode(folder))} · <span data-doc-save>Сохранено</span></small><h1>${view==='register'?'Реестр документов':'Смета проекта'}</h1><p>${esc(folder.name)} · ${esc(e.year)}</p></div><div class="docs-buttons"><button type="button" class="btn primary" data-budget-download data-destination="computer">Скачать на компьютер</button>
+ ${canUseDrive?'<button type="button" class="btn" data-budget-drive data-destination="drive">Сохранить на Google Диск</button>':''}</div></div><div class="docs-tabs"><button data-budget-view="estimate" class="${view==='estimate'?'active':''}">1. Смета</button><button data-budget-view="deals">2. Договоры</button><button data-budget-view="register" class="${view==='register'?'active':''}">3. Реестр</button></div>
  <details class="home-panel" ${!e.items.length?'open':''}><summary>Оформление и реквизиты</summary><div class="docs-grid">
  ${field(e,'year','Год проекта','number')}<label class="field"><span>Наша организация</span><select data-budget-field="customerId"><option value="">Выберите организацию</option>${data.parties.filter(p=>p.own&&p.kind==='org').map(p=>`<option value="${esc(p.id)}" ${p.id===e.customerId?'selected':''}>${esc(G.partyShortTitle(p))}</option>`).join('')}</select><small>Реестр включает договоры этой организации в папке проекта за выбранный год. <button class="link" data-budget-parties>Добавить или изменить организацию</button></small></label>
  <label class="field"><span>Вид сметы</span><select data-budget-format>${[['competition','Субсидия'],['grant','Грант']].map(([k,title])=>`<option value="${k}" ${(e.format==='grant'?'grant':'competition')===k?'selected':''}>${title}</option>`).join('')}</select></label>${field(e,'heading','Заголовок сметы')}
@@ -29,7 +31,8 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  main.querySelector('[data-budget-parties]').onclick=openParties;
  main.querySelector('[data-budget-delete]').onclick=remove;
  main.querySelectorAll('[data-budget-view]').forEach(b=>b.onclick=()=>b.dataset.budgetView==='deals'?back():onView(b.dataset.budgetView));
- const error=s=>{const el=main.querySelector('[data-budget-error]');el.hidden=!s;el.textContent=s;};
+ const errorPanel=main.querySelector('[data-budget-error]');
+ const error=message=>{errorPanel.hidden=!message;errorPanel.textContent=message;};
  const summary=()=>{
   const total=G.sumItems(e.items),deals=projectDeals(e,data.deals),contractTotal=G.sumItems(deals.flatMap(d=>d.items||[])),difference=Math.round((total-contractTotal)*100)/100;
   main.querySelector('[data-budget-summary]').innerHTML=`<div class="budget-totals"><span>Смета <b>${G.money(total)} ₽</b></span><span>По договорам <b>${G.money(contractTotal)} ₽</b></span><span>${difference<0?'Превышение':'Остаток'} <b>${G.money(Math.abs(difference))} ₽</b></span></div>${e.format==='grant'?`<p>Софинансирование: <b>${G.money(cofinancingTotal(e.items))} ₽</b> · Запрашиваемая сумма: <b>${G.money(total-cofinancingTotal(e.items))} ₽</b></p>`:''}${card().amount!==undefined&&card().amount!==''?`<p>Сумма по карточке проекта: <b>${G.money(card().amount)} ₽</b> · Разница со сметой: ${G.money(Number(card().amount)-total)} ₽</p>`:''}<small>Договоры учитываются по папке, году и выбранной организации. Сумма договора считается один раз.</small>`;
@@ -103,6 +106,36 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
   content.querySelectorAll('[data-reg-type]').forEach(el=>el.onchange=()=>{e.registerTypes=[...content.querySelectorAll('[data-reg-type]:checked')].map(x=>x.dataset.regType);save();renderRegister();});
   content.querySelectorAll('[data-budget-deal]').forEach(b=>b.onclick=()=>openDeal(b.dataset.budgetDeal));
  }
- main.querySelector('[data-budget-download]').onclick=async ev=>{if(busy)return;busy=true;ev.target.disabled=true;error('');try{if(!e.customerId)throw new Error('Выберите нашу организацию в разделе «Оформление и реквизиты».');if(!/^\d{4}$/.test(String(e.year)))throw new Error('Укажите год проекта.');await flush();const blob=view==='register'?await registryDocx(e,data.deals,data.parties,customer()):await estimateDocx({...estimateWithProjectCard(e,folder),officialName:e.officialName,externalCustomer:e.externalCustomer},customer());const name=projectDocumentFilename(view==='register'?'register':'estimate',folder,e.year);download(blob,name);toast('Документ готов');try{const result=await saveToDrive(blob,name,folder.id,e.year);if(!result.skipped)toast('Документ сохранён на Google Диске');}catch(err){error('Файл скачан, но копия на Google Диске не сохранена: '+err.message);}}catch(err){error(err.message);}finally{busy=false;ev.target.disabled=false;}};
+ const exportButtons=main.querySelectorAll('[data-destination]');
+ exportButtons.forEach(button=>{
+  button.onclick=async()=>{
+   if (busy) return;
+   busy=true;
+   exportButtons.forEach(b=>b.disabled=true);
+   error('');
+   try {
+    await flush();
+    if (!e.customerId) throw new Error('Выберите нашу организацию в разделе «Оформление и реквизиты».');
+    const year=e.year;
+    if (!/^\d{4}$/.test(String(year))) throw new Error('Укажите год проекта.');
+    const isRegister=view==='register';
+    const name=projectDocumentFilename(isRegister?'register':'estimate',folder,year);
+    const blob=isRegister
+      ? await registryDocx(e,data.deals,data.parties,customer())
+      : await estimateDocx({...estimateWithProjectCard(e,folder),officialName:e.officialName,externalCustomer:e.externalCustomer},customer());
+    toast(await deliverDocument(button.dataset.destination,blob,name,folder.id,year));
+   } catch (err) {
+    if (errorPanel.isConnected) {
+     error(err.message);
+     errorPanel.scrollIntoView({block:'nearest'});
+    } else {
+     toast(err.message);
+    }
+   } finally {
+    busy=false;
+    exportButtons.forEach(b=>b.disabled=false);
+   }
+  };
+ });
  render();
 }
