@@ -1,13 +1,13 @@
-import {mountBudgetDrive} from './budget-drive.js?v=82';
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=82';
-import {hosted} from './workspace-store.js?v=82';
-import {deliverDocument} from './google-drive.js?v=82';
-import * as G from './docgen.js?v=82';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=82';
-import {estimateDocx,registryDocx} from './project-docx.js?v=82';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=82';
-import {importBudgetDocx} from './project-budget-import.js?v=82';
-import {resolveSourcePrice} from './pearl-budget.js?v=82';
+import {mountBudgetDrive} from './budget-drive.js?v=83';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=83';
+import {hosted} from './workspace-store.js?v=83';
+import {deliverDocument} from './google-drive.js?v=83';
+import * as G from './docgen.js?v=83';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=83';
+import {estimateDocx,registryDocx} from './project-docx.js?v=83';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=83';
+import {importBudgetDocx} from './project-budget-import.js?v=83';
+import {resolveSourcePrice} from './pearl-budget.js?v=83';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
@@ -71,10 +71,24 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  main.querySelector('[data-budget-format]').onchange=ev=>changeFormat(ev.target.value);
  main.querySelector('[data-budget-upgrade]')?.addEventListener('click',()=>changeFormat('competition',true));
  function renderEstimate(){
-  const linked=links(),sections=budgetFormat(e).sections,grant=e.format==='grant';
+  const linked=links(),{sections,numbers}=budgetFormat(e),grant=e.format==='grant';
   const content=main.querySelector('[data-budget-content]');
   if(content.contains(errorPanel)){main.querySelector('.page-head').after(errorPanel);error('');}
-  const row=(i,n)=>`<tr data-budget-item="${esc(i.id)}"><td><label class="check-row"><input type="checkbox" data-budget-select aria-label="Выбрать позицию ${n+1}" ${selected.has(i.id)?'checked':''} ${linked.has(i.id)?'disabled':''}><span><span class="budget-select-caption">Позиция </span>${n+1}<span class="budget-select-caption"> · ${linked.has(i.id)?'Уже в договоре':'Включить в договор'}</span></span></label></td><td class="budget-name-cell" data-caption="Наименование и описание"><textarea data-budget-it="name" rows="2" aria-label="Наименование позиции ${n+1}" placeholder="Руководитель проекта">${esc(i.name)}</textarea><textarea data-budget-it="description" rows="2" aria-label="Описание позиции ${n+1}" placeholder="Описание работ или характеристики">${esc(i.description||'')}</textarea><details class="budget-row-details"><summary>Раздел и действия</summary><select data-budget-it="section" aria-label="Раздел позиции ${n+1}"><option value="-1">Выберите раздел</option>${sections.map((s,k)=>`<option value="${k}" ${+i.section===k?'selected':''}>${budgetFormat(e).numbers?.[k]||k+1}. ${esc(s)}</option>`).join('')}</select>${i.previousSection?`<small>Прежний раздел: ${esc(i.previousSection)}</small>`:''}<button class="btn danger" data-budget-remove>Удалить позицию</button></details>${i.sourceConflict&&!i.sourceConflict.resolved?`<div class="docs-warn"><b>Уточните цену</b><p>В исходной смете цена ${G.money(i.sourceConflict.price)} ₽, сумма строки ${G.money(i.sourceConflict.total)} ₽. Введите верную цену или выберите вариант.</p><div class="docs-buttons">${i.qty>0?`<button class="btn" data-source-price="${Math.round(i.sourceConflict.total/i.qty*100)/100}">Цена ${G.money(i.sourceConflict.total/i.qty)} ₽ по сумме</button>`:''}<button class="btn" data-source-price="${i.sourceConflict.price}">Цена ${G.money(i.sourceConflict.price)} ₽ из документа</button><button class="btn" data-source-current>Подтвердить введенную цену</button></div></div>`:''}${linked.has(i.id)?`<p>В договоре: ${linked.get(i.id).map(d=>`<button class="link" data-budget-deal="${esc(d.id)}">${esc(d.number?'№ '+d.number:'без номера')}</button>`).join(', ')}</p>`:''}</td><td data-caption="Ед. изм."><input data-budget-it="unit" aria-label="Единица позиции ${n+1}" list="budget-units" value="${esc(i.unit)}"></td><td data-caption="Количество"><input data-budget-it="qty" aria-label="Количество позиции ${n+1}" type="number" min="0.001" step="any" value="${esc(i.qty)}"></td><td data-caption="Цена, ₽"><input data-budget-it="price" aria-label="Цена позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.price)}"></td><td class="budget-amount" data-caption="Сумма"><b data-budget-amount>${G.money(lineAmount(i))} ₽</b></td>${grant?`<td data-caption="Софинансирование, ₽"><input data-budget-it="cofinancing" aria-label="Софинансирование позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.cofinancing||0)}"></td><td data-budget-requested data-caption="Запрашиваемая сумма">${G.money(requestedAmount(i))} ₽</td>`:''}</tr>`;
+  const sectionLabel=index=>(numbers?.[index]||index+1)+'. '+sections[index];
+  const sectionPicker=(item,index)=>{
+   const current=sections[item.section]===undefined?'Выберите раздел':sectionLabel(Number(item.section));
+   return `<label class="budget-section-picker">
+    <span class="budget-section-caption" aria-hidden="true">Раздел</span>
+    <span class="budget-section-value" aria-hidden="true">${esc(current)}</span>
+    <select data-budget-it="section" aria-label="Раздел позиции ${index+1}">
+     <option value="-1">Выберите раздел</option>${sections.map((_,k)=>`<option value="${k}" ${+item.section===k?'selected':''}>${esc(sectionLabel(k))}</option>`).join('')}
+    </select>
+   </label>`;
+  };
+  const row=(i,n)=>`<tr data-budget-item="${esc(i.id)}"><td><label class="check-row"><input type="checkbox" data-budget-select aria-label="Выбрать позицию ${n+1}" ${selected.has(i.id)?'checked':''} ${linked.has(i.id)?'disabled':''}><span><span class="budget-select-caption">Позиция </span>${n+1}<span class="budget-select-caption"> · ${linked.has(i.id)?'Уже в договоре':'Включить в договор'}</span></span></label></td><td class="budget-name-cell" data-caption="Наименование и описание"><div class="budget-item-heading"><textarea data-budget-it="name" rows="2" aria-label="Наименование позиции ${n+1}" placeholder="Руководитель проекта">${esc(i.name)}</textarea>
+    <button type="button" class="danger budget-item-remove" data-budget-remove aria-label="Удалить позицию ${n+1}" title="Удалить позицию"><span aria-hidden="true">×</span></button>
+   </div><textarea data-budget-it="description" rows="2" aria-label="Описание позиции ${n+1}" placeholder="Описание работ или характеристики">${esc(i.description||'')}</textarea>${sectionPicker(i,n)}
+   ${i.previousSection?`<small>Прежний раздел: ${esc(i.previousSection)}</small>`:''}${i.sourceConflict&&!i.sourceConflict.resolved?`<div class="docs-warn"><b>Уточните цену</b><p>В исходной смете цена ${G.money(i.sourceConflict.price)} ₽, сумма строки ${G.money(i.sourceConflict.total)} ₽. Введите верную цену или выберите вариант.</p><div class="docs-buttons">${i.qty>0?`<button class="btn" data-source-price="${Math.round(i.sourceConflict.total/i.qty*100)/100}">Цена ${G.money(i.sourceConflict.total/i.qty)} ₽ по сумме</button>`:''}<button class="btn" data-source-price="${i.sourceConflict.price}">Цена ${G.money(i.sourceConflict.price)} ₽ из документа</button><button class="btn" data-source-current>Подтвердить введенную цену</button></div></div>`:''}${linked.has(i.id)?`<p>В договоре: ${linked.get(i.id).map(d=>`<button class="link" data-budget-deal="${esc(d.id)}">${esc(d.number?'№ '+d.number:'без номера')}</button>`).join(', ')}</p>`:''}</td><td data-caption="Ед. изм."><input data-budget-it="unit" aria-label="Единица позиции ${n+1}" list="budget-units" value="${esc(i.unit)}"></td><td data-caption="Количество"><input data-budget-it="qty" aria-label="Количество позиции ${n+1}" type="number" min="0.001" step="any" value="${esc(i.qty)}"></td><td data-caption="Цена, ₽"><input data-budget-it="price" aria-label="Цена позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.price)}"></td><td class="budget-amount" data-caption="Сумма"><b data-budget-amount>${G.money(lineAmount(i))} ₽</b></td>${grant?`<td data-caption="Софинансирование, ₽"><input data-budget-it="cofinancing" aria-label="Софинансирование позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.cofinancing||0)}"></td><td data-budget-requested data-caption="Запрашиваемая сумма">${G.money(requestedAmount(i))} ₽</td>`:''}</tr>`;
   const groups=budgetGroups(e),unassigned=e.items.filter(i=>!Number.isInteger(+i.section)||+i.section<0||+i.section>=sections.length);
   if(unassigned.length)groups.push({index:-1,name:'Выберите раздел для этих позиций',items:unassigned,total:G.sumItems(unassigned)});
   content.innerHTML=`<section class="home-panel budget-table-panel" data-mobile-layout="${mobileLayout}"><div class="home-panel-head"><h2>Позиции сметы</h2><div class="docs-buttons"><button class="btn" data-budget-import>Загрузить из Word</button><button class="btn" data-budget-add>+ Позиция</button></div></div><input type="file" data-budget-file accept=".docx" hidden><div data-budget-import-preview hidden></div><p>Отметьте позиции, которые нужно включить в договор.</p>
@@ -121,11 +135,18 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
   content.querySelector('[data-budget-add]').onclick=()=>{e.items.push({id:crypto.randomUUID(),section:0,name:'',description:'',unit:'услуга',qty:1,price:0});save();renderEstimate();[...content.querySelectorAll('[data-budget-item]')].find(row=>row.dataset.budgetItem===e.items.at(-1).id).querySelector('[data-budget-it=name]').focus();};
   content.querySelectorAll('[data-budget-item]').forEach(row=>{
    const item=e.items.find(i=>i.id===row.dataset.budgetItem);
-   row.querySelectorAll('[data-budget-it]').forEach(el=>{el.oninput=()=>{const k=el.dataset.budgetIt;item[k]=['qty','price','section','cofinancing'].includes(k)?(el.value===''?null:Number(el.value)):el.value;save();row.querySelector('[data-budget-amount]').textContent=G.money(lineAmount(item))+' ₽';if(grant)row.querySelector('[data-budget-requested]').textContent=G.money(requestedAmount(item))+' ₽';summary();totals();};if(el.tagName==='SELECT')el.onchange=()=>{el.oninput();renderEstimate();};});
+   row.querySelector('[data-budget-it=section]').onchange=ev=>{
+    item.section=Number(ev.target.value);
+    save();renderEstimate();
+    const moved=content.querySelector(`[data-budget-item="${CSS.escape(item.id)}"] [data-budget-it=section]`);
+    moved.focus({preventScroll:true});
+    moved.closest('label').scrollIntoView({block:'nearest',inline:'nearest'});
+   };
+   row.querySelectorAll('input[data-budget-it],textarea[data-budget-it]').forEach(el=>{el.oninput=()=>{const k=el.dataset.budgetIt;item[k]=['qty','price','cofinancing'].includes(k)?(el.value===''?null:Number(el.value)):el.value;save();row.querySelector('[data-budget-amount]').textContent=G.money(lineAmount(item))+' ₽';if(grant)row.querySelector('[data-budget-requested]').textContent=G.money(requestedAmount(item))+' ₽';summary();totals();};});
    row.querySelectorAll('[data-source-price]').forEach(b=>b.onclick=()=>{resolveSourcePrice(item,Number(b.dataset.sourcePrice));save();render();});
    row.querySelector('[data-source-current]')?.addEventListener('click',()=>{try{if(item.price===null||item.price==='')throw new Error('Введите цену.');resolveSourcePrice(item,Number(item.price));save();render();}catch(err){error(err.message,row.querySelector('[data-source-current]')?.closest('.docs-warn'));}});
    row.querySelector('[data-budget-select]').onchange=ev=>{ev.target.checked?selected.add(item.id):selected.delete(item.id);selection();};
-   row.querySelector('[data-budget-remove]').onclick=()=>{if((item.name||linked.has(item.id))&&!confirm('Удалить позицию из сметы? Существующие договоры сохранятся.'))return;e.items=e.items.filter(i=>i.id!==item.id);selected.delete(item.id);save();render();};
+   row.querySelector('[data-budget-remove]').onclick=()=>{if((item.name||linked.has(item.id))&&!confirm(`Удалить позицию${item.name?' «'+item.name+'»':''} из сметы? Существующие договоры сохранятся.`))return;e.items=e.items.filter(i=>i.id!==item.id);selected.delete(item.id);save();render();};
   });
   content.querySelectorAll('[data-budget-deal]').forEach(b=>b.onclick=()=>openDeal(b.dataset.budgetDeal));
   content.querySelector('[data-budget-create]').onclick=async()=>{if(busy)return;busy=true;try{error('');await flush();await createDeal([...selected],content.querySelector('[data-budget-deal-type]').value);}catch(err){error(err.message,content.querySelector('[data-budget-create]'));}finally{busy=false;}};

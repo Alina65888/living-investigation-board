@@ -44,4 +44,21 @@ expect_sync(bs_docid('https://docs.google.com/document/d/TEST_DOCUMENT_ID_123/ed
 // Public half of a synthetic signing fixture.
 $n=base64_decode('2V41FF1APBUA/nmuI05mJ9MnInx9yYMnlS79iL4PwIVDtvQSKHjoj2nJ/jkOmI1dKA2Fv2kp8ZdzbH8WPmMqB1+pusr+p2Gl9LPU1xsLOQHqQQ2f4qYQeeiRaz/tSrqLfB7l2ziOUaCiKTSM1UZ9htV7/otUonms3qnEQ+etaAqUeVMEWXPxXy+ofHlN+0ZDeqe+thP5Hxx+tFh28s6NWPqnNQQhZDr/IHpH3/pizzBX3NWfOaw+3sRPDBUX532MwM7f+HDW+O/sT3JEZ2njy32fm+O8vzq29AUD16pKtQ0cETmOnWxJ1E4qjF41Ht+HrvmuIrb/RNp5IphPpRMq2w=='); $sig=base64_decode('2Nrm95uZw76MhM6CgKZVfDc+frQ0lOZsJT/1O3As4kC8eiW/OfCo9yOhtz4ru/iolZch1Q5e1CiT20Q46eo2I43F244hoZjyq7tyxBpskXZgTh8CPWxBFohQw6hfPb4WDrHWDydgtdPd4V/VrxcOFkSTHX5iTXp5RzSikir1IWY7ml4pyoTkk4DNVEqsJEZlYuGCHpRuC8pWU1BMEvNhbgSztmNo8cLlShzkhJW+JyHiGox+a2xK5a2fUs0EcP5yj8qM7SOYfhHCI5L7PocGyNOgLUNWdSOhu0Nm2hAGdaikH0idlHSdHCDiq3aXtz4H42S2OR5h5nMHZtwLLd4QKg==');
 expect_sync(openssl_verify('fixture',$sig,bs_rsa_pem($n,hex2bin('010001')),OPENSSL_ALGO_SHA256)===1,'GitHub JWKS public key');
+
+$dotted=$lines;
+$dotted[2][1]="Подарочный фонд (Книги).\nОписание. Версия 2.1.";
+$dotted[2][4]='10,25';
+$t=bt_parse(fixture($dotted));
+$base=['linked'=>['num'=>'1.1','value'=>$t['items']['1.1']['value']]];
+$est=(object)['items'=>[]];
+bs_apply($est,$base,['Материалы']);
+expect_sync($est->items[0]->name==='Подарочный фонд (Книги)' && $est->items[0]->description==='Описание. Версия 2.1.','clean imported title independently of description');
+[$next,$ops]=bt_plan($t,$base,bs_local($est,$base));
+expect_sync($next===$base && !$ops,'reading a dotted title must not edit the source document');
+$est->items[0]->description='Новое описание.';
+[$next,$ops]=bt_plan($t,$base,bs_local($est,$base));
+expect_sync($ops && $next['linked']['value']['name']===$base['linked']['value']['name'],'editing description preserves original punctuation');
+$est->items[0]->name='Набор 2.1';
+[$next,$ops]=bt_plan($t,$base,bs_local($est,$base));
+expect_sync($ops && $next['linked']['value']['name']==='Набор 2.1','actual rename is synced');
 echo "PASS linked budgets: initial checks, UTF-16 cells, both directions, conflicts, totals, stable IDs and scheduled runner key.\n";

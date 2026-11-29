@@ -45,3 +45,16 @@ test('approved grant form computes cofinancing and requested funding, signature 
  const sub=await xml(await estimateDocx({...e,format:'competition'},{},await buffer('estimate-competition')));assert.doesNotMatch(sub,/Председатель сметы/);
  const r=await xml(await registryDocx(e,[deal()],parties,{},await buffer('project-register')));assert.match(r,/Председатель сметы/);
 });
+
+test('transfer and refresh use the estimate title without its final full stop',()=>{
+ const e=estimate(),i=e.items[0];
+ Object.assign(i,{name:'Подарочный фонд (Книги). ',contractName:'набор 2.1.',description:'Описание. Версия 2.1.'});
+ const [copied]=itemsForDeal(e,[i.id]);
+ assert.equal(copied.name,'Подарочный фонд (Книги)');
+ assert.equal(copied.contractName,'набор 2.1');
+ assert.equal(copied.description,i.description);
+ i.name='Книги. Том 2.';
+ assert.equal(refreshEstimateItems({items:[copied]},e)[0].name,'Книги. Том 2');
+ i.name='Книги...';
+ assert.equal(itemsForDeal(e,[i.id])[0].name,i.name);
+});
