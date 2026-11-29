@@ -1,5 +1,6 @@
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import * as G from './docgen.js?v=69';
+import {projectReferenceText} from './document-library.js?v=70';
+import * as G from './docgen.js?v=70';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -82,8 +83,8 @@ function partyData(p, side, role, tail) {
 }
 
 function dataFor(deal, customer, executor) {
-  const t = G.DEAL_TYPES[deal.type], total = G.sumItems(deal.items);
-  const period = deal.period ? ' ' + G.padDateDays(deal.period) : '', reference = `Договору ${executor.kind==='person'&&deal.type==='services'?'возмездного оказания услуг':t.title} № ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/, ' года')}`;
+  const t = G.DEAL_TYPES[deal.type], total = G.sumItems(deal.items),project=deal.projectInfo||{},projectReference=projectReferenceText(project);
+  const period = deal.period ? ' ' + G.padDateDays(deal.period) : '', reference = `Договору ${executor.kind==='person'&&deal.type==='services'?'возмездного оказания услуг':t.title} № ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/, ' года')}${projectReference}`;
   const customerBy = deal.type === 'supply' ? 'Покупателем' : 'Заказчиком';
   const executorBy = deal.type === 'supply' ? 'Поставщиком' : deal.type === 'works' ? 'Подрядчиком' : 'Исполнителем';
   const businessPeriod=G.padDateDays(deal.period||'').trim().replace(/^в период\s+/i,'').replace(/ г\.$/,' года');
@@ -96,6 +97,7 @@ function dataFor(deal, customer, executor) {
   return {
     ...partyData(customer, 'customer', t.cust, 'с другой стороны,'),
     ...partyData(executor, 'executor', t.exec, 'с одной стороны, и'),
+    projectName:project.name||'',projectOfficialName:project.officialName||'',projectContractName:project.contractName||'',projectCustomer:project.externalCustomer||'',projectStartDate:project.startDate?G.longDate(project.startDate):'',projectEndDate:project.endDate?G.longDate(project.endDate):'',projectAgreementNumber:project.agreementNumber||'',projectAgreementDate:project.agreementDate?G.longDate(project.agreementDate):'',
     executorGen: t.execGen, executorDat: t.execDat, executorInstrumental: executorBy,
     customerGen: t.custGen, customerDat: t.custDat, customerInstrumental: customerBy,
     verbObject: `${t.verb} ${t.objAcc}`, objectQuality: deal.type === 'works' ? 'Работ, выполняемых' : 'Услуг, оказываемых',
@@ -118,7 +120,7 @@ function dataFor(deal, customer, executor) {
     invoiceTitle: `Счет на оплату № ${deal.invoiceNumber || deal.number} от ${G.longDate(deal.invoiceDate || deal.date)}`,
     invoiceExecutor: `${G.partyTitle(executor)}, ИНН: ${digits(executor.inn)}`,
     invoiceCustomer: `${G.partyTitle(customer)}, ИНН: ${digits(customer.inn)}`,
-    invoiceBasis: `Договор ${t.title} № ${deal.number} от ${G.shortDate(deal.date)}`,
+    invoiceBasis: `Договор ${t.title} № ${deal.number} от ${G.shortDate(deal.date)}${projectReference}`,
     invoiceVatLabel: G.vatPayer(executor) ? `В том числе НДС ${G.vatRate(executor)}%:` : 'НДС:',
     invoiceVat: G.vatPayer(executor) ? G.money(G.vatAmount(total, executor)) : '–',
     invoiceCount: `Всего наименований ${deal.items.length} на сумму: ${G.money(total).split(',')[0]} руб. – ${G.money(total).split(',')[1]} коп.`,
