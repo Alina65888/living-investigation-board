@@ -1,17 +1,17 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=79';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=79';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=79';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=80';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=80';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=80';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=79';
-import * as G from './docgen.js?v=79';
-import * as PP from './payment-orders.js?v=79';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=79';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=79';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=80';
+import * as G from './docgen.js?v=80';
+import * as PP from './payment-orders.js?v=80';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=80';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=80';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=79';
-import {seedPearlBudget} from './pearl-budget.js?v=79';
-import {renderProjectBudget} from './project-budget-ui.js?v=79';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=79';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=80';
+import {seedPearlBudget} from './pearl-budget.js?v=80';
+import {renderProjectBudget} from './project-budget-ui.js?v=80';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=80';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -39,25 +39,47 @@ export function createDocumentsUI(ctx){
     saving=saving.then(()=>{if(data.templates)snapshot.templates=structuredClone(data.templates);else delete snapshot.templates;return saveDocs(snapshot);});
     try{await saving;loadError='';saveState(dirty?'Сохраняем…':'Сохранено');}catch(e){dirty=true;saveFailed=e.status!==422;if(!saveFailed)saving=Promise.resolve();loadError=e.message;saveState('Не сохранено · '+e.message);throw e;}finally{pendingSaves--;}
   }
-  // Save the annual card and its optional Drive binding as one revision. Keep the draft on failure.
-  async function saveFolder(folder,binding){
+  // Commit the change before replacing the visible data. A failed save leaves the card open.
+  async function commitDocuments(change,binding){
     await flush();pendingSaves++;
     const run=saving.then(async()=>{
       const next=structuredClone(data);
-      const replace=target=>{
-        const previous=target.folders;
-        const saved=structuredClone(folder);
-        target.folders=previous.some(f=>f.id===folder.id)
-          ?previous.map(f=>f.id===folder.id?saved:f)
-          :[...previous,saved];
-        synchronizeProjectDocuments(target,previous);
-      };
-      replace(next);
+      change(next);
       await saveDocs(next,binding);
-      replace(data);
+      change(data);
     });
     projectSave=run;saving=run.catch(()=>{});
     try{await run;}finally{if(projectSave===run)projectSave=null;pendingSaves--;}
+  }
+  function saveFolder(folder,binding){
+    return commitDocuments(target=>{
+      const previous=target.folders,saved=structuredClone(folder);
+      target.folders=previous.some(f=>f.id===folder.id)?previous.map(f=>f.id===folder.id?saved:f):[...previous,saved];
+      synchronizeProjectDocuments(target,previous);
+    },binding);
+  }
+  async function removeDocument(main,kind,entry){
+    const estimate=kind==='estimate';
+    const folder=data.folders.find(f=>f.id===entry.folderId);
+    const year=estimate?entry.year:projectDocumentYear(entry);
+    const label=estimate?'смету':'договор '+(entry.number?'№ '+entry.number:(entry.subject||'без номера'));
+    const context=[folder?.name,year].filter(Boolean).join(' · ');
+    const detail=estimate?'Договоры и их позиции сохранятся.':'Вместе с договором из кабинета исчезнет его комплект документов.';
+    if(!confirm(`Удалить ${label} с сайта${context?' («'+context+'»)':''}? ${detail} Файлы на Google Диске останутся в своих папках.`))return;
+    const pane=main.querySelector('.main-scroll');
+    pane.inert=true;
+    try{
+      await commitDocuments(target=>{
+        if(!estimate){target.deals=target.deals.filter(d=>d.id!==entry.id);return;}
+        target.estimates=target.estimates.filter(e=>e.id!==entry.id);
+        for(const d of target.deals){
+          if(d.estimateId===entry.id)delete d.estimateId;
+          for(const item of d.items||[])if(item.estimateId===entry.id){delete item.estimateId;delete item.estimateItemId;}
+        }
+      });
+      folderId=entry.folderId||'unfiled';folderYear=String(year||'');editing=null;tab='deals';
+      render(main);ctx.toast(estimate?'Смета удалена с сайта.':'Договор удалён с сайта.');
+    }catch(err){ctx.toast(err.message);}finally{pane.inert=false;}
   }
   function openFolderCard(main,trigger){
     const existing=data.folders.find(f=>f.id===folderId),id=existing?.id||uid();
@@ -323,7 +345,7 @@ export function createDocumentsUI(ctx){
         if(latest){data=latest;render(main);}
       },
       back:()=>{folderId=e.folderId;folderYear=String(e.year);editing=null;tab='deals';render(main);},
-      remove:()=>{if(!confirm('Удалить смету? Договоры и их позиции сохранятся.'))return;data.estimates=data.estimates.filter(x=>x.id!==e.id);for(const d of data.deals){if(d.estimateId===e.id)delete d.estimateId;for(const i of d.items||[])if(i.estimateId===e.id){delete i.estimateId;delete i.estimateItemId;}}persist();editing=null;render(main);},
+      remove:()=>removeDocument(main,'estimate',e),
       onView:view=>{editing.view=view;render(main);},
       openParties:()=>{folderId=e.folderId;folderYear=String(e.year);editing=null;tab='parties';render(main);},
       openDeal:id=>{editing={kind:'deal',id,step:1};render(main);},
@@ -396,7 +418,7 @@ export function createDocumentsUI(ctx){
     const t=G.DEAL_TYPES[d.type];
     const step=Math.min(3,Math.max(1,editing?.step||1));editing={kind:'deal',id,step};route();
     if(step===3&&PP.paymentVariant(party(d.executorId))&&!d.paymentDate){d.paymentDate=today();persist();}
-    main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>К сделкам</button></nav>${d.taskId&&workspace().tasks.some(t=>t.id===d.taskId)?'<button class="btn ghost" data-source-task>Вернуться к задаче</button>':''}<div class="page-head"><div><div class="eyebrow">Комплект документов</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(d.subject||'Новая сделка')}</h1></div><button class="btn" data-copy>Повторить сделку</button><button class="btn" data-del>Удалить</button></div>
+    main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>К сделкам</button></nav>${d.taskId&&workspace().tasks.some(t=>t.id===d.taskId)?'<button class="btn ghost" data-source-task>Вернуться к задаче</button>':''}<div class="page-head"><div><div class="eyebrow">Комплект документов</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(d.subject||'Новая сделка')}</h1></div><button class="btn" data-copy>Повторить сделку</button><button class="btn" data-del>Удалить договор с сайта</button></div>
     ${d.estimateId?`<section class="home-panel"><p>Позиции перенесены из сметы. Изменения в смете не меняют этот договор автоматически.</p><div class="docs-buttons"><button class="btn" data-source-estimate>Открыть смету</button><button class="btn" data-refresh-estimate>Обновить позиции из сметы</button></div></section>`:''}
     <nav class="docs-steps" aria-label="Подготовка документов">${['Стороны','Предмет и стоимость','Документы'].map((name,i)=>`<button class="btn ${step===i+1?'primary':''}" data-step="${i+1}" aria-current="${step===i+1?'step':'false'}">${i+1}. ${name}</button>`).join('')}</nav>
     <section class="home-panel docs-form" data-doc-step="1"><h2>Проект и задача</h2><div class="docs-grid"><label class="field wide"><span>Папка документов</span><select data-f="folderId"><option value="">Без папки</option>${data.folders.map(f=>`<option value="${esc(f.id)}" ${f.id===d.folderId?'selected':''}>${esc(f.organization+' / '+f.name)}</option>`).join('')}</select><small>Год папки определяется по дате договора. Существующую сделку можно перенести, выбрав папку.</small></label><label class="field"><span>Проект задач (необязательно)</span><select data-f="projectId"><option value="">Без проекта</option>${workspace().projects.map(p=>`<option value="${esc(p.id)}" ${p.id===d.projectId?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="field"><span>Задача</span><select data-f="taskId"><option value="">Без задачи</option>${workspace().tasks.filter(t=>t.projectId===(d.projectId||'')).map(t=>`<option value="${esc(t.id)}" ${t.id===d.taskId?'selected':''}>${esc(t.title)}</option>`).join('')}</select></label></div></section>
@@ -520,7 +542,7 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-add-item]').onclick=()=>{d.items.push({id:uid(),name:'',description:'',unit:d.type==='services'?'услуга':'штука',qty:1,price:0});drawItems();changed();itemsEl.querySelector('.docs-item:last-of-type input')?.focus()};
     main.querySelector('[data-new-exec]').onclick=e=>{e.preventDefault();const p={id:uid(),own:false,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.executorId=p.id;persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id)};
     main.querySelector('[data-back]').onclick=()=>{editing=null;tab='deals';render(main)};
-    main.querySelector('[data-del]').onclick=()=>{if(!confirm('Удалить сделку?'))return;data.deals=data.deals.filter(x=>x.id!==id);persist();editing=null;render(main)};
+    main.querySelector('[data-del]').onclick=()=>removeDocument(main,'deal',d);
     const goStep=n=>{editing.step=n;renderDeal(main,id);main.querySelector('.main-scroll').scrollTop=0;};
     main.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>goStep(+b.dataset.step));
     main.querySelector('[data-prev-step]').hidden=step===1;main.querySelector('[data-prev-step]').onclick=()=>goStep(step-1);

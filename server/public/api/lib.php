@@ -509,7 +509,9 @@ function handle_api(string $path, string $method, array $me): void
             $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
             if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
             gd_write_binding($updates);
-            $contractJobs=dc_stage(json_decode($previous['data']??'null'),$body->data,$body->contractUpdates??null);
+            $before=json_decode($previous['data']??'null');
+            dc_forget_deleted($before,$body->data);
+            $contractJobs=dc_stage($before,$body->data,$body->contractUpdates??null);
             db()->commit();
         } catch(Throwable $e) {db()->rollBack(); throw $e;}
         dc_after_save($contractJobs,$driveLock);

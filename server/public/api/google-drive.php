@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/budget-sync.php';
 require_once __DIR__.'/deal-archive.php';
+require_once __DIR__.'/drive-upload.php';
 // Google credentials stay on the server.
 const GD_ROOT = '1e_2DfFV0jgWdwM0SIlghmu3w0IorX2qB';
 const GD_REDIRECT = 'https://zadachimantckd.ru/api/google-drive-callback.php';
@@ -32,17 +33,30 @@ function gd_get(string $key): array {
 function gd_put(string $key, array $data): void {
     q((is_mysql() ? 'INSERT INTO google_drive_state (k,data) VALUES (?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)' : 'INSERT INTO google_drive_state (k,data) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data'), [$key, json_encode($data, JSON_FLAGS)]);
 }
+function gd_request(string $url,string $method,?string $body,array $headers): array {
+    $responseHeaders=[];
+    $ch=curl_init($url);
+    curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CUSTOMREQUEST=>$method,CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>45,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_HTTPHEADER=>$headers,
+        CURLOPT_HEADERFUNCTION=>static function($ch,$line)use(&$responseHeaders){
+            if(str_starts_with($line,'HTTP/'))$responseHeaders=[];
+            if(str_contains($line,':')){[$k,$v]=explode(':',$line,2);$responseHeaders[strtolower($k)]=trim($v);}
+            return strlen($line);
+        }]);
+    if($body!==null)curl_setopt($ch,CURLOPT_POSTFIELDS,$body);
+    $response=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);
+    if($response===false)fail(502,'Связь с Google прервалась. Повторите сохранение из этой карточки.');
+    return [$status,$responseHeaders,$response];
+}
 function gd_http(string $url, string $method = 'GET', ?string $body = null, array $headers = []): array {
-    // All URLs are constructed here, never supplied by a caller/client.
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 45, CURLOPT_FOLLOWLOCATION => false, CURLOPT_HTTPHEADER => $headers]);
-    if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
-    $response = curl_exec($ch); $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
-    if ($response === false) fail(502, 'Google Диск не ответил. Повторите позже.');
+    [$status,,$response]=gd_request($url,$method,$body,$headers);
+    return gd_response($url,$status,$response);
+}
+function gd_response(string $url,int $status,string $response): array {
     if ($status < 200 || $status >= 300) {
         if ($status === 403 && str_contains($url,'docs.googleapis.com') && (str_contains($response,'SERVICE_DISABLED') || str_contains($response,'accessNotConfigured'))) fail(503,'В проекте Google Cloud включите Google Docs API, затем повторите привязку.');
         if ($status === 400 && str_contains($url,'docs.googleapis.com') && stripos($response,'revision')!==false) fail(409,'Документ изменился во время сохранения. Сервер повторит сверку.');
         if ($status === 401 || $status === 400 && str_contains($response, 'invalid_grant')) fail(409, 'Доступ Google истёк. Подключите Google Диск заново.');
+        if ($status===403 && str_contains($response,'storageQuotaExceeded')) fail(409,'На Google Диске закончилось место. Освободите место и повторите сохранение.');
         if ($status === 403 || $status === 404) fail(403, 'Google не разрешил доступ. Проверьте аккаунт, права редактора, включение Drive API и разрешения приложения.');
         fail(502, 'Google не выполнил запрос (HTTP ' . $status . '). Повторите позже.');
     }
@@ -229,35 +243,30 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         $hash=$native?hash('sha256','contract:'.$deal->id):hash('sha256',$raw.$name.$target);
         $prop=$native?'hqContract':'hqDigest';
         $query=($native?'':"'$target' in parents and ")."trashed=false and appProperties has { key='$prop' and value='$hash' }";
-        $existing=gd_api('files',['q'=>$query,'fields'=>'nextPageToken,files(id,webViewLink)','pageSize'=>2,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
-        if(count($existing['files']??[])>1)fail(409,'Найдены две версии файла. Проверьте папку перед сохранением.');
-        $file=$existing['files'][0]??null;
-        $reservation=$native?'contract-create:'.hash('sha256',$deal->id):null;
-        if(!$file&&$native){
-            if(gd_get($reservation))fail(409,'Google ещё не подтвердил первую загрузку. Проверьте папку и привяжите созданный документ по ссылке.');
-            $title=substr($name,0,-5);
-            $escape=fn($v)=>str_replace(["\\","'"],["\\\\","\\'"],$v);
-            $names=array_unique([$title,str_replace('∕','/',$title),$name]);
-            $condition=implode(' or ',array_map(fn($v)=>"name='".$escape($v)."'",$names));
-            $similar=gd_api('files',['q'=>"'$target' in parents and trashed=false and ($condition)",'fields'=>'files(id)','pageSize'=>1,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
-            if(!empty($similar['files']))fail(409,'В папке уже есть договор с таким названием. Для Google Документа выберите «Привязать существующий Google Документ».');
-        }
-        if(!$file){
-            $meta=['name'=>$native?str_replace('∕','/',substr($name,0,-5)):$name,'parents'=>[$target],'appProperties'=>[$prop=>$hash]];
-            if($native)$meta['mimeType']=DC_NATIVE;
-            $boundary='hq'.bin2hex(random_bytes(16));$json=json_encode($meta,JSON_FLAGS);
-            $body="--$boundary\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n$json\\r\\n--$boundary\\r\\nContent-Type: ".$types[$ext]."\\r\\n\\r\\n$raw\\r\\n--$boundary--\\r\\n";
-            if($native)gd_put($reservation,['parent'=>$target,'time'=>time()]);
-            try{$file=gd_http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink','POST',$body,['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);}
-            catch(HttpError $err){
-                if($native&&$err->status<500)q('DELETE FROM google_drive_state WHERE k=?',[$reservation]);
-                throw $err;
-            }
-        }
+        $hits=gd_upload_matches($query);
+        if(count($hits)>1)fail(409,'На Диске несколько файлов этой версии. Проверьте папку перед сохранением.');
+        $file=$hits[0]??null;
+        $meta=['name'=>$native?str_replace('∕','/',substr($name,0,-5)):$name,'parents'=>[$target],'appProperties'=>[$prop=>$hash]];
         if($native){
-            dc_bind($deal,$binding,$file['id'],$source,$b->rows??[]);
-            q('DELETE FROM google_drive_state WHERE k=?',[$reservation]);
+            $meta['mimeType']=DC_NATIVE;
+            $key='contract-create:'.hash('sha256',$deal->id);
+            $pending=gd_get($key);
+            if(!$file&&!empty($pending['file']))$file=['id'=>$pending['file']];
+            if(!$file){
+                $file=gd_upload_contract($key,$pending,$meta,$raw,$types[$ext],$source,$b->rows??[],$name);
+                $pending=gd_get($key);
+            }
+            $baseline=$pending['source']??$source;
+            $link=dc_bind($deal,$binding,$file['id'],$baseline,$pending['rows']??$b->rows??[]);
+            if($baseline!==$source){
+                $link['state']='blocked';$link['message']='Восстановлена первая редакция договора. Сверьте изменения в карточке и на Диске перед продолжением.';
+                gd_put(dc_key($deal->id),$link);
+            }
             $file['contractLinks']=dc_links();
+        }elseif(!$file){
+            $boundary='hq'.bin2hex(random_bytes(16));
+            $file=gd_http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink','POST',
+                gd_multipart($boundary,$meta,$types[$ext],$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
         }
         send_json($file);
     }

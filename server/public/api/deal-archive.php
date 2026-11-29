@@ -134,6 +134,20 @@ function dc_inputs(?object $docs,string $id): array {
     if(!$d)return [];
     return [$d,dc_find($docs->folders??[],(string)($d->folderId??'')),dc_find($docs->parties??[],(string)($d->customerId??'')),dc_find($docs->parties??[],(string)($d->executorId??'')),$docs->templates??null];
 }
+// Runs in the documents CAS transaction under the Drive lock. Remove local links only.
+function dc_forget_deleted(?object $before,object $next): void {
+    $keys=[];
+    $deals=array_column($next->deals??[],null,'id');
+    foreach($before->deals??[] as $d)if(is_array($next->deals??null)&&!isset($deals[$d->id])){
+        $keys[]=dc_key($d->id);
+        $keys[]='contract-create:'.hash('sha256',$d->id);
+        $folder=gd_get('binding:'.hash('sha256',($d->folderId??'').':'.dc_year($d)))['folder']??'';
+        if($folder!=='')$keys[]='deal-folder:'.hash('sha256',$folder.':'.$d->id);
+    }
+    $estimates=array_column($next->estimates??[],null,'id');
+    foreach($before->estimates??[] as $e)if(is_array($next->estimates??null)&&!isset($estimates[$e->id]))$keys[]=bs_key($e->id);
+    foreach($keys as $key)q('DELETE FROM google_drive_state WHERE k=?',[$key]);
+}
 function dc_stage(?object $before,object $next,?object $updates): array {
     $jobs=[];
     foreach(all("SELECT k,data FROM google_drive_state WHERE k LIKE 'contract:%'") as $r){
