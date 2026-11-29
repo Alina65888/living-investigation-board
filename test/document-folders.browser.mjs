@@ -103,13 +103,39 @@ try{
   await r.locator('[data-f="number"]').fill('1/МТ');
   await r.locator('[data-f="date"]').fill('2026-09-20');
   await r.locator('[data-f="deadline"]').fill('2026-10-31');
-  await r.locator('[data-f="subject"]').fill('Проведение мастер-класса');
+  await r.locator('[data-f="subject"]').fill('Проведение мастер-класса в рамках межвузовского фестиваля «Жемчужина мира»');
   await r.locator('[data-f="period"]').fill('с 20 сентября по 31 октября 2026 г.');
   await r.locator('[data-it="name"]').fill('Мастер-класс');
   await r.locator('[data-it="price"]').fill('1000');
   await r.locator('[data-step="3"]').click();
   const expected='2026.09.20 Договор № 1∕МТ Иванова А. И. (МТ).docx';
   await r.getByText(expected,{exact:true}).waitFor();
+  await r.evaluate(()=>document.fonts.ready);
+  for(const width of [320,390,820,1366]){
+    await r.setViewportSize({width,height:960});
+    const layout=await r.locator('.docs-page > .page-head').evaluate(header=>{
+      const bounds=header.getBoundingClientRect();
+      const measure=button=>{
+        const range=document.createRange();
+        range.selectNodeContents(button);
+        const box=button.getBoundingClientRect();
+        return {lines:new Set([...range.getClientRects()].map(rect=>rect.top)).size,
+          fits:box.left>=bounds.left-1 && box.right<=bounds.right+1,
+          top:Math.round(box.top),left:box.left,right:box.right,bottom:box.bottom,
+          color:getComputedStyle(button).color};
+      };
+      return [...header.querySelectorAll('button')].map(measure);
+    });
+    assert.equal(layout.length,2);
+    const [copy,remove]=layout;
+    assert.ok(layout.every(b=>b.fits && b.lines===1),'whole action labels at '+width);
+    assert.ok(remove.left>=copy.right || remove.top>=copy.bottom-1,'actions do not overlap at '+width);
+    assert.equal(remove.color,'rgb(164, 31, 50)');
+    assert.notEqual(copy.color,remove.color);
+    if(width===1366)assert.equal(copy.top,remove.top,'desktop actions share one row');
+  }
+  await r.setViewportSize({width:390,height:960});
+
   assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'filenames fit mobile');
   if(shotDir){await r.locator('[data-out]').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
   const pending=r.waitForEvent('download');await r.locator('[data-make="contract"]').click();

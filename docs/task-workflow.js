@@ -1,8 +1,8 @@
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=80';
-import {bindDraft,draftKey,saveDraft,loadDraft,clearDraft} from './drafts.js?v=80';
-import {nextStep,groupMyTasks,weekTasks} from './task-guidance.js?v=80';
-import {api,apiUrl,session,isAdmin,canEditTask} from './workspace-store.js?v=80';
-import {greeting} from './theme.js?v=80';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=81';
+import {bindDraft,draftKey,saveDraft,loadDraft,clearDraft} from './drafts.js?v=81';
+import {nextStep,groupMyTasks,weekTasks} from './task-guidance.js?v=81';
+import {api,apiUrl,session,isAdmin,canEditTask} from './workspace-store.js?v=81';
+import {greeting} from './theme.js?v=81';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={planned:'Запланирована',doing:'В работе',blocked:'Нужна помощь',approval:'На проверке',done:'Готово'};
 const day=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Moscow'});
@@ -15,7 +15,7 @@ async function run(button,fn,box){button.disabled=true;try{await fn()}catch(e){c
 async function action(body){await ctx.flush();await api('/api/task-actions',{...body,revision:session.revision});await ctx.reload()}
 const finishLabel=t=>t.status==='done'?'Вернуть в работу':t.status==='approval'?'На проверке':t.result?.review?.decision==='return'?'Отправить повторно':t.requiresReview===true?'Сдать результат':'Завершить';
 const doneBtn=t=>t.status==='approval'?'<span class="team-badge st-approval">На проверке у руководителя</span>':canEditTask(t)&&(t.status!=='done'||isAdmin()||t.requiresReview!==true)?`<button class="btn primary wf-complete ${t.status==='done'?'is-done':''}" data-done="${esc(t.id)}" aria-label="${esc(finishLabel(t))}: ${esc(t.title)}">${finishLabel(t)}</button>`:'';
-const deleteButton=t=>isAdmin()?`<button type="button" class="btn ghost task-delete" data-delete-task="${esc(t.id)}" aria-label="Удалить задачу: ${esc(t.title)}">Удалить</button>`:'';
+const deleteButton=t=>isAdmin()?`<button type="button" class="btn danger task-delete" data-delete-task="${esc(t.id)}" aria-label="Удалить задачу: ${esc(t.title)}">Удалить</button>`:'';
 function bindDelete(root){root.querySelectorAll('[data-delete-task]').forEach(b=>{b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();ctx.deleteTask(b.dataset.deleteTask);};});}
 function quickFields(t,only=''){
   return `<span class="quick-fields">${only!=='dueDate'?`<button type="button" class="btn ghost" data-quick="lead" data-id="${esc(t.id)}" aria-label="Ответственный: ${esc(t.title)}">${esc(t.lead||t.assignee||'Назначить')}</button>`:''}${only!=='lead'?`<button type="button" class="btn ghost" data-quick="dueDate" data-id="${esc(t.id)}" aria-label="Срок: ${esc(t.title)}">${date(t.dueDate)}</button>`:''}</span>`;
