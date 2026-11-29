@@ -1,15 +1,15 @@
-import {openDriveManager,deliverDocument} from './google-drive.js?v=71';
+import {openDriveManager,deliverDocument} from './google-drive.js?v=72';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {hosted,loadDocs,saveDocs,checkPaymentNumber} from './workspace-store.js?v=71';
-import * as G from './docgen.js?v=71';
-import * as PP from './payment-orders.js?v=71';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=71';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=71';
+import {hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs} from './workspace-store.js?v=72';
+import * as G from './docgen.js?v=72';
+import * as PP from './payment-orders.js?v=72';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=72';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=72';
 
-import {projectCard,projectDocumentYear,resolvedProject,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=71';
-import {seedPearlBudget} from './pearl-budget.js?v=71';
-import {renderProjectBudget} from './project-budget-ui.js?v=71';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=71';
+import {projectCard,projectDocumentYear,resolvedProject,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=72';
+import {seedPearlBudget} from './pearl-budget.js?v=72';
+import {renderProjectBudget} from './project-budget-ui.js?v=72';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=72';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -124,13 +124,20 @@ export function createDocumentsUI(ctx){
     if(!data.folders.some(f=>f.id===folderId))return '';
     const {visible:estimates}=budgetEntries();
     if(!estimates.length)return '<section class="home-panel"><div class="home-panel-head"><h2>Смета проекта</h2><button class="btn primary" data-new-estimate>Создать смету</button></div><p>Добавьте позиции, чтобы использовать их в договорах.</p></section>';
-    return `<section class="home-panel"><h2>Смета проекта</h2>${estimates.map(e=>`<div class="home-panel-head"><button class="btn" data-estimate="${esc(e.id)}">Смета ${esc(e.year)} · ${G.money(G.sumItems(e.items))} ₽</button><button class="btn" data-estimate="${esc(e.id)}" data-estimate-view="register">Реестр</button></div>`).join('')}</section>`;
+    return `<section class="home-panel"><h2>Смета проекта</h2>${estimates.map(e=>`<div class="home-panel-head"><button class="btn" data-estimate="${esc(e.id)}">${esc(e.driveTitle||('Смета '+e.year))} · ${G.money(G.sumItems(e.items))} ₽</button><button class="btn" data-estimate="${esc(e.id)}" data-estimate-view="register">Реестр</button></div>`).join('')}</section>`;
   }
   function renderEstimate(main){
     const e=data.estimates.find(e=>e.id===editing.id),folder=data.folders.find(f=>f.id===e?.folderId);
     if(!e||!folder){editing=null;return render(main);}
     route();
     return renderProjectBudget(main,{estimate:e,folder,data,view:editing.view||'estimate',persist,flush,toast:ctx.toast,
+      reopen:id=>{const hash=new URLSearchParams(location.hash.slice(1));hash.set('view','docs');hash.set('estimate',id);hash.set('folder',e.folderId);hash.set('year',e.year);history.replaceState(null,'','#'+hash);location.reload();},
+      refresh:async()=>{
+        const ready=()=>editing?.id===e.id&&!dirty&&!pendingSaves&&!saveFailed&&main.querySelector('[data-linked-budget]')&& !main.contains(document.activeElement?.closest('input,textarea,select'));
+        if(!ready())return;
+        const latest=await refreshIdleDocs(ready);
+        if(latest){data=latest;render(main);}
+      },
       back:()=>{folderId=e.folderId;folderYear=String(e.year);editing=null;tab='deals';render(main);},
       remove:()=>{if(!confirm('Удалить смету? Договоры и их позиции сохранятся.'))return;data.estimates=data.estimates.filter(x=>x.id!==e.id);for(const d of data.deals){if(d.estimateId===e.id)delete d.estimateId;for(const i of d.items||[])if(i.estimateId===e.id){delete i.estimateId;delete i.estimateItemId;}}persist();editing=null;render(main);},
       onView:view=>{editing.view=view;render(main);},

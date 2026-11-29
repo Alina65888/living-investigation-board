@@ -489,13 +489,15 @@ function handle_api(string $path, string $method, array $me): void
         if (!is_object(prop($body, 'data'))) fail(400, 'Некорректный запрос');
         $json = json_encode($body->data, JSON_FLAGS);
         if (strlen($json) > 5 * 1024 * 1024) fail(413, 'Слишком много данных');
+        $driveLock=gd_lock(); // Serialize the docs CAS with Google edits until the response exits.
         $previous=one('SELECT data,revision FROM docs WHERE id=1');
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
         validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);
         $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
         if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
-        send_json(['revision' => (int)one('SELECT revision FROM docs WHERE id = 1')['revision']]);
+        bs_after_save(json_decode($previous['data']??'{}')??(object)[],$body->data,$driveLock);
+        send_json(['revision' => (int)$previous['revision']+1]);
     }
 
     if ($path === '/api/team' && $method === 'POST') {
@@ -754,6 +756,7 @@ function run(): void
             if (strcasecmp($host, (string)($_SERVER['HTTP_HOST'] ?? '')) !== 0) fail(403, 'Запрос с другого сайта отклонён');
         }
         if (in_array($path, ['/api/me', '/api/setup', '/api/login', '/api/logout'], true)) handle_auth($path, $method);
+        if (in_array($path,['/api/budget-tick','/api/budget-notify'],true)) bs_worker($path,$method);
         $me = current_user();
         if ($path === '/api/festival-diploma' && $method === 'GET'
             && (!$me || $me['must_change'])

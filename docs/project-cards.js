@@ -1,6 +1,6 @@
-import {BUDGET_FORMATS} from './project-budget.js?v=71';
-import {projectCode,dealYear} from './document-library.js?v=71';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=71';
+import {BUDGET_FORMATS} from './project-budget.js?v=72';
+import {projectCode,dealYear} from './document-library.js?v=72';
+import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=72';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -64,7 +64,7 @@ export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(
 export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder){
  const card=resolvedProject(folder,estimate.year),old=estimate.projectInfo||resolvedProject(oldFolder,estimate.year);
  const format=card.fundingType==='grant'?'grant':card.fundingType==='subsidy'?'competition':null;
- if(format&&estimate.format!==format&&(!estimate.projectInfo||old.fundingType!==card.fundingType)){
+ if(!estimate.driveSections?.length&&format&&estimate.format!==format&&(!estimate.projectInfo||old.fundingType!==card.fundingType)){
   const previous=BUDGET_FORMATS[estimate.format],next=BUDGET_FORMATS[format];
   for(const item of estimate.items||[]){const title=previous?.sections[Number(item.section)]||item.previousSection||'';item.section=next.sections.indexOf(title);if(item.section<0)item.previousSection=title;else delete item.previousSection;}
   if(!estimate.heading||estimate.heading===previous?.heading)estimate.heading=next.heading;

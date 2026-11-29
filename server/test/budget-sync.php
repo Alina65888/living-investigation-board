@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../public/api/lib.php';
+function expect_sync(bool $ok,string $why): void { if (!$ok) throw new RuntimeException($why); }
+function conflict(callable $fn): void {
+    try {$fn();} catch(HttpError $e) {expect_sync(in_array($e->status,[409,422],true),'wrong error');return;}
+    throw new RuntimeException('Missing conflict');
+}
+function fixture(array $lines): array {
+    $at=5; $rows=[];
+    foreach($lines as $line) {
+        $start=$at++; $cells=[];
+        foreach($line as $s) {
+            $cell=$at++; $text=$at; $at+=intdiv(strlen(mb_convert_encoding($s."\n",'UTF-16LE','UTF-8')),2);
+            $cells[]=['startIndex'=>$cell,'endIndex'=>$at,'content'=>[['paragraph'=>['elements'=>[['textRun'=>['content'=>$s."\n"]]]]]]];
+        }
+        $rows[]=['startIndex'=>$start,'endIndex'=>$at,'tableCells'=>$cells];
+    }
+    return ['body'=>['content'=>[['startIndex'=>4,'table'=>['tableRows'=>$rows]],['paragraph'=>['elements'=>[]]]]]];
+}
+$lines=[['№','Наименование','Ед. изм.','Кол-во','Цена','Сумма'],['1','Материалы','','','',''],
+    ['1.1',"Печать\nОписание",'шт.','2','10,25','20,50'],['','Всего:','','','','20,50'],['Общий ИТОГ:','','','','','20,50']];
+$t=bt_parse(fixture($lines)); bt_initial_check($t);
+$v=$t['items']['1.1']['value']; $base=['id-one'=>['num'=>'1.1','value'=>$v]];
+[$next,$ops]=bt_plan($t,$base,['id-one'=>$v]);
+expect_sync($next==$base && !$ops,'idempotent poll');
+$local=$v; $local['price']=12.25;
+[$next,$ops]=bt_plan($t,$base,['id-one'=>$local]);
+expect_sync($next['id-one']['value']==$local && count($ops)>3,'price, line, subtotal, grand total updates');
+$lines[2][1]="Печать\nДругое описание"; $remote=bt_parse(fixture($lines));
+[$next,$ops]=bt_plan($remote,$base,['id-one'=>$local]);
+expect_sync($next['id-one']['value']['description']==='Другое описание' && $next['id-one']['value']['price']===12.25,'independent edits merge');
+$lines[2][4]='15'; $remote=bt_parse(fixture($lines));
+conflict(fn()=>bt_plan($remote,$base,['id-one'=>$local]));
+[$next,$ops]=bt_plan($remote,$base,['id-one'=>$v]);
+expect_sync($next['id-one']['value']['price']===15.0 && count($ops)>0,'Google price imported with stable id and totals repaired');
+$added=$v; $added['name']='Бумага';
+[$next,$ops]=bt_plan($t,$base,['id-one'=>$v,'id-two'=>$added]);
+$ix=array_search('insertTableRow',array_map('array_key_first',$ops),true);expect_sync($ix!==false,'new row');
+$start=$t['sections']['Материалы']['anchor']['after'];
+for($j=0;$j<6;$j++) expect_sync($ops[$ix+1+$j]['insertText']['location']['index']===$start+2+2*(5-$j),'blank Docs cell offsets');
+$bad=$lines;$bad[2][5]='99';conflict(fn()=>bt_initial_check(bt_parse(fixture($bad))));
+expect_sync(bs_docid('https://docs.google.com/document/d/TEST_DOCUMENT_ID_123/edit')==='TEST_DOCUMENT_ID_123','native Docs URL');
+// Public half of a synthetic signing fixture.
+$n=base64_decode('2V41FF1APBUA/nmuI05mJ9MnInx9yYMnlS79iL4PwIVDtvQSKHjoj2nJ/jkOmI1dKA2Fv2kp8ZdzbH8WPmMqB1+pusr+p2Gl9LPU1xsLOQHqQQ2f4qYQeeiRaz/tSrqLfB7l2ziOUaCiKTSM1UZ9htV7/otUonms3qnEQ+etaAqUeVMEWXPxXy+ofHlN+0ZDeqe+thP5Hxx+tFh28s6NWPqnNQQhZDr/IHpH3/pizzBX3NWfOaw+3sRPDBUX532MwM7f+HDW+O/sT3JEZ2njy32fm+O8vzq29AUD16pKtQ0cETmOnWxJ1E4qjF41Ht+HrvmuIrb/RNp5IphPpRMq2w=='); $sig=base64_decode('2Nrm95uZw76MhM6CgKZVfDc+frQ0lOZsJT/1O3As4kC8eiW/OfCo9yOhtz4ru/iolZch1Q5e1CiT20Q46eo2I43F244hoZjyq7tyxBpskXZgTh8CPWxBFohQw6hfPb4WDrHWDydgtdPd4V/VrxcOFkSTHX5iTXp5RzSikir1IWY7ml4pyoTkk4DNVEqsJEZlYuGCHpRuC8pWU1BMEvNhbgSztmNo8cLlShzkhJW+JyHiGox+a2xK5a2fUs0EcP5yj8qM7SOYfhHCI5L7PocGyNOgLUNWdSOhu0Nm2hAGdaikH0idlHSdHCDiq3aXtz4H42S2OR5h5nMHZtwLLd4QKg==');
+expect_sync(openssl_verify('fixture',$sig,bs_rsa_pem($n,hex2bin('010001')),OPENSSL_ALGO_SHA256)===1,'GitHub JWKS public key');
+echo "PASS linked budgets: initial checks, UTF-16 cells, both directions, conflicts, totals, stable IDs and scheduled runner key.\n";

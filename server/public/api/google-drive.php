@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-// Google credentials never enter /api/docs or the browser. No deletion/update of Drive files.
+require_once __DIR__.'/budget-sync.php';
+// Google credentials stay on the server.
 const GD_ROOT = '1e_2DfFV0jgWdwM0SIlghmu3w0IorX2qB';
 const GD_REDIRECT = 'https://zadachimantckd.ru/api/google-drive-callback.php';
 const GD_SCOPE = 'https://www.googleapis.com/auth/drive';
@@ -38,6 +39,8 @@ function gd_http(string $url, string $method = 'GET', ?string $body = null, arra
     $response = curl_exec($ch); $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
     if ($response === false) fail(502, 'Google Диск не ответил. Повторите позже.');
     if ($status < 200 || $status >= 300) {
+        if ($status === 403 && str_contains($url,'docs.googleapis.com') && (str_contains($response,'SERVICE_DISABLED') || str_contains($response,'accessNotConfigured'))) fail(503,'В проекте Google Cloud включите Google Docs API, затем повторите привязку.');
+        if ($status === 400 && str_contains($url,'docs.googleapis.com') && stripos($response,'revision')!==false) fail(409,'Документ изменился во время сохранения. Сервер повторит сверку.');
         if ($status === 401 || $status === 400 && str_contains($response, 'invalid_grant')) fail(409, 'Доступ Google истёк. Подключите Google Диск заново.');
         if ($status === 403 || $status === 404) fail(403, 'Google не разрешил доступ. Проверьте аккаунт, права редактора, включение Drive API и разрешения приложения.');
         fail(502, 'Google не выполнил запрос (HTTP ' . $status . '). Повторите позже.');
@@ -90,6 +93,15 @@ function gd_binding_key(string $project, string $year): string {
     foreach ($folders as $f) if (($f['id'] ?? '') === $project && ($f['organization'] ?? '') === 'МАНТ') return 'binding:' . hash('sha256', $project . ':' . $year);
     fail(400, 'Сохраните проект МАНТ на сайте перед привязкой.');
 }
+function gd_state_table(): void {
+    $long = is_mysql() ? 'LONGTEXT' : 'TEXT';
+    q("CREATE TABLE IF NOT EXISTS google_drive_state (k VARCHAR(191) PRIMARY KEY, data $long NOT NULL)");
+}
+function gd_lock() {
+    $lock = fopen(data_dir() . '/google-drive.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) fail(503, 'Google Диск занят. Повторите запрос.');
+    return $lock;
+}
 function handle_google_drive(string $path, string $method, array $me): void {
     if (!str_starts_with($path, '/api/google-drive')) return;
     require_admin($me);
@@ -97,11 +109,8 @@ function handle_google_drive(string $path, string $method, array $me): void {
     header('Cache-Control: no-store'); header('Referrer-Policy: no-referrer');
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 15 * 1024 * 1024) fail(413, 'Документ слишком большой.');
     if ($method !== 'GET' && ($_SERVER['HTTP_X_HQ_DRIVE'] ?? '') !== '1') fail(403, 'Запрос отклонён. Обновите страницу.');
-    $long = is_mysql() ? 'LONGTEXT' : 'TEXT';
-    q("CREATE TABLE IF NOT EXISTS google_drive_state (k VARCHAR(191) PRIMARY KEY, data $long NOT NULL)");
-    // Serialize refresh/upload operations without changing existing application tables.
-    $lock = fopen(data_dir() . '/google-drive.lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX)) fail(503, 'Google Диск занят. Повторите запрос.');
+    gd_state_table();
+    $lock=gd_lock();
     try { gd_handle_locked($path, $method, $me); }
     finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -112,6 +121,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings]);
     }
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
+    if (str_starts_with($path,'/api/google-drive/budget-')) bs_routes($path,$method);
     if ($path === '/api/google-drive/connect' && $method === 'POST') {
         read_json(); $state = bin2hex(random_bytes(32)); $verifier = bin2hex(random_bytes(32));
         gd_put('oauth:' . hash('sha256', $_COOKIE['lphq']), ['state' => hash('sha256', $state), 'verifier' => $verifier, 'expires' => time() + 600]);
