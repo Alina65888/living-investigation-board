@@ -451,3 +451,11 @@ html[data-accent=honey] .wf-done:hover{color:#8a6100!important}
 
 .accent-title {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ib-choice-box {--window-background:var(--ib-paper);max-height:90%;overflow:auto}
+
+.deal-archive-folder {border-top:1px solid var(--line);padding-block:4px}
+.deal-archive-folder summary,.drive-contract-controls summary {cursor:pointer;padding:12px 0;font-weight:600}
+.deal-archive-folder .deal-archive-folder {margin-inline-start:16px}
+.drive-contract-controls {width:100%;grid-column:1/-1;max-width:100%;overflow-wrap:anywhere}
+.drive-contract-controls .field {display:grid;gap:5px;margin-block:10px 14px}
+
+[data-drive-field] input[type=checkbox] {width:18px;min-height:18px;margin-inline-end:6px;vertical-align:middle}

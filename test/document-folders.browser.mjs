@@ -22,6 +22,7 @@ async function setup(role='admin',width=1440){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
   let data=fixture(),revision=1,docs={parties:[],deals:[],version:1},docRevision=0;
   let bindings=[{project:'mant-mt',year:'2026',folder:'ORIGINAL_FOLDER_2026',name:'2026'}];
+  let contractLinks=[];
   const calls=[],errors=[],threads={},files={},problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
@@ -47,8 +48,19 @@ async function setup(role='admin',width=1440){
           bindings=bindings.filter(x=>x!==existing);
           if(folder)bindings.push({project,year,folder,name:year});
         }
-        docs=structuredClone(b.data);docRevision++;out={revision:docRevision,driveBindings:bindings};
-      }else out={data:docs,revision:docRevision,driveBindings:bindings};
+        docs=structuredClone(b.data);docRevision++;out={revision:docRevision,driveBindings:bindings,contractLinks};
+      }else out={data:docs,revision:docRevision,driveBindings:bindings,contractLinks};
+    }else if(path==='/api/google-drive/upload'){
+      assert.equal(b.revision,docRevision);assert.equal(b.kind,'contract');
+      assert.deepEqual(b.path,['СЗН','№ 1/МТ Иванова А. И.']);
+      assert(b.paragraphs.some(p=>p.includes('Иванова'))&&b.rows.length===1);
+      const id='SYNTHETIC_CONTRACT_1';
+      contractLinks=[{deal:b.deal,file:id,state:'ready'}];out={id,contractLinks};
+    }else if(path==='/api/google-drive/contract-unlink'){
+      assert.equal(b.file,contractLinks[0].file);contractLinks=[];out={contractLinks};
+    }else if(path==='/api/google-drive/contract-link'){
+      assert.match(b.url,/EXISTING_CONTRACT/);assert(b.paragraphs.length>2);
+      contractLinks=[{deal:b.deal,file:'EXISTING_CONTRACT',state:'ready'}];out={contractLinks};
     }else if(path==='/api/google-drive/status'){out={connected:true,bindings};
     }else if(path==='/api/task-actions'){
       const t=data.tasks.find(t=>t.id===b.id);
@@ -102,6 +114,25 @@ try{
   if(shotDir){await r.locator('[data-out]').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
   const pending=r.waitForEvent('download');await r.locator('[data-make="contract"]').click();
   const download=await pending;assert.equal(download.suggestedFilename(),expected);assert.equal(await download.failure(),null);
+  await r.locator('[data-make-drive="contract"]').click();
+  const docLink=r.getByRole('link',{name:'Открыть связанный договор'});
+  await docLink.waitFor();
+  assert.match(await docLink.getAttribute('href'),/SYNTHETIC_CONTRACT_1/);
+  await r.locator('[data-step="2"]').click();
+  await r.locator('[data-it="price"]').fill('2399');
+  await r.waitForResponse(async res=>{
+    if(!res.url().endsWith('/api/docs')||res.request().method()!=='POST')return false;
+    const changes=Object.values(res.request().postDataJSON().contractUpdates||{});
+    return changes.some(c=>c.paragraphs?.some(p=>p.replace(/\s/g,'').includes('2399')));
+  });
+  assert.equal(mobile.calls.filter(c=>c.path==='/api/google-drive/upload').length,1);
+  await r.locator('[data-step="3"]').click();
+  await r.locator('[data-unlink-contract]').click();
+  await r.getByText('Привязать существующий Google Документ',{exact:true}).click();
+  await r.locator('[data-contract-url]').fill('https://docs.google.com/document/d/EXISTING_CONTRACT/edit');
+  await r.locator('[data-link-contract]').click();await docLink.waitFor();
+  assert.match(await docLink.getAttribute('href'),/EXISTING_CONTRACT/);
+
   await r.locator('[data-back]').click();
   await r.locator('[data-year="2026"]').click();
   assert.equal(await r.locator('[data-deal]').count(),1);

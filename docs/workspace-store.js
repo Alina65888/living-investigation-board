@@ -1,3 +1,4 @@
+import {contractSnapshots} from './deal-archive.js?v=79';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';
@@ -37,16 +38,34 @@ export function saveWorkspace(state){const data=structuredClone(state);pending++
 export async function settle(){await queue;}
 // Contract-generator data (parties with bank and passport details, deals). Team mode: admins only on the server.
 let docsRevision=0,driveBindings=[];
+let contractLinks=[];
+export const contractLink=id=>contractLinks.find(link=>link.deal===id);
+let contractStatusTimer;
+let sentContracts=new Map();
+export function rememberContractLinks(links){
+  if(!Array.isArray(links))return;
+  contractLinks=links;
+  for(const el of document.querySelectorAll('[data-contract-status]')){
+    const link=contractLink(el.dataset.contractStatus);
+    if(link?.message)el.textContent=link.message;
+  }
+  clearTimeout(contractStatusTimer);
+  if(links.some(link=>link.state==='pending')){
+    const refresh=()=>api('/api/google-drive/contract-status').then(result=>rememberContractLinks(result.contractLinks))
+      .catch(()=>{contractStatusTimer=setTimeout(refresh,15000);});
+    contractStatusTimer=setTimeout(refresh,4000);
+  }
+}
 export function rememberDriveBindings(bindings){if(Array.isArray(bindings))driveBindings=bindings;}
 export function projectDriveBinding(project,year){return driveBindings.find(b=>b.project===project&&String(b.year)===String(year))||null;}
 export const currentDocsRevision=()=>docsRevision;
 export async function refreshIdleDocs(ready){
  const previous=docsRevision, result=await api('/api/docs');
  if(previous!==docsRevision||!ready())return null;
- docsRevision=result.revision;rememberDriveBindings(result.driveBindings);return result.data;
+ docsRevision=result.revision;rememberDriveBindings(result.driveBindings);rememberContractLinks(result.contractLinks);return result.data;
 }
-export async function loadDocs(){if(hosted){const x=await api('/api/docs');docsRevision=x.revision;rememberDriveBindings(x.driveBindings);return x.data}const d=await localDb();return new Promise((res,rej)=>{const r=d.transaction('workspace','readonly').objectStore('workspace').get('docs');r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error)})}
-export async function saveDocs(data,driveBinding){if(hosted){const x=await api('/api/docs',{data,revision:docsRevision,driveBinding});docsRevision=x.revision;rememberDriveBindings(x.driveBindings);return}const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(structuredClone(data),'docs');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+export async function loadDocs(){if(hosted){const x=await api('/api/docs');docsRevision=x.revision;rememberDriveBindings(x.driveBindings);rememberContractLinks(x.contractLinks);return x.data}const d=await localDb();return new Promise((res,rej)=>{const r=d.transaction('workspace','readonly').objectStore('workspace').get('docs');r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error)})}
+export async function saveDocs(data,driveBinding){if(hosted){const cached=new Map(sentContracts);const contractUpdates=contractLinks.length?await contractSnapshots(data,contractLinks,cached):undefined;const x=await api('/api/docs',{data,revision:docsRevision,driveBinding,contractUpdates});sentContracts=cached;rememberContractLinks(x.contractLinks);docsRevision=x.revision;rememberDriveBindings(x.driveBindings);return}const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(structuredClone(data),'docs');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
 
 
 export async function checkPaymentNumber(id){if(hosted)return api('/api/docs/payment-check',{id,revision:docsRevision});return {ok:true};}
