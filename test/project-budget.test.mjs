@@ -33,7 +33,15 @@ test('project codes migrate only blanks and all filenames use short codes',()=>{
 });
 test('Word exports repeat sections and rows with escaped text, exact margins and no unresolved fields',async()=>{
  const e=estimate();const x=await xml(await estimateDocx(e,{},await buffer('estimate-competition')));
- assert.equal((x.match(/ИТОГО:/g)||[]).length,7);assert.match(x,/Руководитель &lt;проекта&gt;/);assert.match(x,/Описание &amp; детали/);assert.doesNotMatch(x,/\{\{/);assert.match(x,/w:left="720"/);
+ assert.equal((x.match(/ИТОГО:/g)||[]).length,7);assert.match(x,/Руководитель &lt;проекта&gt;/);assert.match(x,/Описание &amp; детали/);assert.doesNotMatch(x,/\{\{/);assert.match(x,/w:left="708\.661/);
  const r=await xml(await registryDocx(e,[deal()],parties,{},await buffer('project-register')));assert.match(r,/№ 1\/ЖМ от 01.03.2026/);assert.doesNotMatch(r,/\{\{/);
  const template=await buffer('project-register');await assert.rejects(()=>registryDocx(e,[{...deal(),number:''}],parties,{},template));
+});
+test('approved grant form computes cofinancing and requested funding, signature checkbox applies only to estimate',async()=>{
+ const e={...estimate(),format:'grant',signerEnabled:false,signerPosition:'Председатель сметы',signerName:'И. И. Иванов',items:[{...estimate().items[0],price:10000,qty:2,cofinancing:5000}]};
+ assert.deepEqual(budgetIssues(e),[]);assert.ok(budgetIssues({...e,items:[{...e.items[0],cofinancing:20001}]}).length);
+ const x=await xml(await estimateDocx(e,{},await buffer('estimate-grant')));assert.match(x,/landscape/);assert.match(x,/Софинансирование/);assert.match(x,/15 000,00/);assert.doesNotMatch(x,/Председатель сметы|И\. И\. Иванов|\{\{/);
+ const withSign=await xml(await estimateDocx({...e,signerEnabled:true},{},await buffer('estimate-grant')));assert.match(withSign,/Председатель сметы/);
+ const sub=await xml(await estimateDocx({...e,format:'competition'},{},await buffer('estimate-competition')));assert.doesNotMatch(sub,/Председатель сметы/);
+ const r=await xml(await registryDocx(e,[deal()],parties,{},await buffer('project-register')));assert.match(r,/Председатель сметы/);
 });

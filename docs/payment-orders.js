@@ -1,5 +1,5 @@
-import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=68';
-import {fillPaymentXls} from './payment-xls.js?v=68';
+import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=69';
+import {fillPaymentXls} from './payment-xls.js?v=69';
 const text=v=>String(v??'').trim(),digits=v=>text(v).replace(/\s/g,''),blank=v=>v===undefined||v===null||v==='';
 export const paymentVariant=p=>p?.kind==='npd'?'npd':['org','ip'].includes(p?.kind)?'business':null;
 export const paymentBasis=(d,e)=>d.paymentBasis||(e?.kind==='npd'?'contract':'invoice');
@@ -10,15 +10,31 @@ export function paymentWords(n){const v=cents(n),rub=Math.floor(v/100),kop=v%100
 export function paymentDescription(d,e,project={}){
  const basis=paymentBasis(d,e),contract=`договору № ${text(d.number)} от ${shortDate(d.date)}`;
  const ref=basis==='invoice'?`сч. ${text(d.invoiceNumber||d.number)} от ${shortDate(d.invoiceDate||d.date)}`:basis==='act'?`${contract} и акту от ${shortDate(d.actDate||d.deadline||d.date)}`:contract;
- const projectName=text(project.name),subject=text(d.subject),suffix=projectName&&!subject.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru'))?' в проекте '+projectName:'';
- return `Оплата по ${ref} за ${subject}${suffix}`;
+ let subject=text(d.subject);const kind=d.type==='supply'?'поставку':d.type==='works'?'работы':'услуги';
+ const prefix=d.type==='supply'?/^(?:поставка|поставку)\s+/iu:d.type==='works'?/^(?:выполнение\s+работ|работы)\s+/iu:/^(?:оказание\s+услуг|услуги|услуг)\s+/iu;
+ if(e?.kind==='npd')subject=subject.replace(prefix,'');
+ const projectName=text(project.name),suffix=projectName&&!subject.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru'))?' в проекте '+projectName:'';
+ return e?.kind==='npd'?`Оплата самозанятому по ${ref} за ${kind} ${subject}${suffix}`:`Оплата по ${ref} за ${subject}${suffix}`;
+}
+export function paymentPayerKey(customerId,parties=[]){
+ const inn=digits(parties.find(p=>p.id===customerId)?.inn);return /^(?:\d{10}|\d{12})$/.test(inn)?'inn:'+inn:'id:'+customerId;
+}
+export function paymentNumberTaken(d,deals=[],parties=[]){
+ if(!text(d.paymentNumber)||!d.customerId)return false;
+ const payer=paymentPayerKey(d.customerId,parties),year=d.paymentDate?.slice(0,4);
+ return deals.some(x=>x.id!==d.id&&paymentPayerKey(x.customerId,parties)===payer&&Number(x.paymentNumber)===Number(d.paymentNumber)&&x.paymentDate?.slice(0,4)===year);
+}
+export function nextPaymentNumber(d,deals=[],parties=[]){
+ const payer=paymentPayerKey(d.customerId,parties),year=d.paymentDate?.slice(0,4);
+ const numbers=deals.filter(x=>x.id!==d.id&&paymentPayerKey(x.customerId,parties)===payer&&x.paymentDate?.slice(0,4)===year).map(x=>Number(x.paymentNumber)).filter(n=>Number.isInteger(n)&&n>0&&n<=999999);
+ const next=Math.max(0,...numbers)+1;if(next>999999)throw Error('Номера ПП за этот год закончились.');return String(next);
 }
 export function paymentPurpose(d,e,project={}){
- const amount=paymentAmount(d),rate=Number(e?.vatRate),vat=vatPayer(e)?`В том числе НДС ${rate}% — ${paymentMoney(Math.round(amount*rate/(100+rate)*100)/100)}`:'Без налога (НДС)';
- return `${text(d.paymentPurpose)||paymentDescription(d,e,project)}\nСумма ${Number.isFinite(amount)?paymentMoney(amount):'—'}\n${vat}`;
+ const amount=paymentAmount(d),rate=Number(e?.vatRate),vat=e&&vatPayer(e)?`В том числе НДС ${rate}% — ${paymentMoney(Math.round(amount*rate/(100+rate)*100)/100)}`:'Без налога (НДС)';
+ return `${text(d.paymentPurpose)?(e?.kind==='npd'&&!/^Оплата самозанятому(?:\s|$)/iu.test(text(d.paymentPurpose))?'Оплата самозанятому '+text(d.paymentPurpose).replace(/^Оплата\s+/iu,''):text(d.paymentPurpose)):paymentDescription(d,e,project)}\nСумма ${Number.isFinite(amount)?paymentMoney(amount):'—'}\n${vat}`;
 }
 const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-export function paymentIssues(d,c,e,project={},deals=[]){
+export function paymentIssues(d,c,e,project={},deals=[],parties=[]){
  const out=[];
  if(!paymentVariant(e))out.push('ПП доступно для организаций, ИП и самозанятых.');
  for(const [p,label] of [[c,'Плательщик'],[e,'Получатель']]){
@@ -38,11 +54,11 @@ export function paymentIssues(d,c,e,project={},deals=[]){
  if(basis==='invoice'&&!validDate(d.invoiceDate||d.date))out.push('Проверьте дату счета.');
  if(basis==='act'&&!validDate(d.actDate||d.deadline||d.date))out.push('Проверьте дату акта.');
  if(!text(d.subject)&&!text(d.paymentPurpose))out.push('Заполните назначение платежа.');
- if(vatPayer(e)&&(!Number.isFinite(Number(e.vatRate))||Number(e.vatRate)<=0||Number(e.vatRate)>100))out.push('Укажите ставку НДС в карточке контрагента.');
+ if(e&&vatPayer(e)&&(!Number.isFinite(Number(e.vatRate))||Number(e.vatRate)<=0||Number(e.vatRate)>100))out.push('Укажите ставку НДС в карточке контрагента.');
  if(paymentPurpose(d,e,project).length>210)out.push('Сократите назначение платежа до 210 символов вместе со строками суммы и НДС.');
  if(text(d.paymentIncomeCode)&&!['1','2','3','4','5'].includes(text(d.paymentIncomeCode)))out.push('Проверьте код вида дохода.');
  if(text(d.paymentUin)&&!/^\d{1,25}$/.test(text(d.paymentUin)))out.push('Код УИН должен содержать до 25 цифр.');
- if(deals.some(x=>x.id!==d.id&&x.customerId===d.customerId&&Number(x.paymentNumber)===Number(d.paymentNumber)&&x.paymentDate?.slice(0,4)===d.paymentDate?.slice(0,4)))out.push('Этот номер ПП уже указан в другой сделке плательщика за тот же год.');
+ if(paymentNumberTaken(d,deals,parties))out.push('Этот номер ПП уже указан в другой сделке плательщика за тот же год.');
  for(const p of [c,e].filter(Boolean))for(const [key,max] of [['bank',120],['name',160],['fio',100]])if(text(p[key]).length>max)out.push('Сократите '+(key==='bank'?'название банка':'название стороны')+' для бланка ПП.');
  return [...new Set(out)];
 }

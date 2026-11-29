@@ -1,6 +1,6 @@
 // Import values from Word tables locally. A preview is required before persistence.
-import {BUDGET_FORMATS} from './project-budget.js?v=68';
-import {readWordZip} from './template-editor.js?v=68';
+import {BUDGET_FORMATS} from './project-budget.js?v=69';
+import {readWordZip} from './template-editor.js?v=69';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
 const sectionKey=s=>norm(String(s||'').replace(/^\s*\d+[.)\s]+/,''));
@@ -11,21 +11,23 @@ export function budgetNumber(value){
 function columns(cells){
  const map={};
  cells.forEach((s,i)=>{const n=norm(s);
-  if(/наименован|статьярасход|название/.test(n))map.name=i;
+  if(/софинансирован/.test(n))map.cofinancing=i;
+  else if(/запрашиваем/.test(n))map.requested=i;
+  else if(/наименован|статьярасход|название/.test(n))map.name=i;
   else if(/описание|характеристик|обоснован/.test(n))map.description=i;
   else if(/цена|стоимость.*ед/.test(n))map.price=i;
   else if(/единиц|едизм/.test(n))map.unit=i;
   else if(/количеств|колво/.test(n))map.qty=i;
   else if(/сумма|всего|общаястоимость/.test(n))map.total=i;
  });
- return ['name','unit','qty','price'].every(k=>map[k]!==undefined)?map:null;
+ return ['name','unit','qty','price'].every(k=>map[k]!==undefined)||['name','total','cofinancing','requested'].every(k=>map[k]!==undefined)?map:null;
 }
 export function parseBudgetTables(tables,fallback='competition'){
  const scores=Object.fromEntries(Object.keys(BUDGET_FORMATS).map(k=>[k,0]));
  for(const rows of tables)for(const cells of rows)for(const cell of cells)for(const [key,format] of Object.entries(BUDGET_FORMATS))if(format.sections.some(s=>sectionKey(s)===sectionKey(cell)))scores[key]++;
  if((scores.forum||0)<2)scores.forum=0;
- const best=Object.keys(scores).sort((a,b)=>scores[b]-scores[a])[0];
- const format=scores[best]>0?best:fallback,sections=BUDGET_FORMATS[format].sections,items=[],warnings=[],sourceTotals=[];
+ const best=Object.keys(scores).sort((a,b)=>scores[b]-scores[a]||(a===fallback?-1:b===fallback?1:0))[0];
+ const format=tables.some(rows=>rows.some(cells=>columns(cells)?.cofinancing!==undefined))?'grant':scores[best]>0?best:fallback,sections=BUDGET_FORMATS[format].sections,items=[],warnings=[],sourceTotals=[];
  let matchedTables=0;
  for(const [tableIndex,rows] of tables.entries()){
   let map=null,sourceSection='';
@@ -35,12 +37,15 @@ export function parseBudgetTables(tables,fallback='competition'){
    const nonempty=cells.map(s=>s.trim()).filter(Boolean),text=nonempty.join(' ');
    if(!text)continue;
    // Printed column numbers are not positions (common on continued pages).
-   if(nonempty.length>=4&&nonempty.every((s,i)=>s===String(i+1)))continue;
+   if(nonempty.length>=4&&nonempty.every(s=>/^\d$/.test(s)))continue;
+   if(nonempty.every(s=>/^(?:\(руб\.\)|руб\.)$/.test(s)))continue;
    const label=nonempty.find(s=>/[а-яa-z]/i.test(s))||'';
    if(/^(?:общий\s+)?(?:итого?|всего)(?:[\s:—-]|$)/i.test(label)){if(/^общий/i.test(label)){const total=budgetNumber(nonempty.at(-1));if(total!==null)sourceTotals.push(total);}continue;}
+   if(format==='grant'&&sectionKey(label)===sectionKey('Оплата труда'))continue;
    const section=nonempty.find(s=>sections.some(title=>sectionKey(title)===sectionKey(s)));
    if(section){sourceSection=section;continue;}
-   const qty=budgetNumber(cells[map.qty]),price=budgetNumber(cells[map.price]);
+   const monetary=map.cofinancing!==undefined;
+   const qty=monetary?1:budgetNumber(cells[map.qty]),price=budgetNumber(cells[monetary?map.total:map.price]);
    // Merged section headings contain no item quantities/prices. Keep the
    // original title so unfamiliar sections require an explicit mapping.
    if(nonempty.length<=2&&label&&qty===null&&price===null&&budgetNumber(cells[map.total])===null){sourceSection=label;continue;}
@@ -48,8 +53,9 @@ export function parseBudgetTables(tables,fallback='competition'){
    if(/^[—–-]$/.test(nameCell)&&[map.unit,map.qty,map.price,map.total].every(k=>!String(cells[k]||'').trim()))continue;
    if(!nameCell){warnings.push(`Таблица ${tableIndex+1}, строка ${rowIndex+1}: строка без наименования пропущена (${text.slice(0,120)}).`);continue;}
    const lines=nameCell.split('\n').map(s=>s.trim()).filter(Boolean);
-   const item={section:sections.findIndex(s=>sectionKey(s)===sectionKey(sourceSection)),sourceSection,name:lines[0],description:[...lines.slice(1),cells[map.description]||''].filter(Boolean).join('\n'),unit:String(cells[map.unit]||'').trim(),qty,price};
+   const item={...(monetary?{cofinancing:budgetNumber(cells[map.cofinancing])||0}:{}),section:sections.findIndex(s=>sectionKey(s)===sectionKey(sourceSection)),sourceSection,name:lines[0],description:[...lines.slice(1),cells[map.description]||''].filter(Boolean).join('\n'),unit:monetary?'сумма':String(cells[map.unit]||'').trim(),qty,price};
    const total=budgetNumber(cells[map.total]);
+   if(monetary){const requested=budgetNumber(cells[map.requested]);if(requested!==null&&price!==null&&Math.abs(price-item.cofinancing-requested)>.009)warnings.push(`«${item.name}»: общая стоимость, софинансирование и запрашиваемая сумма не сходятся. Проверьте строку после загрузки.`);}
    if(total!==null&&qty===null&&price===null&&!String(cells[map.qty]||'').trim()&&!String(cells[map.price]||'').trim()){
     Object.assign(item,{qty:1,price:total,unit:item.unit||'сумма',sourceTotalOnly:true});
     warnings.push(`«${item.name}»: в Word указана только сумма ${total.toLocaleString('ru-RU')} ₽. Для сохранения итога перенесено как 1 × ${total.toLocaleString('ru-RU')} ₽; проверьте строку перед добавлением.`);

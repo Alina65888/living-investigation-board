@@ -8,6 +8,7 @@ require_once __DIR__ . '/role-migrations.php';
 require_once __DIR__ . '/letters.php';
 require_once __DIR__ . '/google-drive.php';
 require_once __DIR__ . '/festival-diploma.php';
+require_once __DIR__ . '/document-payments.php';
 
 const SESSION_DAYS = 30;
 const MAX_FILE = 10 * 1024 * 1024;
@@ -471,6 +472,13 @@ function handle_api(string $path, string $method, array $me): void
         send_json(['revision' => $rev, 'data' => $data]);
     }
 
+    if ($path === '/api/docs/payment-check' && $method === 'POST') {
+        require_admin($me);$body=read_json();$r=one('SELECT data,revision FROM docs WHERE id=1');
+        if((int)prop($body,'revision',-1)!==(int)$r['revision'])fail(409,'Реестр документов изменился. Обновите страницу и проверьте номер ПП перед скачиванием.');
+        validate_document_payments(json_decode($r['data']?:'{}'),null,(string)prop($body,'id',''));
+        send_json(['ok'=>true]);
+    }
+
     if ($path === '/api/docs') {
         require_admin($me);
         if ($method === 'GET') {
@@ -481,6 +489,10 @@ function handle_api(string $path, string $method, array $me): void
         if (!is_object(prop($body, 'data'))) fail(400, 'Некорректный запрос');
         $json = json_encode($body->data, JSON_FLAGS);
         if (strlen($json) > 5 * 1024 * 1024) fail(413, 'Слишком много данных');
+        $previous=one('SELECT data,revision FROM docs WHERE id=1');
+        if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
+        validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
+        validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);
         $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
         if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         send_json(['revision' => (int)one('SELECT revision FROM docs WHERE id = 1')['revision']]);
