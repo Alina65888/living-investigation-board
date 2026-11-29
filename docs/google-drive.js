@@ -1,4 +1,4 @@
-import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=84';
+import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=85';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export async function driveApi(path,body){
