@@ -1,15 +1,15 @@
-import {openDriveManager,saveToDrive} from './google-drive.js?v=70';
+import {openDriveManager,deliverDocument} from './google-drive.js?v=71';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {loadDocs,saveDocs,checkPaymentNumber} from './workspace-store.js?v=70';
-import * as G from './docgen.js?v=70';
-import * as PP from './payment-orders.js?v=70';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=70';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=70';
+import {hosted,loadDocs,saveDocs,checkPaymentNumber} from './workspace-store.js?v=71';
+import * as G from './docgen.js?v=71';
+import * as PP from './payment-orders.js?v=71';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=71';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=71';
 
-import {projectCard,projectDocumentYear,resolvedProject,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=70';
-import {seedPearlBudget} from './pearl-budget.js?v=70';
-import {renderProjectBudget} from './project-budget-ui.js?v=70';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=70';
+import {projectCard,projectDocumentYear,resolvedProject,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=71';
+import {seedPearlBudget} from './pearl-budget.js?v=71';
+import {renderProjectBudget} from './project-budget-ui.js?v=71';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=71';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -196,7 +196,7 @@ export function createDocumentsUI(ctx){
     <details class="home-panel docs-form" data-doc-step="3"><summary>Даты и номера счёта, акта и УПД</summary><div class="docs-grid"><label class="field"><span>Номер счёта</span><input data-f="invoiceNumber" value="${esc(d.invoiceNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата счёта</span><input type="date" data-f="invoiceDate" value="${esc(d.invoiceDate||'')}"><small>если пусто — дата договора</small></label><label class="field"><span>Номер УПД</span><input data-f="updNumber" value="${esc(d.updNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата акта и УПД</span><input type="date" data-f="actDate" value="${esc(d.actDate||'')}"><small>если пусто — ${t.term.toLowerCase()}</small></label><label class="check-row"><input type="checkbox" data-paid ${d.paid?'checked':''}> Оплачено — в акте будет «оплатил в полном объёме»</label></div></details>
     <details class="home-panel docs-form" data-doc-step="3" data-payment-panel><summary>Платежное поручение</summary><p class="docs-note" data-payment-kind></p><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(d.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(d.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(d.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Если пусто — вся сумма сделки. Для аванса или частичной оплаты укажите сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||party(d.executorId)?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(d,party(d.executorId))===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(d.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(d.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(d.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p></details>
     <section class="home-panel docs-check" data-doc-step="3"><h2>Проверка</h2><ul data-checks></ul></section>
-    <section class="home-panel docs-out" data-doc-step="3"><h2>Скачать</h2><p class="docs-note">Договоры, счета, УПД и платежные поручения — по вашим образцам. Акт СЗН — по вашему отдельному образцу.</p><p class="docs-note" data-download-template></p><div class="docs-buttons" data-out></div></section><footer class="docs-footer ${step===3?'docs-footer-download':''}"><span data-step-hint></span><div><button class="btn" data-prev-step>Назад</button><button class="btn primary" data-next-step>Далее</button></div></footer></div>`;
+    <section class="home-panel docs-out" data-doc-step="3"><h2>Файлы документов</h2><p class="docs-note">Договоры, счета, УПД и платежные поручения — по вашим образцам. Акт СЗН — по вашему отдельному образцу.</p><p class="docs-note" data-download-template></p><div class="docs-export-list" data-out></div></section><footer class="docs-footer ${step===3?'docs-footer-download':''}"><span data-step-hint></span><div><button class="btn" data-prev-step>Назад</button><button class="btn primary" data-next-step>Далее</button></div></footer></div>`;
     main.querySelectorAll('[data-doc-step]').forEach(el=>el.hidden=+el.dataset.docStep!==step);
     const itemsEl=main.querySelector('[data-items]');
     const drawItems=()=>{itemsEl.innerHTML=`<div class="docs-item head"><span>Наименование</span><span>Описание</span><span>Ед.</span><span>Кол-во</span><span>Цена, ₽</span><span>Сумма</span><span></span></div>`+d.items.map((it,i)=>`<div class="docs-item" data-i="${i}"><input data-it="name" value="${esc(it.name)}" placeholder="Аренда звукового комплекса" aria-label="Наименование"><input data-it="description" value="${esc(it.description||'')}" placeholder="подробности для спецификации" aria-label="Описание"><input data-it="unit" list="docs-units" value="${esc(it.unit)}" aria-label="Единица"><input data-it="qty" type="number" min="0" step="any" value="${esc(it.qty)}" aria-label="Количество"><input data-it="price" type="number" min="0" step="any" value="${esc(it.price)}" aria-label="Цена"><b data-sum>${G.money((+it.qty||0)*(+it.price||0))}</b><button class="icon-btn" data-rm aria-label="Удалить позицию">×</button>${d.type==='services'?`<label class="docs-item-form"><span>В тексте договора</span><input data-it="contractName" value="${esc(it.contractName||'')}" placeholder="${esc(G.serviceForm(it.name)||'Напишите формулировку: кого / чего?')}" aria-label="Формулировка в договоре"><small>Например: руководителя проекта. Подсказку можно заменить своей формулировкой.</small></label>`:''}</div>`).join('')+`<datalist id="docs-units">${UNITS.map(u=>`<option value="${u}">`).join('')}</datalist>`;
@@ -211,8 +211,8 @@ export function createDocumentsUI(ctx){
       main.querySelector('[data-download-template]').textContent=selected?templateText:'';
       main.querySelector('[data-template-terms]').textContent=selected?selected.payment+' Условия закреплены в выбранном шаблоне.':templateText;
       const w=G.checkDeal(d,c,e),availability=G.contractAvailability(d,c,e),issue=availability?.message||'';
-      const checks=issue?['Договор пока недоступен. Причина и следующий шаг — в блоке «Скачать».',...w]:w;
-      main.querySelector('[data-step-hint]').textContent=step===3?(issue?'Договор пока недоступен':w.filter(x=>!/черновик|НДФЛ/.test(x)).length?'Проверьте замечания перед скачиванием':'Можно скачивать'):`Шаг ${step} из 3 · изменения сохраняются автоматически`;
+      const checks=issue?['Договор пока недоступен. Причина и следующий шаг — в блоке «Файлы документов».',...w]:w;
+      main.querySelector('[data-step-hint]').textContent=step===3?(issue?'Договор пока недоступен':w.filter(x=>!/черновик|НДФЛ/.test(x)).length?'Проверьте замечания перед сохранением':'Документы готовы'):`Шаг ${step} из 3 · изменения сохраняются автоматически`;
       main.querySelector('[data-checks]').innerHTML=checks.map(x=>`<li class="${/черновик|НДФЛ/.test(x)?'info':'warn'}">${esc(x)}</li>`).join('')||'<li class="ok">Все проверено: реквизиты, суммы и даты сходятся.</li>';
       const ppIssues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties),ppPanel=main.querySelector('[data-payment-panel]');ppPanel.hidden=step!==3||!PP.paymentVariant(e);
       main.querySelector('[data-payment-kind]').textContent=PP.paymentVariant(e)==='npd'?'Самозанятый · по образцу ПП № 24. Реквизиты берутся из карточек сторон.':'Организация / ИП · по образцу ПП № 27. Реквизиты берутся из карточек сторон.';
@@ -221,17 +221,55 @@ export function createDocumentsUI(ctx){
       main.querySelector('[data-f=paymentPurpose]').placeholder=PP.paymentDescription(d,e,fileProject(d));
       main.querySelector('[data-f=paymentAmount]').placeholder=String(total);
       const set=G.documentSet(e);
-      main.querySelector('[data-out]').innerHTML=set.length&&c?
-        (issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
-        set.filter(s=>s.id!=='contract'||!issue).map(s=>`<button class="btn ${s.id==='contract'?'primary':''}" data-make="${s.id}">${s.title} <small>.${s.ext}</small></button>`).join(''):
-        '<p class="home-empty">Выберите заказчика и исполнителя.</p>';
-      if(set.length&&c){const preview=document.createElement('div');preview.className='docs-filenames';preview.innerHTML='<h3>Названия при скачивании</h3>'+set.filter(x=>x.id!=='contract'||!issue).map(x=>'<p>'+esc(documentFilename(x.id,d,e,fileProject(d)))+'</p>').join('');main.querySelector('[data-out]').append(preview);}
+      const folder=sourceFolder(d);
+      const canUseDrive=hosted && folder?.organization==='МАНТ';
+      const output=main.querySelector('[data-out]');
+      if (set.length && c) {
+        const documents=set.filter(doc=>doc.id!=='contract'||!issue);
+        output.innerHTML=(issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
+          documents.map(doc=>`<section class="doc-export-row" aria-label="${esc(doc.title)}">
+            <div><strong>${esc(doc.title)}</strong><small>${esc(documentFilename(doc.id,d,e,fileProject(d)))}</small></div>
+            <div class="docs-buttons"><button type="button" class="btn" data-make="${doc.id}" data-destination="computer">Скачать на компьютер</button>
+            ${canUseDrive?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
+          </section>`).join('');
+        if (hosted && !canUseDrive) {
+          const note=document.createElement('p');
+          note.className='docs-note';
+          note.textContent=folder?'Сохранение на Google Диск доступно для проектов МАНТ.':'Чтобы сохранить файл на Google Диск, выберите папку проекта МАНТ на первом шаге.';
+          output.append(note);
+        }
+      } else {
+        output.innerHTML='<p class="home-empty">Выберите заказчика и исполнителя.</p>';
+      }
       main.querySelector('[data-fix-contract]')?.addEventListener('click',()=>{
         if(availability.party){editing={kind:'party',id:d[availability.party],returnTo:id};renderParty(main,editing.id);return;}
         editing.step=availability.step;renderDeal(main,id);
         const target=main.querySelector(availability.field==='type'?'[data-type]':`[data-f="${availability.field}"]`);target?.scrollIntoView({block:'center'});target?.focus();
       });
-      main.querySelectorAll('[data-make]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{if(b.dataset.make==='payment'&&ppIssues.length){ppPanel.open=true;ppPanel.scrollIntoView({block:'start'});main.querySelector('[data-f=paymentNumber]').focus();ctx.toast('Заполните реквизиты платежного поручения.');return;}if(contractNumberTaken(d,data.deals))throw Error('Такой номер договора уже существует в этом проекте за выбранный год.');await flush();await make(b.dataset.make,structuredClone(d),structuredClone(c),structuredClone(e),w)}catch(e){ctx.toast(e.message);}finally{b.disabled=false}})};
+      output.querySelectorAll('[data-destination]').forEach(button=>{
+        button.onclick=async()=>{
+          button.disabled=true;
+          const kind=button.dataset.make||button.dataset.makeDrive;
+          try {
+            if (kind==='payment' && ppIssues.length) {
+              ppPanel.open=true;
+              ppPanel.scrollIntoView({block:'start'});
+              main.querySelector('[data-f=paymentNumber]').focus();
+              ctx.toast('Заполните реквизиты платежного поручения.');
+              return;
+            }
+            if (contractNumberTaken(d,data.deals)) throw Error('Такой номер договора уже существует в этом проекте за выбранный год.');
+            const deal=structuredClone(d), customer=structuredClone(c), executor=structuredClone(e);
+            await flush();
+            await make(kind,deal,customer,executor,w,button.dataset.destination);
+          } catch (err) {
+            ctx.toast(err.message);
+          } finally {
+            button.disabled=false;
+          }
+        };
+      });
+    };
     main.querySelector('[data-next-contract-number]').onclick=()=>{if(!d.folderId)return ctx.toast('Сначала выберите папку проекта.');d.number=nextContractNumber(d,data.deals,fileProject(d));(d.projectDefaults??={}).number=d.number;main.querySelector('[data-f=number]').value=d.number;changed();};
     main.querySelector('[data-next-payment-number]').onclick=()=>{if(!d.customerId)return ctx.toast('Сначала выберите нашу организацию.');try{d.paymentDate ||= today();d.paymentNumber=PP.nextPaymentNumber(d,data.deals,data.parties);main.querySelector('[data-f=paymentNumber]').value=d.paymentNumber;main.querySelector('[data-f=paymentDate]').value=d.paymentDate;changed();}catch(e){ctx.toast(e.message);}};
     main.querySelector('[data-payment-today]').onclick=()=>{d.paymentDate=today();main.querySelector('[data-f=paymentDate]').value=d.paymentDate;changed();};
@@ -257,22 +295,19 @@ export function createDocumentsUI(ctx){
     drawItems();changed(false);
   }
 
-  async function make(kind,d,c,e,warnings){
+  async function make(kind,d,c,e,warnings,destination){
     const serious=kind==='payment'?[]:warnings.filter(w=>!/черновик|НДФЛ/.test(w));
-    if(serious.length&&!confirm(`Есть замечания (${serious.length}):\n\n• ${serious.slice(0,6).join('\n• ')}\n\nВсё равно скачать документ?`))return;
-    try{
-      let blob;
-      d.projectInfo=fileProject(d);const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?templateBytes(entry):undefined;
-      if(kind==='payment'){await checkPaymentNumber(d.id);const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
-      if(kind==='contract')blob=await G.contractDocx(d,c,e,buffer);
-      if(kind==='invoice')blob=await G.invoiceDocx(d,c,e,buffer);
-      if(kind==='act')blob=await G.actDocx(d,c,e,buffer);
-      if(kind==='upd'){const url=new URL('./templates/upd.xlsx',import.meta.url);url.search=new URL(import.meta.url).search;const r=await fetch(url);if(!r.ok)throw new Error('Не найден шаблон УПД');blob=G.updXlsx(await r.arrayBuffer(),d,c,e)}
-      const file=documentFilename(kind,d,e,fileProject(d));
-      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
-      ctx.toast(`Готово: ${file}`);
-      try{await flush();const result=await saveToDrive(blob,file,d.folderId,dealYear(d));if(!result.skipped)ctx.toast('Документ сохранён на Google Диске');}catch(error){ctx.toast('Файл скачан, но копия на Google Диске не сохранена: '+error.message);}
-    }catch(err){ctx.toast(err.message)}
+    if(serious.length&&!confirm(`Есть замечания (${serious.length}):\n\n• ${serious.slice(0,6).join('\n• ')}\n\nВсё равно ${destination==='drive'?'сохранить на Google Диск':'скачать на компьютер'}?`))return;
+    let blob;
+    d.projectInfo=fileProject(d);
+    const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?templateBytes(entry):undefined;
+    if(kind==='payment'){await checkPaymentNumber(d.id);const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
+    if(kind==='contract')blob=await G.contractDocx(d,c,e,buffer);
+    if(kind==='invoice')blob=await G.invoiceDocx(d,c,e,buffer);
+    if(kind==='act')blob=await G.actDocx(d,c,e,buffer);
+    if(kind==='upd'){const url=new URL('./templates/upd.xlsx',import.meta.url);url.search=new URL(import.meta.url).search;const r=await fetch(url);if(!r.ok)throw new Error('Не найден шаблон УПД');blob=G.updXlsx(await r.arrayBuffer(),d,c,e)}
+    const file=documentFilename(kind,d,e,fileProject(d));
+    ctx.toast(await deliverDocument(destination,blob,file,d.folderId,projectDocumentYear(d)));
   }
   return {render,mountLinks,writeRoute,restoreRoute,flush,isPending:()=>dirty||pendingSaves>0,cancelRender(){renderGeneration++;},reset(){editing=null;tab='deals';folderId='';folderYear='';folderOrg='';}};
 }

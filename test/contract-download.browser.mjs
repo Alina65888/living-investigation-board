@@ -78,7 +78,7 @@ try{
   await p.locator('[data-step="2"]').click();
   assert.match(await p.locator('[data-template-terms]').textContent(),/15 рабочих дней/);
   await p.locator('[data-step="3"]').click();
-  assert.equal(await p.locator('[data-step-hint]').textContent(),'Можно скачивать');
+  assert.equal(await p.locator('[data-step-hint]').textContent(),'Документы готовы');
   assert.equal(await p.locator('[data-make="contract"]').isEnabled(),true);
   assert.equal(await p.locator('[data-make="invoice"]').isEnabled(),true);
   assert.equal(await p.locator('[data-make="upd"]').isEnabled(),true);

@@ -60,6 +60,36 @@ async function waitForSaved(page){await page.waitForFunction(()=>!document.query
 
 try{
  const mobile=await setup('admin',390),p=mobile.page;
+ const driveCalls=[],uploads=[],downloads=[];
+ let bound=false,failUpload=false;
+ p.on('download',file=>downloads.push(file.suggestedFilename()));
+ await p.route('**/api/google-drive/**',async route=>{
+  const req=route.request(),path=new URL(req.url()).pathname;
+  driveCalls.push(path);
+  if (path.endsWith('/status')) {
+   await route.fulfill({json:{connected:true,bindings:bound?[{project:'mant-mt',year:'2026'}]:[]}});
+   return;
+  }
+  assert.equal(path,'/api/google-drive/upload');
+  const file=req.postDataJSON();
+  assert.equal(file.project,'mant-mt');
+  assert.equal(file.year,'2026');
+  assert.ok(Buffer.from(file.content,'base64').subarray(0,2).equals(Buffer.from('PK')));
+  if (failUpload) {
+   await route.fulfill({status:503,json:{error:'Диск временно недоступен'}});
+   return;
+  }
+  uploads.push(file.name);
+  await route.fulfill({json:{id:'fixture-file'}});
+ });
+ async function saveOnDrive(button){
+  const n=downloads.length;
+  const response=p.waitForResponse(r=>r.url().endsWith('/api/google-drive/upload'));
+  await button.click();
+  await response;
+  await p.waitForFunction(()=>[...document.querySelectorAll('[data-destination="drive"]')].every(b=>!b.disabled));
+  assert.equal(downloads.length,n,'a Drive save must not download a local copy');
+ }
  await p.locator('[data-view="docs"]').click();
  await p.locator('[data-folder="mant-mt"]').click();await p.locator('[data-new-estimate]').click();
  assert.equal(await p.locator('[data-budget-format]').inputValue(),'competition');
@@ -70,6 +100,18 @@ try{
  await p.locator('[data-budget-it=unit]').fill('месяц');await p.locator('[data-budget-it=qty]').fill('2');await p.locator('[data-budget-it=price]').fill('10000');
  await p.locator('[data-budget-select]').check();
  const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const estimate=await dl;assert.equal(estimate.suggestedFilename(),'Смета 2026 (МТ).docx');assert.equal(await estimate.failure(),null);
+ assert.deepEqual(driveCalls,[],'a local download must not even query Drive status');
+ await p.locator('[data-budget-drive]').click();
+ await p.locator('[data-budget-error]').filter({hasText:'не привязана папка'}).waitFor();
+ assert.deepEqual(uploads,[]);assert.equal(downloads.length,1);
+ bound=true;
+ failUpload=true;
+ await p.locator('[data-budget-drive]').click();
+ await p.locator('[data-budget-error]').filter({hasText:'Диск временно недоступен'}).waitFor();
+ assert.equal(downloads.length,1,'a failed upload must not fall back to a download');assert.deepEqual(uploads,[]);
+ failUpload=false;
+ await saveOnDrive(p.locator('[data-budget-drive]'));
+ assert.equal(uploads.at(-1),estimate.suggestedFilename());
  if(shotDir){await estimate.saveAs(resolve(shotDir,'estimate.docx'));await p.screenshot({path:resolve(shotDir,'estimate-mobile.png'),fullPage:true});}
  await p.locator('[data-budget-create]').click();await p.locator('[data-f=executorId]').selectOption('exec');
  await p.locator('[data-step="2"]').click();
@@ -80,9 +122,20 @@ try{
  await p.locator('[data-budget-it=price]').fill('12000');
  await p.locator('[data-budget-deal]').click();await p.locator('[data-step="2"]').click();assert.equal(await p.locator('[data-it=price]').inputValue(),'10000');
  await p.locator('[data-refresh-estimate]').click();assert.equal(await p.locator('[data-it=price]').inputValue(),'12000');
+ await p.locator('[data-step="3"]').click();
+ await saveOnDrive(p.locator('[data-make-drive="act"]'));
+ assert.match(uploads.at(-1),/Акт.*\.docx$/);
+ const requestsBeforeLocal=driveCalls.length;
+ const localAct=p.waitForEvent('download');
+ await p.locator('[data-make="act"]').click();
+ assert.equal((await localAct).suggestedFilename(),uploads.at(-1));
+ assert.equal(driveCalls.length,requestsBeforeLocal,'a local deal document must not contact Drive');
  await p.locator('[data-source-estimate]').click();await p.locator('[data-budget-view=register]').click();
  await p.getByText('Договор № 1/ЖМ от 01.03.2026',{exact:true}).waitFor();
  const reg=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const registry=await reg;assert.equal(registry.suggestedFilename(),'Реестр 2026 (МТ).docx');assert.equal(await registry.failure(),null);
+ assert.equal(driveCalls.length,requestsBeforeLocal,'a local register must not contact Drive');
+ await saveOnDrive(p.locator('[data-budget-drive]'));
+ assert.equal(uploads.at(-1),registry.suggestedFilename());
  if(shotDir){await registry.saveAs(resolve(shotDir,'registry.docx'));await p.screenshot({path:resolve(shotDir,'registry-mobile.png'),fullPage:true});}
  await p.reload();await p.locator('[data-reg-type=contract]').waitFor();assert.match(p.url(),/docMode=register/);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'register fits mobile');
