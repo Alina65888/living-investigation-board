@@ -56,3 +56,18 @@ test('self-employed payment purpose identifies the payee and actual service or s
 });
 
 test('payment preview remains safe before either party is selected',()=>{assert.doesNotThrow(()=>P.paymentPurpose({items:[]},undefined));assert.doesNotThrow(()=>P.paymentIssues({items:[]},undefined,undefined));});
+test('supply and service wording follows the deal type for companies, IP and self-employed payees',async()=>{
+ for(const e of [company,{...npd,kind:'ip'},npd]){
+  for(const subject of ['футболок с нанесением','поставка футболок с нанесением','поставку футболок с нанесением','за поставку футболок с нанесением']){
+   const d={...deal,type:'supply',subject};const purpose=P.paymentDescription(d,e,{});
+   assert.match(purpose,/ за поставку футболок с нанесением$/);assert.equal((purpose.match(/поставку/g)||[]).length,1);
+   assert.equal(P.paymentValues(d,customer,e,{}).A29.split('\n')[0],purpose);
+   const file=Buffer.from(await (await P.paymentOrderXls(d,customer,e,{},template(P.paymentVariant(e)))).arrayBuffer());
+   assert.ok(file.includes(Buffer.from(purpose,'utf16le')),'download contains the same wording as the preview');
+  }
+  assert.match(P.paymentDescription({...deal,subject:'руководителя проекта'},e,{}),/ за услуги руководителя проекта$/);
+  assert.match(P.paymentDescription({...deal,subject:'оказание услуг руководителя проекта'},e,{}),/ за услуги руководителя проекта$/);
+ }
+ const manual='Аванс 30% за товар по спецификации № 2';
+ assert.equal(P.paymentPurpose({...deal,type:'supply',paymentPurpose:manual},company,{}).split('\n')[0],manual);
+});

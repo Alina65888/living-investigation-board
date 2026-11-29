@@ -15,7 +15,8 @@ try{
   const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   const me={name:'Администратор Тест',email:'admin@example.test',role:'admin',active:true};
   let paymentChecks=0;const localToday=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
-  let docs={version:1,parties:[{...customer,own:true},e],deals:[{...deal,paymentNumber:'',paymentDate:'',folderId:'test',projectId:'p'}],folders:[{...project,id:'test',organization:'Тест'}],estimates:[]},revision=0;
+  const supply=e.kind==='org',paymentDeal=supply?{...deal,type:'supply',subject:'футболок с нанесением',items:[{name:'Футболка с нанесением',qty:1,price:14533.12}]}:deal;
+  let docs={version:1,parties:[{...customer,own:true},e],deals:[{...paymentDeal,paymentNumber:'',paymentDate:'',folderId:'test',projectId:'p'}],folders:[{...project,id:'test',organization:'Тест'}],estimates:[]},revision=0;
   const data={organizations:[{id:'o',name:'Тест'}],projects:[{id:'p',name:project.name,orgId:'o'}],stages:[],tasks:[],events:[],relations:[],milestones:[],archive:[],meta:{demo:false}};
   await page.route('**/api/**',async route=>{const r=route.request(),path=new URL(r.url()).pathname;let b;try{b=r.postDataJSON()}catch{}let out;
    if(path==='/api/me')out={team:true,me,setup:false};
@@ -34,11 +35,14 @@ try{
   await page.locator('[data-next-payment-number]').click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'1');
   await page.locator('[data-f="paymentNumber"]').fill('29');await page.locator('[data-f="paymentDate"]').fill('2026-10-29');await page.locator('[data-f="paymentAmount"]').fill('6100');
   assert.match(await page.locator('[data-payment-preview]').textContent(),e.kind==='org'?/НДС 22% — 1100-00/:/Без налога/);
+  if(supply){assert.match(await page.locator('[data-f="paymentPurpose"]').getAttribute('placeholder'),/за поставку футболок с нанесением/);assert.match(await page.locator('[data-payment-preview]').textContent(),/за поставку футболок с нанесением/);}
   const saved=page.waitForResponse(r=>r.url().endsWith('/api/docs')&&r.request().method()==='POST');await page.locator('[data-f="paymentAmount"]').press('Tab');await saved;
   assert.equal(docs.deals[0].paymentAmount,'6100');assert.equal(docs.deals[0].paymentNumber,'29');assert.ok(!docs.deals[0].paid);
   const dl=page.waitForEvent('download');await page.locator('[data-make="payment"]').click();const download=await dl;assert.equal(await download.failure(),null);assert.equal(paymentChecks,1);assert.match(download.suggestedFilename(),/2026.10.29 Платежное поручение № 29.*\(КНТ\)\.xls$/);await download.saveAs(output+'/'+e.kind+'.xls');
+  if(supply)assert.ok((await readFile(output+'/'+e.kind+'.xls')).includes(Buffer.from('за поставку футболок с нанесением','utf16le')));
   await page.locator('[data-payment-panel]').scrollIntoViewIfNeeded();await page.screenshot({path:output+'/'+e.kind+'-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.reload();await page.locator('[data-make="payment"]').waitFor();await page.locator('[data-payment-panel] summary').first().click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'29');
+  if(supply)assert.match(await page.locator('[data-payment-preview]').textContent(),/за поставку футболок с нанесением/);
   await page.locator('[data-copy]').click();await page.locator('[data-step="3"]').click();await page.locator('[data-payment-panel] summary').first().click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),localToday());assert.equal(await page.locator('[data-f="paymentAmount"]').inputValue(),'');
   assert.deepEqual(errors,[]);await context.close();
  }
