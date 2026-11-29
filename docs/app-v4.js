@@ -1,17 +1,17 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=81';
-import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=81';
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=81';
-import {bindDraft,draftKey} from './drafts.js?v=81';
-import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=81';
-import {createWorkflow} from './task-workflow.js?v=81';
-import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=81';
-import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=81';
-import {createTeamUI} from './team-ui.js?v=81'
-import {authGate,openAccount} from './auth-ui.js?v=81'
-import {createDocumentsUI} from './documents.js?v=81';
-import {HQView} from './hq.js?v=81'
-import {LINKS} from './corkboard.js?v=81';
-import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=81';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=82';
+import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=82';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=82';
+import {bindDraft,draftKey} from './drafts.js?v=82';
+import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=82';
+import {createWorkflow} from './task-workflow.js?v=82';
+import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=82';
+import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=82';
+import {createTeamUI} from './team-ui.js?v=82'
+import {authGate,openAccount} from './auth-ui.js?v=82'
+import {createDocumentsUI} from './documents.js?v=82';
+import {HQView} from './hq.js?v=82'
+import {LINKS} from './corkboard.js?v=82';
+import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=82';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
 const STATUS=[['planned','Запланирована'],['doing','В работе'],['blocked','Заблокирована'],['approval','На проверке'],['done','Готово']];
@@ -133,7 +133,25 @@ function setSaveState(text='Сохранено'){const el=document.querySelector
 function scheduleSave(){scheduleCache.clear();dirty=true;const generation=++editGeneration;clearTimeout(saveTimer);setSaveState('Сохраняю…');saveTimer=setTimeout(async()=>{try{await persist();if(generation===editGeneration)dirty=false;setSaveState(hosted?'Общая база · сохранено':'На устройстве · сохранено')}catch(e){setSaveState('Не сохранено');toast(e.message);showSaveRecovery(e)}},180)}
 function showSaveRecovery(e){if(document.querySelector('#saveRecovery'))return;const box=document.createElement('div');box.id='saveRecovery';box.className='save-recovery';box.innerHTML='<strong>Изменения не сохранены</strong><p></p><button class="btn" data-backup>Скачать мои изменения</button><button class="btn primary" data-reload>Обновить общую базу</button>';box.querySelector('p').textContent=e.message;box.querySelector('[data-backup]').onclick=exportWorkspace;box.querySelector('[data-reload]').onclick=()=>{if(confirm('Несохранённые изменения будут потеряны. Вы скачали копию?')){dirty=false;location.reload()}};document.body.append(box)}
 
-function toast(msg,action){document.querySelector('.toast')?.remove();const el=document.createElement('div');el.className='toast';el.innerHTML=`<span>${esc(msg)}</span>${action?'<button>Отменить</button>':''}`;document.body.appendChild(el);if(action)el.querySelector('button').onclick=()=>{action();el.remove()};setTimeout(()=>el.remove(),action?5000:2200)}
+function toast(msg,action){
+  document.querySelector('.toast')?.remove();
+  const el=document.createElement('div');
+  el.className='toast';
+  el.innerHTML=`<span role="status"></span>${action?'<button type="button">Отменить</button>':''}`;
+  document.body.append(el);
+  el.querySelector('span').textContent=msg;
+  if(action)el.querySelector('button').onclick=()=>{action();el.remove();};
+  const duration=Math.max(action?8000:4000,Math.min(16000,String(msg).length*90));
+  let timer;
+  const resume=()=>{
+    clearTimeout(timer);
+    if(!el.matches(':hover, :focus-within'))timer=setTimeout(()=>el.remove(),duration);
+  };
+  for(const name of ['pointerenter','focusin'])el.addEventListener(name,()=>clearTimeout(timer));
+  el.addEventListener('pointerleave',resume);
+  el.addEventListener('focusout',()=>queueMicrotask(resume));
+  resume();
+}
 let restoringRoute=false,routeReady=false;
 // Scrolling must never write History: Safari shares a rate limit across push/replace.
 const routeScroll=new Map();

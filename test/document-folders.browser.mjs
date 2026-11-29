@@ -126,6 +126,10 @@ try{
       };
       return [...header.querySelectorAll('button')].map(measure);
     });
+    if(width<=390){
+      assert.ok(await r.locator('.view-tabs .tab').evaluateAll(tabs=>tabs.every(t=>t.scrollWidth<=t.clientWidth+1)),
+        'bottom navigation shows every label at '+width);
+    }
     assert.equal(layout.length,2);
     const [copy,remove]=layout;
     assert.ok(layout.every(b=>b.fits && b.lines===1),'whole action labels at '+width);
@@ -307,6 +311,12 @@ try{
   await w.locator('.board8-head [data-back]').click();
   await w.route('**/api/letter*',route=>route.fulfill({json:[]}));
   await w.goto(base+'/letters.html');await w.locator('[data-tab=library]').click();
+  await w.reload();
+  assert.equal(await w.locator('[data-tab=library]').getAttribute('aria-selected'),'true');
+  await w.locator('[data-tab=pending]').click();await w.getByText('Писем на согласовании нет').waitFor();
+  await w.locator('[data-search]').fill('Волонтёры');await w.getByRole('button',{name:'Сбросить фильтры'}).click();
+  assert.equal(await w.locator('[data-search]').inputValue(),'');
+  await w.locator('[data-tab=library]').click();
   await w.locator('[data-upload]').click();
   const letter=w.getByRole('dialog',{name:'Добавить макет'});
   await letter.getByRole('button',{name:'Закрыть окно'}).click();
