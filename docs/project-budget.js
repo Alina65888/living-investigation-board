@@ -1,19 +1,23 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=68';
-import {dealYear} from './document-library.js?v=68';
+import * as G from './docgen.js?v=69';
+import {dealYear} from './document-library.js?v=69';
 export const BUDGET_FORMATS={
+ grant:{title:'Грант',heading:'Бюджет',numbers:['1.1','1.2','1.3','2','3','4','5','6','7','8','9'],sections:['Оплата труда штатных работников, включая НДФЛ','Выплаты физическим лицам за оказание ими услуг (выполнение работ) по гражданско-правовым договорам','Страховые взносы','Командировочные расходы, а также аналогичные расходы по гражданско-правовым договорам','Офисные расходы (аренда нежилого помещения, коммунальные услуги, услуги связи, услуги банков, электронный документооборот, почтовые услуги, компьютерное оборудование и программное обеспечение (включая справочные информационные системы, бухгалтерское программное обеспечение), канцтовары и расходные материалы)','Приобретение, аренда специализированного оборудования, инвентаря и сопутствующие расходы','Разработка и поддержка сайтов, информационных систем и иные аналогичные расходы','Оплата юридических, информационных, консультационных услуг и иные аналогичные расходы','Расходы на проведение мероприятий','Издательские, полиграфические и сопутствующие расходы','Прочие прямые расходы']},
  forum:{title:'Форум — 6 разделов',heading:'Смета расходов',sections:['Изготовление раздаточной и полиграфической продукции','Фото- и видеосъемка мероприятия','Оплата труда привлеченных специалистов','Услуги по обеспечению проведения мероприятия','Призы','Трансфер']},
  competition:{title:'Конкурсная процедура',heading:'Смета по конкурсной процедуре',sections:['Оплата труда','Страховые взносы','Командировочные расходы','Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств','Уплата налогов, сборов и иных платежей в бюджеты бюджетной системы Российской Федерации','Закупка работ и услуг','Иные расходы']},
  subsidy:{title:'Субсидия',heading:'Смета расходов',sections:['Оплата труда привлеченных специалистов','Аренда и приобретение оборудования и расходных материалов','Услуги по содействию в организации мероприятия','Издательские, полиграфические и сопутствующие расходы']}
 };
 export const budgetFormat=e=>BUDGET_FORMATS[e.format]||BUDGET_FORMATS.competition;
 export const lineAmount=i=>G.sumItems([i]);
-export function budgetGroups(e){return budgetFormat(e).sections.map((name,index)=>{const items=(e.items||[]).filter(i=>+i.section===index);return {name,index,items,total:G.sumItems(items)};});}
+export const cofinancingTotal=items=>Math.round(items.reduce((sum,i)=>sum+Number(i.cofinancing||0),0)*100)/100;
+export const requestedAmount=i=>Math.round((lineAmount(i)-Number(i.cofinancing||0))*100)/100;
+export function budgetGroups(e){return budgetFormat(e).sections.map((name,index)=>{const items=(e.items||[]).filter(i=>+i.section===index);return {name,index,items,total:G.sumItems(items),cofinancing:cofinancingTotal(items)};});}
 export function budgetIssues(e){
  const errors=[];
  if(!/^\d{4}$/.test(String(e.year)))errors.push('Укажите год проекта.');
  if(!e.items?.length)errors.push('Добавьте хотя бы одну позицию сметы.');
  for(const [n,i] of (e.items||[]).entries()){
+  if(e.format==='grant'&&(!Number.isFinite(Number(i.cofinancing||0))||Number(i.cofinancing||0)<0||Number(i.cofinancing||0)>lineAmount(i)))errors.push(`Позиция ${n+1}: софинансирование должно быть от нуля до суммы строки.`);
   if(i.sourceConflict&&!i.sourceConflict.resolved)errors.push(`Позиция ${n+1}: уточните расхождение цены и суммы в исходной смете.`);
   if(!String(i.name||'').trim())errors.push(`Позиция ${n+1}: укажите наименование.`);
   if(!String(i.unit||'').trim())errors.push(`Позиция ${n+1}: укажите единицу измерения.`);

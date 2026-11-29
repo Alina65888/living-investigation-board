@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
+import {unzipStored} from '../docs/docgen.js';
 import {resolve, extname} from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
@@ -47,6 +48,7 @@ async function setup(role='admin',width=1440){
       if(b){(threads[b.id]??=[]).push({body:b.text,author:me.email,created_at:new Date().toISOString()});out={ok:true};}else out=threads[u.searchParams.get('id')]||[];
     }else if(path==='/api/task-files'){out=files[u.searchParams.get('taskId')]||[];}
     else if(path==='/api/problems'){if(b){b.id?Object.assign(problems.find(p=>p.id===b.id),b):problems.push({...b,id:'question-'+problems.length,task_id:b.taskId,author:me.email,status:'open',created_at:new Date().toISOString()});out={ok:true};}else out=problems;}
+    else if(path==='/api/google-drive/status')out={connected:false,configured:false,bindings:[]};
     else if(path==='/api/notifications')out=[];
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});
@@ -87,4 +89,22 @@ try{
  assert.equal(mobile.docs().estimates.length,2);assert.equal(mobile.docs().deals.length,1);assert.equal(mobile.docs().deals[0].items[0].price,12000);assert.deepEqual(mobile.errors,[]);
  console.log('PASS budget workflow: mobile form, Word, linked contract, explicit refresh, register, persistence');
  await mobile.context.close();
+ const flow=await setup('admin',390),f=flow.page;
+ await f.locator('[data-view="docs"]').click();await f.locator('[data-folder="mant-national"]').click();await f.locator('[data-folder-edit]').click();
+ await f.locator('[name=amount]').fill('120000');await f.locator('[name=startDate]').fill('2026-09-01');await f.locator('[name=endDate]').fill('2026-10-31');
+ await f.locator('[name=contractName]').fill('межвузовского фестиваля «Тест»');await f.locator('[name=officialName]').fill('Оказание услуг по организации межвузовского фестиваля «Тест»');await f.locator('[name=externalCustomer]').fill('Фонд для проверки');await f.locator('[name=fundingType]').selectOption('grant');
+ await f.locator('[name=signerEnabled]').check();await f.locator('[name=signerPosition]').fill('Председатель');await f.locator('[name=signerName]').fill('И. И. Тестов');await f.getByRole('button',{name:'Сохранить карточку',exact:true}).click();
+ await f.locator('[data-new-estimate]').click();assert.deepEqual(await f.locator('[data-budget-format] option').allTextContents(),['Субсидия','Грант']);assert.equal(await f.locator('[data-budget-format]').inputValue(),'grant');
+ await f.locator('[data-budget-add]').click();await f.locator('[data-budget-it=name]').fill('Руководитель проекта');await f.locator('[data-budget-it=qty]').fill('2');await f.locator('[data-budget-it=price]').fill('10000');await f.locator('[data-budget-it=cofinancing]').fill('5000');
+ assert.match(await f.locator('[data-budget-requested]').textContent(),/15.000,00/);await f.locator('[data-budget-sign-enabled]').uncheck();
+ let pending=f.waitForEvent('download');await f.locator('[data-budget-download]').click();let grantDownload=await pending;
+ const bytes=await readFile(await grantDownload.path()),xml=new TextDecoder().decode(unzipStored(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))['word/document.xml']);assert.doesNotMatch(xml,/И. И. Тестов/);assert.match(xml,/Фонд для проверки/);assert.match(xml,/15 000,00/);
+ if(shotDir){await grantDownload.saveAs(resolve(shotDir,'grant.docx'));await f.screenshot({path:resolve(shotDir,'grant-mobile.png'),fullPage:true});}
+ await f.locator('[data-budget-select]').check();await f.locator('[data-budget-create]').click();await f.locator('[data-f=executorId]').selectOption('exec');await f.locator('[data-step="2"]').click();
+ assert.equal(await f.locator('[data-f=number]').inputValue(),'01-26/НА');assert.equal(await f.locator('[data-f=date]').inputValue(),'2026-09-01');assert.equal(await f.locator('[data-f=deadline]').inputValue(),'2026-10-31');assert.equal(await f.locator('[data-f=subject]').inputValue(),'руководителя проекта межвузовского фестиваля «Тест»');
+ await f.locator('[data-copy]').click();assert.equal(await f.locator('[data-f=number]').inputValue(),'02-26/НА');await f.locator('[data-back]').click();await f.locator('[data-folder-edit]').click();assert.equal(await f.locator('[name=signerEnabled]').isChecked(),false);assert.equal(await f.locator('[name=externalCustomer]').inputValue(),'Фонд для проверки');
+ assert.ok(await f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'card fits mobile');await f.getByRole('button',{name:'Сохранить карточку',exact:true}).click();
+ await f.waitForTimeout(650);await f.reload();await f.locator('[data-folder-edit]').click();assert.equal(await f.locator('[name=amount]').inputValue(),'120000');
+ assert.deepEqual(flow.errors,[]);await flow.context.close();console.log('PASS project card, grant form and cofinancing, signature setting, date/subject defaults, sequential copies and reload');
+
 }finally{await browser.close();await new Promise(r=>server.close(r));}

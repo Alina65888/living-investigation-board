@@ -35,6 +35,8 @@ jobs:
         run: php server/test/role-migrations.php
       - name: Check task deletion and stale saves
         run: php server/test/task-deletion.php
+      - name: Check document payment numbers
+        run: php server/test/document-payments.php
       - name: Check letter layouts and rendering
         run: php server/test/letters.php
       - name: Check Google Drive security guards

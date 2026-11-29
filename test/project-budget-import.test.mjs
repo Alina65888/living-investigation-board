@@ -31,3 +31,8 @@ test('Amount-only rows without a number are not mistaken for section headings; i
  const r=parseBudgetTables([[h,['Оплата труда','','','',''],['Взносы','','','','1520'],['Неясная цена','услуга','?','','3000']]]);
  assert.equal(r.items.length,2);assert.equal(r.items[0].price,1520);assert.equal(r.items[1].qty,null);assert.equal(r.items[1].price,null);assert.equal(r.items[1].sourceTotalOnly,undefined);
 });
+
+test('grant monetary table imports cofinancing without confusing section totals with expense rows',()=>{
+ const result=parseBudgetTables([[['№ п/п','Наименование статьи','Общая стоимость','Софинансирование (если имеется)','Запрашиваемая сумма'],['','','(руб.)','(руб.)','(руб.)'],['1','2','5','6','7'],['1.','Оплата труда','20000','5000','15000'],['1.1.','Оплата труда штатных работников, включая НДФЛ','20000','5000','15000'],['','Руководитель проекта','20000','5000','15000'],['','ИТОГО','20000','5000','15000']]]);
+ assert.equal(result.format,'grant');assert.equal(result.items.length,1);assert.equal(result.items[0].section,0);assert.equal(result.items[0].qty,1);assert.equal(result.items[0].price,20000);assert.equal(result.items[0].cofinancing,5000);assert.deepEqual(result.warnings,[]);
+});

@@ -37,3 +37,22 @@ test('BIFF formatting and print records are byte-preserved; SST has no hidden te
   if(process.env.PP_OUTPUT){mkdirSync(process.env.PP_OUTPUT,{recursive:true});writeFileSync(process.env.PP_OUTPUT+'/'+e.kind+'.xls',file);}
  }
 });
+
+test('payment uniqueness follows payer INN across duplicate cards and suggests an unused number',()=>{
+ const alias={...customer,id:'alias',inn:'7707 083893'},parties=[customer,alias];
+ const other={...deal,id:'other',customerId:'alias',paymentNumber:'000028'};
+ assert.ok(P.paymentNumberTaken(deal,[other],parties));
+ assert.ok(P.paymentIssues(deal,customer,npd,project,[other],parties).some(x=>x.includes('уже указан')));
+ assert.equal(P.nextPaymentNumber(deal,[other],parties),'29');
+ assert.equal(P.paymentNumberTaken(deal,[{...other,paymentDate:'2027-01-01'}],parties),false);
+ assert.equal(P.paymentNumberTaken(deal,[other],[customer,{...alias,inn:company.inn}]),false);
+});
+test('self-employed payment purpose identifies the payee and actual service or supply',()=>{
+ assert.match(P.paymentDescription({...deal,subject:'услуги руководителя проекта'},npd,{}),/^Оплата самозанятому .* за услуги руководителя проекта$/);
+ assert.match(P.paymentDescription({...deal,type:'supply',subject:'поставка сувениров'},npd,{}),/^Оплата самозанятому .* за поставку сувениров$/);
+ assert.doesNotMatch(P.paymentDescription(deal,company,{}),/самозанятому/);
+ assert.match(P.paymentPurpose({...deal,paymentPurpose:'Оплата за услуги по договору'},npd,{}),/^Оплата самозанятому за услуги/);
+ assert.equal((P.paymentPurpose({...deal,paymentPurpose:'Оплата самозанятому за услуги'},npd,{}).match(/самозанятому/g)||[]).length,1);
+});
+
+test('payment preview remains safe before either party is selected',()=>{assert.doesNotThrow(()=>P.paymentPurpose({items:[]},undefined));assert.doesNotThrow(()=>P.paymentIssues({items:[]},undefined,undefined));});
