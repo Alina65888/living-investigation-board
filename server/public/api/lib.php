@@ -483,7 +483,8 @@ function handle_api(string $path, string $method, array $me): void
         require_admin($me);
         if ($method === 'GET') {
             $r = one('SELECT data, revision FROM docs WHERE id = 1');
-            send_json(['revision' => (int)$r['revision'], 'data' => $r['data'] !== null ? json_decode($r['data']) : null]);
+            gd_state_table();
+            send_json(['revision' => (int)$r['revision'], 'data' => $r['data'] !== null ? json_decode($r['data']) : null, 'driveBindings'=>gd_bindings()]);
         }
         $body = read_json();
         if (!is_object(prop($body, 'data'))) fail(400, 'Некорректный запрос');
@@ -494,10 +495,23 @@ function handle_api(string $path, string $method, array $me): void
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
         validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);
-        $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
-        if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
+        $updates=[]; $key=null;
+        if (isset($body->driveBinding)) {
+            $change=$body->driveBinding;
+            if (!is_object($change) || !is_string($change->folder??null) || !is_string($change->previous??null)) fail(400,'Проверьте ссылку на папку.');
+            $key=gd_project_binding_key((string)($change->project??''),(string)($change->year??''),$body->data->folders??[]);
+            gd_state_table();
+            $updates=gd_prepare_binding($key,$change);
+        }
+        db()->beginTransaction();
+        try {
+            $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
+            if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
+            gd_write_binding($updates);
+            db()->commit();
+        } catch(Throwable $e) {db()->rollBack(); throw $e;}
         bs_after_save(json_decode($previous['data']??'{}')??(object)[],$body->data,$driveLock);
-        send_json(['revision' => (int)$previous['revision']+1]);
+        send_json(['revision' => (int)$previous['revision']+1] + ($key===null?[]:['driveBindings'=>gd_bindings()]));
     }
 
     if ($path === '/api/team' && $method === 'POST') {

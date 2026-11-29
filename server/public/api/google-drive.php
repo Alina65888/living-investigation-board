@@ -87,11 +87,49 @@ function gd_inside_root(string $id): array {
     fail(400, 'Выберите папку внутри общей папки МАНТ. Ярлык не заменяет вложенную папку.');
 }
 function gd_binding_key(string $project, string $year): string {
-    if ($project === '' || strlen($project) > 128 || !preg_match('/^\d{4}$/', $year)) fail(400, 'Укажите проект и год.');
-    $docs = one('SELECT data FROM docs WHERE id=1');
-    $folders = json_decode($docs['data'] ?? '{}', true)['folders'] ?? [];
-    foreach ($folders as $f) if (($f['id'] ?? '') === $project && ($f['organization'] ?? '') === 'МАНТ') return 'binding:' . hash('sha256', $project . ':' . $year);
-    fail(400, 'Сохраните проект МАНТ на сайте перед привязкой.');
+    $row = one('SELECT data FROM docs WHERE id=1');
+    return gd_project_binding_key($project, $year, json_decode($row['data'] ?? '{}')->folders ?? []);
+}
+function gd_project_binding_key(string $project, string $year, array $folders): string {
+    if ($project === '' || strlen($project) > 128 || !preg_match('/^\d{4}$/D', $year)) fail(400, 'Укажите проект и год.');
+    foreach ($folders as $folder) {
+        if (($folder->id ?? '') === $project && ($folder->organization ?? '') === 'МАНТ') return 'binding:' . hash('sha256', $project . ':' . $year);
+    }
+    fail(400, 'Выберите проект МАНТ для привязки папки.');
+}
+function gd_bindings(): array {
+    return array_map(fn($r) => json_decode($r['data'],true), all("SELECT data FROM google_drive_state WHERE k LIKE 'binding:%'"));
+}
+// Called under the shared Drive lock. Validate before the documents transaction begins.
+function gd_prepare_binding(string $key, object $change): array {
+    $current = gd_get($key)['folder'] ?? '';
+    $input = trim((string)($change->folder ?? ''));
+    $target = $input === '' ? '' : gd_id($input);
+    if ($target === $current) return [];
+    if (isset($change->previous) && $change->previous !== $current) fail(409, 'Другой администратор изменил папку. Обновите страницу и проверьте ссылку.');
+    if ($target !== '') {
+        if (!gd_ready()) fail(503,'Сначала настройте подключение Google Диска.');
+        $folder = gd_inside_root($target);
+        if (empty($folder['capabilities']['canAddChildren'])) fail(403, 'Нет прав редактора в папке проекта.');
+    }
+    $updates=[];
+    foreach (all("SELECT k,data FROM google_drive_state WHERE k LIKE 'budget:%'") as $row) {
+        $link=json_decode($row['data'],true);
+        if ($link['project']!==$change->project || $link['year']!==$change->year) continue;
+        if ($target==='') fail(409,'С этой папкой связана смета. Сначала отвяжите оригинал в карточке сметы.');
+        // The original must remain accessible inside the newly selected project folder.
+        $link['folder']=$target;
+        bs_file_in_folder($link['file'],$target);
+        $updates[$row['k']]=$link;
+    }
+    $updates[$key]=$target==='' ? null : ['project'=>$change->project,'year'=>$change->year,'folder'=>$target,'name'=>$folder['name']];
+    return $updates;
+}
+function gd_write_binding(array $updates): void {
+    foreach ($updates as $key=>$value) {
+        if ($value===null) q('DELETE FROM google_drive_state WHERE k=?',[$key]);
+        else gd_put($key,$value);
+    }
 }
 function gd_state_table(): void {
     $long = is_mysql() ? 'LONGTEXT' : 'TEXT';
@@ -116,8 +154,7 @@ function handle_google_drive(string $path, string $method, array $me): void {
 }
 function gd_handle_locked(string $path, string $method, array $me): void {
     if ($path === '/api/google-drive/status' && $method === 'GET') {
-        $c = gd_get('connection'); $bindings = [];
-        foreach (all("SELECT data FROM google_drive_state WHERE k LIKE 'binding:%'") as $r) $bindings[] = json_decode($r['data'], true);
+        $c = gd_get('connection'); $bindings = gd_bindings();
         send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings]);
     }
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
@@ -147,16 +184,16 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         read_json(); q("DELETE FROM google_drive_state WHERE k='connection' OR k LIKE 'oauth:%'");
         send_json(['ok' => true]);
     }
-    if ($path === '/api/google-drive/bind' && $method === 'POST') {
-        $b = read_json(); $project = (string)($b->project ?? ''); $year = (string)($b->year ?? ''); $key = gd_binding_key($project, $year);
-        $f = gd_inside_root(gd_id((string)($b->folder ?? '')));
-        if (empty($f['capabilities']['canAddChildren'])) fail(403, 'Нет прав редактора в папке проекта.');
-        gd_put($key, ['project' => $project, 'year' => $year, 'folder' => $f['id'], 'name' => $f['name']]);
-        send_json(['ok' => true]);
-    }
-    if ($path === '/api/google-drive/unbind' && $method === 'POST') {
-        $b = read_json(); $key = gd_binding_key((string)($b->project ?? ''), (string)($b->year ?? ''));
-        q('DELETE FROM google_drive_state WHERE k=?', [$key]); send_json(['ok' => true]);
+    if (in_array($path, ['/api/google-drive/bind','/api/google-drive/unbind'],true) && $method==='POST') {
+        $change=read_json();
+        $key=gd_binding_key((string)($change->project??''),(string)($change->year??''));
+        if ($path==='/api/google-drive/unbind') $change->folder='';
+        elseif (empty($change->folder)) fail(400,'Укажите ссылку на папку Google Диска.');
+        $updates=gd_prepare_binding($key,$change);
+        db()->beginTransaction();
+        try { gd_write_binding($updates); db()->commit(); }
+        catch(Throwable $e) {db()->rollBack(); throw $e;}
+        send_json(['ok'=>true]);
     }
     if ($path === '/api/google-drive/upload' && $method === 'POST') {
         $b = read_json(); $key = gd_binding_key((string)($b->project ?? ''), (string)($b->year ?? '')); $binding = gd_get($key);
