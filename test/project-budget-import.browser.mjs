@@ -80,7 +80,12 @@ try{
  await p.locator('[data-import-cancel]').click();assert.equal(await p.locator('[data-budget-item]').count(),0);
  await p.locator('[data-budget-file]').setInputFiles({name:'Смета.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:word});await p.locator('[data-import-apply]').click();
  assert.equal(await p.locator('table [data-budget-item]').count(),1);assert.equal(await p.locator('[data-budget-it=name]').inputValue(),item.name);assert.equal(await p.locator('[data-budget-it=description]').inputValue(),item.description);assert.equal(await p.locator('[data-budget-it=qty]').inputValue(),'2');assert.equal(await p.locator('[data-budget-it=price]').inputValue(),'10000');
- assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page fits phone');assert.ok(await p.locator('.budget-table-scroll').evaluate(el=>el.scrollWidth>el.clientWidth),'table scrolls sideways');
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page fits phone');const positions=p.locator('.estimate-positions');
+ assert.ok(await positions.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'mobile cards fit the panel');
+ await p.getByRole('button',{name:'Таблица',exact:true}).click();
+ assert.ok(await positions.evaluate(el=>el.scrollWidth>el.clientWidth),'full table scrolls sideways');
+ await p.getByRole('button',{name:'Карточки',exact:true}).click();
+ assert.equal(await p.locator('[data-budget-it=name]').inputValue(),item.name);
  await p.locator('[data-budget-it=qty]').fill('3');assert.match(await p.locator('[data-budget-grand-total]').textContent(),/30\s000/);
  const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const downloaded=await dl;assert.equal(await downloaded.failure(),null);
  if(shotDir){await p.locator('.budget-table-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});await p.locator('.budget-table-scroll').scrollIntoViewIfNeeded();await p.screenshot({path:resolve(shotDir,'budget-table-mobile.png')});await p.setViewportSize({width:1440,height:1000});await p.locator('.budget-table-panel').scrollIntoViewIfNeeded();await p.screenshot({path:resolve(shotDir,'budget-table-desktop.png')});}

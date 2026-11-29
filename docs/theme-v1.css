@@ -459,3 +459,20 @@ html[data-accent=honey] .wf-done:hover{color:#8a6100!important}
 .drive-contract-controls .field {display:grid;gap:5px;margin-block:10px 14px}
 
 [data-drive-field] input[type=checkbox] {width:18px;min-height:18px;margin-inline-end:6px;vertical-align:middle}
+
+/* Reserve the full label width for each destination in the bottom navigation. */
+@media (max-width: 760px) {
+  html body .app-shell .topbar .view-tabs { grid-auto-columns: minmax(max-content, 1fr) }
+  html body .app-shell .topbar .view-tabs .tab { padding-inline: 3px !important }
+  body > .toast { bottom: calc(76px + env(safe-area-inset-bottom)) }
+}
+body > .toast {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  overflow-wrap: anywhere;
+}
+body > .toast button { flex: none; min-height: 36px }
+
+/* The document pane owns vertical scrolling, including keyboard focus changes. */
+.main:has(> .docs-page) { overflow: clip }

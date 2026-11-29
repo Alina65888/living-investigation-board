@@ -93,6 +93,12 @@ try{
  await p.locator('[data-view="docs"]').click();
  await p.locator('[data-folder="mant-mt"]').click();await p.locator('[data-new-estimate]').click();
  assert.equal(await p.locator('[data-budget-format]').inputValue(),'competition');
+ const signatureToggle=p.locator('[data-budget-sign-enabled]');
+ await signatureToggle.uncheck();
+ assert.equal(await p.locator('[data-budget-signer=signerName]').isVisible(),false);
+ await signatureToggle.check();await p.locator('[data-budget-signer=signerName]').fill('И. И. Тестов');
+ await signatureToggle.uncheck();await signatureToggle.check();
+ assert.equal(await p.locator('[data-budget-signer=signerName]').inputValue(),'И. И. Тестов');
  await p.locator('[data-budget-field=year]').fill('2026');
  await p.locator('[data-budget-add]').click();
  await p.locator('[data-budget-it=name]').fill('Руководитель проекта');
