@@ -73,3 +73,16 @@ $dest=dc_destination($deal,$business,'annual',['Поставщик (услуги
 ok($folders[$dest]['parents']===['annual'],'business direct in year');
 ok(dc_child('annual','Поставщик (услуги)')===$dest,'existing custom folder reused');
 echo "Annual folder, organizations and numbered self-employed folders passed.\n";
+function bs_key(string $id):string{return 'budget:'.hash('sha256',$id);}
+function q(string $sql,array $args):void{
+    ok($sql==='DELETE FROM google_drive_state WHERE k=?','delete only local sync metadata');
+    unset($GLOBALS['db'][$args[0]]);
+}
+$remove=(object)['id'=>'one','folderId'=>'p','date'=>'2026-11-01'];$keep=(object)['id'=>'two'];
+$before=(object)['deals'=>[$remove,$keep],'estimates'=>[$remove,$keep]];
+foreach(['contract:','contract-create:','budget:'] as $prefix)foreach(['one','two'] as $id)gd_put($prefix.hash('sha256',$id),['active'=>true]);
+dc_forget_deleted($before,(object)['deals'=>[$keep],'estimates'=>[$keep]]);
+foreach(['contract:','contract-create:','budget:'] as $prefix){
+    ok(!gd_get($prefix.hash('sha256','one'))&&gd_get($prefix.hash('sha256','two')),'only selected records detached');
+}
+echo "Passed removal of contract and budget bindings without changing Drive files.\n";

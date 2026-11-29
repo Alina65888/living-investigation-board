@@ -253,6 +253,18 @@ try{
   assert(mobile.calls.some(call=>call.body?.driveBinding?.project===boardFolder.id&&call.body.driveBinding.folder==='BOARD_FOLDER_2028'));
   assert.deepEqual(mobile.errors,[]);
   console.log('PASS main project wizard binds the folder for the year of project start');
+  const removalBudget=mobile.docs().estimates.find(entry=>entry.year==='2031');
+  const removalDeal=mobile.docs().deals[0];
+  await r.goto(base+'/#view=docs&folder='+removalBudget.folderId+'&estimate='+removalBudget.id);
+  await r.reload();await r.getByRole('button',{name:'Удалить смету с сайта'}).click();
+  await r.locator('[data-folder-edit]').waitFor();
+  assert(!mobile.docs().estimates.some(e=>e.id===removalBudget.id));
+  assert(mobile.docs().deals.some(d=>d.id===removalDeal.id));
+  await r.goto(base+'/#view=docs&deal='+removalDeal.id);
+  await r.reload();await r.getByRole('button',{name:'Удалить договор с сайта'}).click();
+  await r.locator('[data-folder-edit]').waitFor();
+  assert(!mobile.docs().deals.some(d=>d.id===removalDeal.id));
+  console.log('PASS removing a budget preserves deals, deleting a deal returns to its project');
   await mobile.context.close();
   const windows=await setup(),w=windows.page;
   await w.locator('[data-view=docs]').click();
