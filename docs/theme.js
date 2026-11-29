@@ -45,17 +45,18 @@ export function toastPill(text) {
 function picker() {
   const wrap = document.createElement('div');
   wrap.className = 'accent-picker';
-  wrap.innerHTML = `<button class="btn icon-round" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Цвет оформления" title="Цвет оформления"><span class="accent-dot"></span></button><div class="accent-pop" role="menu" hidden><b>Цвет оформления</b><p>Меняет акцент на всём сайте. Запоминается на этом устройстве.</p><div class="accent-grid">${ACCENTS.map(([id, name, c]) => `<button type="button" role="menuitemradio" data-accent-pick="${id}"><i style="background:${c}"></i>${name}</button>`).join('')}</div></div>`;
+  wrap.innerHTML = `<button class="btn icon-round" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Цвет оформления" title="Цвет оформления"><span class="accent-dot"></span></button><div class="accent-pop" role="menu" hidden><div class="accent-title"><b>Цвет оформления</b><button type="button" class="window-close" aria-label="Закрыть выбор цвета">×</button></div><p>Меняет акцент на всём сайте. Запоминается на этом устройстве.</p><div class="accent-grid">${ACCENTS.map(([id, name, c]) => `<button type="button" role="menuitemradio" data-accent-pick="${id}"><i style="background:${c}"></i>${name}</button>`).join('')}</div></div>`;
   const btn = wrap.querySelector('button'), pop = wrap.querySelector('.accent-pop');
   const sync = () => wrap.querySelectorAll('[data-accent-pick]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.accentPick === document.documentElement.dataset.accent)));
   const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  pop.querySelector('.window-close').onclick = () => { close(); btn.focus(); };
   btn.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); sync(); };
   wrap.querySelectorAll('[data-accent-pick]').forEach(b => b.onclick = () => {
     const id = applyAccent(b.dataset.accentPick); write(id); sync(); close();
     toastPill(`Цвет: ${ACCENTS.find(a => a[0] === id)[1]}`);
   });
   document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); close(); btn.focus(); } });
   return wrap;
 }
 

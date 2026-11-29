@@ -1,7 +1,7 @@
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; active/previous versions live in /api/docs.
-import * as G from './docgen.js?v=74';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=74';
+import * as G from './docgen.js?v=75';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=75';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -148,7 +148,7 @@ function matchesTemplate(key,deal,parties){
 
 export function renderTemplateManager(main,{data,save,back,toast}){
   let pending=null,busy=false,previewed=false;
-  main.innerHTML=`<div class="main-scroll docs-page"><button class="btn ghost" data-back>← Документы</button><h1>Шаблоны документов</h1><p>Скачайте шаблон, измените текст или оформление в Word и загрузите его обратно. Сохраните поля в двойных фигурных скобках: сайт подставляет в них данные сделки.</p><p>После проверки и применения шаблон будет использоваться при следующих скачиваниях документов, в том числе для существующих сделок. Ранее скачанные файлы не изменятся.</p><div data-template-cards></div><section class="home-panel" data-template-review hidden></section><p class="docs-warn" data-template-error role="alert" hidden></p></div>`;
+  main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>К документам</button></nav><h1>Шаблоны документов</h1><p>Скачайте шаблон, измените текст или оформление в Word и загрузите его обратно. Сохраните поля в двойных фигурных скобках: сайт подставляет в них данные сделки.</p><p>После проверки и применения шаблон будет использоваться при следующих скачиваниях документов, в том числе для существующих сделок. Ранее скачанные файлы не изменятся.</p><div data-template-cards></div><section class="home-panel" data-template-review hidden></section><p class="docs-warn" data-template-error role="alert" hidden></p></div>`;
   main.querySelector('[data-back]').onclick=()=>{if(!busy)back();};
   const error=message=>{const el=main.querySelector('[data-template-error]');el.hidden=!message;el.textContent=message;};
   const entries=()=>data.templates||{};

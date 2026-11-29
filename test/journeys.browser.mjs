@@ -107,10 +107,10 @@ try{
   await p.locator('tr[data-task="review"] [data-quick="dueDate"]').click();
   assert.equal(await p.locator('#inspector').evaluate(e=>e.classList.contains('empty')),true);
   await p.locator('[data-quick-form] [data-cancel]').click();
-  await p.locator('tr[data-task="review"]').click();await p.goBack();
+  await p.locator('tr[data-task="review"] [data-open-task]').click();await p.goBack();
   assert.equal(await p.locator('[data-scope]').inputValue(),'today');
   assert.equal(await p.locator('[data-project-select]').inputValue(),'p1','project context survives back');
-  await p.locator('tr[data-task="review"]').click();
+  await p.locator('tr[data-task="review"] [data-open-task]').click();
   await p.locator('[data-create-doc]').click();
   await p.locator('[data-k="name"]').waitFor();await p.locator('[data-k="name"]').fill('Тестовая организация');
   await p.locator('[data-back]').click();

@@ -7,3 +7,7 @@
 .recipient-import summary{cursor:pointer;color:var(--accent);font-size:14px;padding:8px 0}.recipient-import [data-column-settings][open]{border:1px solid var(--line);border-radius:10px;padding:10px 14px}.recipient-import [data-column-settings][open] summary{margin-bottom:10px}
 
 .signature-layout-dialog{width:1220px}.signature-editor-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:22px;align-items:start}.signature-preview{display:block;width:100%;aspect-ratio:1.414;border:1px solid var(--line);background:#e9e6df;border-radius:10px}.signature-controls{display:flex;flex-direction:column;gap:18px}.signature-controls output{font-size:13px;color:var(--muted)}.signature-controls input[type=range]{padding:8px 0;accent-color:var(--accent)}.signature-controls .actions{align-items:stretch}.signature-controls .actions button{flex:1}.signature-controls input[type=number]{min-width:0}@media(max-width:850px){.signature-editor-grid{grid-template-columns:1fr}.signature-layout-dialog{padding:18px}.signature-controls{gap:14px}}
+
+.letter-return {position:sticky;top:0;z-index:3;margin-bottom:14px;pointer-events:none}
+.letter-return .back {min-height:44px;margin:0;border-color:#c7c6bf;font-weight:600;pointer-events:auto}
+.dialog .error:empty {display:none}

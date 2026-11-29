@@ -1,0 +1,29 @@
+.window-heading {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 4px 12px;
+  margin-bottom: 12px;
+  background: var(--window-background, #fff);
+  border-bottom: 1px solid var(--line, #dedbd2);
+}
+.window-heading > :first-child { min-width: 0; overflow-wrap: anywhere }
+.window-heading :is(h2,h3) { margin-block: 4px 0 }
+.window-heading .wizard-head { flex: 1; margin: 0; flex-wrap: wrap }
+.window-close,
+:is(.board8-dialog,.dialog,.modal,.project-card-window) .window-close {
+  display: inline-grid; place-items: center; flex: none;
+  width: 44px; height: 44px; min-height: 44px; padding: 0;
+  border: 1px solid #d3d2cd; border-radius: 12px;
+  background: #fff; color: #27272a;
+  font: 400 28px/1 Arial,sans-serif; cursor: pointer;
+  margin-inline-start: auto;
+}
+.window-close:hover { background: #f1f1ed }
+.window-close:focus-visible { outline: 3px solid #355eab; outline-offset: 2px }
+.dialog { --window-background: #fffdf9 }
+.board8-dialog { --window-background: var(--ib-paper,#fffdf9); max-height: 88dvh; overflow: auto }

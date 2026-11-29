@@ -59,9 +59,10 @@ async function waitForSaved(page){await page.waitForFunction(()=>!document.query
 try{
  const mobile=await setup('admin',390),p=mobile.page;
  await p.locator('[data-view="docs"]').click();await p.locator('[data-folder="mant-pearl"]').click();
- assert.equal(await p.locator('[data-new-estimate]').count(),0);assert.equal(await p.locator('[data-estimate]').count(),2);assert.equal(await p.locator('[data-estimate-view=register]').count(),1);assert.equal(await p.getByText(/Из вашего образца/).count(),0);assert.equal(await p.locator('[data-estimate=empty]').count(),0);
+ assert.equal(await p.locator('[data-new-estimate]').count(),0);assert.equal(await p.locator('[data-estimate]:visible').count(),2);assert.equal(await p.locator('[data-estimate-view=register]').count(),1);assert.equal(await p.getByText(/Из вашего образца/).count(),0);assert.equal(await p.locator('[data-estimate=empty]').isVisible(),false);
  if(shotDir){await p.locator('[data-estimate="pearl-subsidy-2026-v1"]').first().scrollIntoViewIfNeeded();await p.waitForTimeout(400);await p.screenshot({path:resolve(shotDir,'simplified-budget-mobile.png'),animations:'disabled'});}
- await p.locator('[data-folder-edit]').click();await p.locator('summary').filter({hasText:'Пустые черновики'}).click();assert.equal(await p.locator('[data-estimate=empty]').count(),1);
+ await p.locator('summary').filter({hasText:'Пустые черновики'}).click();assert(await p.locator('[data-estimate=empty]').isVisible());
+ await p.locator('[data-folder-edit]').click();
  await p.locator('[data-folder-form] [type=submit]').click();
  await p.locator('[data-estimate="pearl-subsidy-2026-v1"]').first().click();
  assert.equal(await p.locator('[data-budget-item]').count(),14);
