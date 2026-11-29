@@ -1,13 +1,13 @@
-import {mountBudgetDrive} from './budget-drive.js?v=73';
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=73';
-import {hosted} from './workspace-store.js?v=73';
-import {deliverDocument} from './google-drive.js?v=73';
-import * as G from './docgen.js?v=73';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=73';
-import {estimateDocx,registryDocx} from './project-docx.js?v=73';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=73';
-import {importBudgetDocx} from './project-budget-import.js?v=73';
-import {resolveSourcePrice} from './pearl-budget.js?v=73';
+import {mountBudgetDrive} from './budget-drive.js?v=74';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=74';
+import {hosted} from './workspace-store.js?v=74';
+import {deliverDocument} from './google-drive.js?v=74';
+import * as G from './docgen.js?v=74';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=74';
+import {estimateDocx,registryDocx} from './project-docx.js?v=74';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=74';
+import {importBudgetDocx} from './project-budget-import.js?v=74';
+import {resolveSourcePrice} from './pearl-budget.js?v=74';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
@@ -19,7 +19,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  const customer=()=>data.parties.find(p=>p.id===e.customerId);
  const save=()=>{e.updatedAt=new Date().toISOString();persist();};
  const links=()=>budgetItemLinks(e,data.deals);
- main.innerHTML=`<div class="main-scroll docs-page budget-page"><button class="btn ghost" data-budget-back>← ${esc(folder.name)}</button><div class="page-head"><div><small>${esc(folder.organization)} · ${esc(projectCode(folder))} · <span data-doc-save>Сохранено</span></small><h1>${view==='register'?'Реестр документов':'Смета проекта'}</h1><p>${esc(folder.name)} · ${esc(e.year)}</p></div><div class="docs-buttons"><button type="button" class="btn primary" data-budget-download data-destination="computer">Скачать на компьютер</button>
+ main.innerHTML=`<div class="main-scroll docs-page budget-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-budget-back>К проекту «${esc(folder.name)}»</button></nav><div class="page-head"><div><small>${esc(folder.organization)} · ${esc(projectCode(folder))} · <span data-doc-save>Сохранено</span></small><h1>${view==='register'?'Реестр документов':'Смета проекта'}</h1><p>${esc(folder.name)} · ${esc(e.year)}</p></div><div class="docs-buttons"><button type="button" class="btn primary" data-budget-download data-destination="computer">Скачать на компьютер</button>
  ${canUseDrive?'<button type="button" class="btn" data-budget-drive data-destination="drive">Сохранить на Google Диск</button>':''}</div></div><div class="docs-tabs"><button data-budget-view="estimate" class="${view==='estimate'?'active':''}">1. Смета</button><button data-budget-view="deals">2. Договоры</button><button data-budget-view="register" class="${view==='register'?'active':''}">3. Реестр</button></div>
  ${canUseDrive&&view==='estimate'?'<section class="home-panel" data-linked-budget></section>':''}
  <details class="home-panel"  ${!e.items.length?'open':''}><summary>Оформление и реквизиты</summary><div class="docs-grid">
@@ -51,13 +51,15 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  const saveSigner=(key,value)=>{folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)][key]=value;synchronizeProjectDocuments(data);save();};
  main.querySelector('[data-budget-sign-enabled]').onchange=ev=>saveSigner('signerEnabled',ev.target.checked);
  main.querySelectorAll('[data-budget-signer]').forEach(el=>el.oninput=()=>saveSigner(el.dataset.budgetSigner,el.value));
- const changeFormat=value=>{
+ const changeFormat=(value,upgradeSubsidy=false)=>{
   if(e.items.length&&!confirm('В новом виде сметы другие разделы. Вид изменится у всех смет проекта за этот год. Позиции сохранятся; для несовпадающих разделов потребуется выбрать новый. Продолжить?')){main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';return;}
-  folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)].fundingType=value==='grant'?'grant':'subsidy';synchronizeProjectDocuments(data);e.format=value;e.heading=budgetFormat(e).heading;
+  folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)].fundingType=value==='grant'?'grant':'subsidy';
+  if(upgradeSubsidy)applyEstimateProjectDefaults(e,folder,folder,true);
+  synchronizeProjectDocuments(data);e.format=value;e.heading=budgetFormat(e).heading;
   main.querySelector('[data-budget-field=heading]').value=e.heading;main.querySelector('[data-budget-upgrade]')?.closest('p').remove();save();render();
  };
  main.querySelector('[data-budget-format]').onchange=ev=>changeFormat(ev.target.value);
- main.querySelector('[data-budget-upgrade]')?.addEventListener('click',()=>changeFormat('competition'));
+ main.querySelector('[data-budget-upgrade]')?.addEventListener('click',()=>changeFormat('competition',true));
  function renderEstimate(){
   const linked=links(),sections=budgetFormat(e).sections,grant=e.format==='grant';
   const content=main.querySelector('[data-budget-content]');

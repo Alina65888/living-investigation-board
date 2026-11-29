@@ -368,3 +368,86 @@ html[data-accent=honey] .wf-done:hover{color:#8a6100!important}
 .docs-filenames p{margin:4px 0!important;font:500 13.5px/1.4 var(--ib-sans)!important;color:var(--ink-2)!important;overflow-wrap:anywhere}
 .docs-filenames p::before{content:"📄";margin-right:8px;font-size:12px}
 @media (max-width:760px){.docs-buttons>.btn{flex:1 1 100%!important;justify-content:center;white-space:normal}}
+
+/* Project documents and navigation */
+.return-bar {
+  display:flex; justify-content:flex-start; align-items:center; gap:12px;
+  margin:0 0 16px; position:sticky; top:0; z-index:6; pointer-events:none;
+}
+.btn.return-link, .board-return {
+  display:inline-flex; align-items:center; justify-content:flex-start; gap:10px;
+  width:fit-content; max-width:100%; min-height:44px; padding:9px 16px;
+  color:var(--ink)!important; background:#fff!important; border:1px solid #c7c6bf!important;
+  border-radius:12px!important; box-shadow:0 2px 5px rgba(20,20,15,.08);
+  font-weight:650; text-align:left; pointer-events:auto;
+}
+.return-link::before,.board-return::before {
+  content:""; width:8px; height:8px; flex:none;
+  border:solid currentColor; border-width:0 0 2px 2px; transform:rotate(45deg);
+}
+.docs-page .docs-warn:empty, .modal [role=alert]:empty, .drive-manager [role=alert]:empty {display:none}
+.docs-page .docs-tabs {flex-wrap:wrap}
+.docs-folders .docs-tabs button, .docs-page .docs-tabs button {min-height:40px}
+.budget-list-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:12px}
+.budget-list-row button {max-width:100%;text-align:left;overflow-wrap:anywhere}
+.budget-year-choice {border-top:1px solid var(--line);margin-top:14px;padding-top:2px}
+.budget-year-choice summary {width:fit-content;padding:12px 0;color:var(--ink-2);font-weight:600;cursor:pointer}
+.card-year-switch {display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px}
+.card-year-switch .field {display:grid;gap:5px;margin:0;max-width:11rem}
+.card-year-switch input {width:100%;min-height:44px;padding:9px 12px;font:inherit;color:var(--ink)}
+.card-year-switch button {min-height:44px}
+.card-year-switch button:disabled {opacity:.55;cursor:default}
+
+.project-card-window {
+  width:min(740px,calc(100% - 32px));max-width:100%;max-height:calc(100dvh - 40px);
+  padding:0;border:1px solid var(--line);border-radius:22px;background:#fff;
+  color:var(--ink);box-shadow:var(--shadow-up);overflow:hidden;
+}
+.project-card-window[open] {display:flex;flex-direction:column}
+.project-card-window::backdrop,.drive-manager::backdrop {background:rgba(24,24,27,.42)}
+.card-window-head,.card-window-footer {display:flex;gap:14px;align-items:center;padding:16px 26px;flex:none;background:#fff}
+.card-window-head {justify-content:space-between;border-bottom:1px solid var(--line)}
+.card-window-head h2 {margin:0;font-size:1.4rem;line-height:1.2}
+.card-window-head p {margin:4px 0 0;font-size:.94rem;color:var(--ink-2);overflow-wrap:anywhere}
+.project-card-form {display:flex;flex-direction:column;min-height:0;margin:0}
+.card-window-body {overflow-y:auto;min-height:0;padding:20px 26px 24px;overscroll-behavior:contain;scroll-padding:12px}
+.card-window-body .card-year-switch {padding-bottom:16px}
+.card-section {min-width:0;border:0;padding:0;margin:0 0 24px}
+.card-section legend {width:100%;padding:0 0 10px;border-bottom:1px solid var(--line);margin-bottom:14px;font-size:1.05rem;font-weight:650}
+.card-section .docs-grid {align-items:start;gap:16px 20px}
+.card-section .field > span, .card-year-switch .field > span {font-size:.9rem;font-weight:600;color:var(--ink-2)}
+.card-section .field small,.card-sync-note {font-size:.86rem;line-height:1.45;color:var(--muted)}
+.card-section :is(input:not([type=checkbox]),select,textarea) {min-width:0;min-height:44px;color:var(--ink);font-size:1rem}
+.card-check {display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;grid-column:1/-1}
+.card-check input {width:19px;height:19px;accent-color:var(--acc);flex:none}
+.card-signer {grid-column:1/-1}
+.project-card-window [hidden] {display:none!important}
+.card-sync-note {margin:0}
+.card-window-footer {border-top:1px solid var(--line);justify-content:flex-end;flex-wrap:wrap}
+.card-window-footer button {min-height:44px}
+.card-window-footer .docs-warn {width:100%;margin:0;max-height:18vh;overflow:auto}
+.card-window-footer .docs-warn:empty {display:none}
+.inspector-head .close-inspector,.wf-inspector .inspector-head [data-close] {width:44px;height:44px;flex:none}
+.board8-head .board-return {min-width:0;cursor:pointer}
+@media(max-width:760px){
+ .board8-head .board-return {grid-column:1;grid-row:1;justify-self:start}
+ .board8-head .board8-brand {grid-column:2;grid-row:1}
+ .board8-mobile-nav {grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ .project-card-window {width:calc(100% - 16px);max-height:calc(100dvh - 16px);border-radius:16px}
+ .card-window-head,.card-window-footer {padding:12px 16px}
+ .card-window-body {padding:16px}
+ .card-window-footer {padding-bottom:max(12px,env(safe-area-inset-bottom))}
+ .card-window-footer button {width:100%}
+ .card-window-head h2 {font-size:1.18rem}
+ .card-section .docs-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+ .card-section {margin-bottom:20px}
+}
+
+.task-title-link {font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}
+.task-title-link:hover {text-decoration:underline}
+.wizard-prev {margin-bottom:14px}
+.modal .wizard-prev[hidden] {display:none!important}
+.calendar-nav button {min-width:44px;min-height:44px}
+
+.accent-title {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ib-choice-box {--window-background:var(--ib-paper);max-height:90%;overflow:auto}

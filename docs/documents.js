@@ -1,16 +1,16 @@
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=73';
-import {openDriveManager,deliverDocument} from './google-drive.js?v=73';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=74';
+import {openDriveManager,deliverDocument} from './google-drive.js?v=74';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=73';
-import * as G from './docgen.js?v=73';
-import * as PP from './payment-orders.js?v=73';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=73';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=73';
+import {hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=74';
+import * as G from './docgen.js?v=74';
+import * as PP from './payment-orders.js?v=74';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=74';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=74';
 
-import {projectCard,projectDocumentYear,resolvedProject,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=73';
-import {seedPearlBudget} from './pearl-budget.js?v=73';
-import {renderProjectBudget} from './project-budget-ui.js?v=73';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=73';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=74';
+import {seedPearlBudget} from './pearl-budget.js?v=74';
+import {renderProjectBudget} from './project-budget-ui.js?v=74';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=74';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -20,7 +20,7 @@ const KIND_HINT={org:'ООО, НКО, общественная организа�
 const UNITS=['услуга','штука','комплект','набор','упаковка','час','килограмм','метр','литр','лист','экземпляр','пара'];
 
 export function createDocumentsUI(ctx){
-  let folderId='',folderYear='',folderOrg='',folderForm=false;
+  let folderId='',folderYear='',folderOrg='';
   let projectSave=null;
   let data=null,tab='deals',editing=null,saveTimer=null,loadError='',loading=null,saving=Promise.resolve(),dirty=false,renderGeneration=0,pendingSaves=0,saveFailed=false;
   const workspace=()=>ctx.getState?.()||{projects:[],tasks:[],organizations:[]};
@@ -58,31 +58,86 @@ export function createDocumentsUI(ctx){
     projectSave=run;saving=run.catch(()=>{});
     try{await run;}finally{if(projectSave===run)projectSave=null;pendingSaves--;}
   }
-  function editFolder(form,main){
-    const org=form.elements.organization,field=form.querySelector('[data-drive-field]');
-    function updateField(){if(field){field.hidden=org.value!=='МАНТ';field.querySelector('input').disabled=field.hidden;}}
-    org.onchange=updateField;updateField();
+  function openFolderCard(main,trigger){
     const existing=data.folders.find(f=>f.id===folderId),id=existing?.id||uid();
-    if(!existing){
-      const yearField=form.elements.year;
-      yearField.readOnly=false;
-      yearField.oninput=()=>{if(field)field.querySelector('[data-drive-year]').textContent=yearField.value;};
+    const dialog=document.createElement('dialog');
+    dialog.className='project-card-window';
+    dialog.setAttribute('aria-labelledby','folder-card-title');
+    main.append(dialog);
+    let year=folderYear||today().slice(0,4),changed=false,busy=false;
+    const canLeave=()=>!busy&&(!changed||confirm('Закрыть карточку без сохранения изменений?'));
+    const close=()=>{if(canLeave())dialog.close();};
+    dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+    dialog.addEventListener('close',()=>{dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
+    function draw(){
+      const estimates=existing?budgetEntries(year).visible:[];
+      const inherited={};
+      for(const key of ['signerEnabled','signerPosition','signerName','fundingType','customerId','agreementNumber','agreementDate','officialName','externalCustomer']){
+        const values=estimates.map(e=>key==='fundingType'?(e.format==='grant'?'grant':'subsidy'):estimateWithProjectCard(e,existing)[key]);
+        if(values[0]!==undefined&&values.every(value=>value===values[0]))inherited[key]=values[0];
+      }
+      dialog.innerHTML=`<div class="card-window-head"><div><h2 id="folder-card-title">${existing?'Карточка проекта':'Новый проект'}</h2>${existing?`<p>${esc(existing.name)} · ${esc(year)}</p>`:''}</div><button class="window-close" type="button" aria-label="Закрыть карточку проекта" title="Закрыть карточку">×</button></div>
+      <form class="project-card-form" data-folder-form>
+        <div class="card-window-body">
+          ${existing?`<div class="card-year-switch"><label class="field"><span>Год карточки</span><input data-card-year type="number" min="2000" max="9999" value="${esc(year)}"></label><button type="button" class="btn" data-card-year-open disabled>Открыть год</button></div><input type="hidden" name="year" value="${esc(year)}">`:''}
+          <fieldset class="card-section"><legend>Основные сведения</legend><div class="docs-grid">
+            <label class="field wide"><span>Название проекта</span><input name="name" required value="${esc(existing?.name||'')}"></label>
+            <label class="field"><span>Организация</span><select name="organization">${['МАНТ','ЦКД'].map(o=>`<option ${(existing?.organization||folderOrg)===o?'selected':''}>${o}</option>`).join('')}</select></label>
+            <label class="field"><span>Код проекта</span><input name="code" value="${esc(existing?.code||'')}" placeholder="Например, МТ"><small>Для номеров договоров и названий файлов. Можно оставить пустым.</small></label>
+            ${existing?'':`<label class="field"><span>Год карточки</span><input name="year" type="number" min="2000" max="9999" required value="${esc(year)}"></label>`}
+            ${hosted?driveFolderField(existing?.id,year):''}
+          </div></fieldset>
+          ${projectCardFields(existing,year,data.parties,inherited)}
+          <p class="card-sync-note">При сохранении обновятся связанные поля документов за этот год. Дата договора совпадет с началом проекта. Ручные правки остальных полей сохранятся.</p>
+        </div>
+        <div class="card-window-footer"><p class="docs-warn" data-card-error role="alert"></p><button class="btn primary" type="submit">Сохранить карточку</button></div>
+      </form>`;
+      changed=false;
+      const form=dialog.querySelector('form'),org=form.elements.organization,field=form.querySelector('[data-drive-field]');
+      const initial=new FormData(form);
+      const yearInput=form.querySelector('[data-card-year]'),openYear=form.querySelector('[data-card-year-open]');
+      if(yearInput){
+        yearInput.oninput=()=>{openYear.disabled=yearInput.value===year||!yearInput.value||!yearInput.validity.valid;};
+        const switchYear=()=>{
+          if(openYear.disabled||!yearInput.reportValidity())return;
+          if(changed&&!confirm('Перейти к другому году без сохранения изменений?'))return;
+          year=yearInput.value;draw();dialog.querySelector('[data-card-year]').focus();
+        };
+        openYear.onclick=switchYear;
+        yearInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();switchYear();}};
+      }
+      form.oninput=form.onchange=event=>{if(event.target!==yearInput)changed=true;};
+      dialog.querySelector('.window-close').onclick=close;
+      if(field){
+        const update=()=>{field.hidden=org.value!=='МАНТ';field.querySelector('input').disabled=field.hidden;};
+        org.onchange=update;update();
+        if(!existing)form.elements.year.oninput=()=>field.querySelector('[data-drive-year]').textContent=form.elements.year.value;
+      }
+      form.elements.signerEnabled.onchange=()=>{form.querySelector('#card-signer').hidden=!form.elements.signerEnabled.checked;};
+      form.onsubmit=async event=>{
+        event.preventDefault();if(busy)return;
+        const error=form.querySelector('[data-card-error]');error.textContent='';
+        try{
+          if(yearInput&&yearInput.value!==year){yearInput.focus();throw new Error('Откройте выбранный год или верните год текущей карточки.');}
+          const values=new FormData(form),{year:savedYear,card}=readProjectCard(values);
+          // An unchanged fallback is not an annual override. Older estimates may each have their own values.
+          if(existing)for(const key of Object.keys(card)){
+            if(!Object.hasOwn(projectCard(existing,savedYear),key)&&values.get(key)===initial.get(key))delete card[key];
+          }
+          const folder={...existing,id,organization:org.value,name:String(values.get('name')).trim(),code:String(values.get('code')).trim(),profiles:{...existing?.profiles,[savedYear]:card}};
+          if(!folder.name)throw new Error('Укажите название проекта.');
+          folder.code=projectCode(folder);
+          const binding=field&&!field.hidden?driveFolderChange(form.elements.driveFolder,id,savedYear):undefined;
+          busy=true;form.inert=true;dialog.querySelector('.window-close').disabled=true;
+          form.querySelector('[type=submit]').textContent='Сохраняем…';
+          await saveFolder(folder,binding);
+          if(form.isConnected){dialog.close();folderId=id;folderOrg=org.value;folderYear=savedYear;await render(main);main.querySelector('[data-folder-edit]')?.focus({preventScroll:true});ctx.toast('Карточка проекта сохранена');}
+        }catch(err){error.textContent=err.message;}
+        finally{busy=false;form.inert=false;if(dialog.isConnected){dialog.querySelector('.window-close').disabled=false;form.querySelector('[type=submit]').textContent='Сохранить карточку';}}
+      };
     }
-    form.onsubmit=async event=>{
-      event.preventDefault();if(form.inert)return;
-      const error=form.querySelector('[data-card-error]');error.textContent='';
-      try{
-        const values=new FormData(form),{year,card}=readProjectCard(values);
-        const folder={...existing,id,organization:org.value,name:String(values.get('name')).trim(),code:String(values.get('code')).trim(),profiles:{...existing?.profiles,[year]:card}};
-        if(!folder.name)throw new Error('Укажите название проекта.');
-        folder.code=projectCode(folder);
-        const binding=field&&!field.hidden?driveFolderChange(form.elements.driveFolder,id,year):undefined;
-        form.inert=true;
-        await saveFolder(folder,binding);
-        if(form.isConnected){folderId=id;folderOrg=org.value;folderYear=year;folderForm=false;render(main);ctx.toast('Карточка проекта сохранена');}
-      }catch(err){error.textContent=err.message;}
-      finally{form.inert=false;}
-    };
+    draw();dialog.showModal();
+    if(existing)dialog.querySelector('.window-close').focus();else dialog.querySelector('[name=name]').focus();
   }
   const boardDriveDrafts=new Map();
   async function saveBoardFolder(project,folder,year,binding){
@@ -181,23 +236,36 @@ export function createDocumentsUI(ctx){
     if(editing?.kind==='deal')return renderDeal(main,editing.id);
     if(editing?.kind==='party')return renderParty(main,editing.id);
     route();
+    const projectName=tab==='deals'&&(data.folders.find(f=>f.id===folderId)?.name||(folderId==='unfiled'?'Без папки':''));
     if(tab==='templates')return renderTemplateManager(main,{data,toast:ctx.toast,back:()=>{tab='deals';render(main);},save:updateTemplates});
-    main.innerHTML=`<div class="main-scroll docs-page"><div class="page-head"><div><div class="eyebrow">Договоры · счета · акты · УПД</div><h1>Документы</h1>${!['all','inbox'].includes(currentProject())?`<p>${esc(workspace().projects.find(p=>p.id===currentProject())?.name||'Проект')} · <button class="link" data-all-docs>Все документы</button></p>`:''}<p>Карточки сторон заполняются один раз — дальше комплект документов собирается из сделки.</p></div><div class="docs-buttons"><button class="btn" data-open-drive>Google Диск</button><button class="btn" data-open-templates>Шаблоны</button><button class="btn primary" data-new-deal >Создать документы</button></div></div>${loadError?`<div class="docs-warn">${esc(loadError)}</div>`:''}<div class="docs-tabs" role="tablist"><button class="${tab==='deals'?'active':''}" data-tab="deals">Сделки <span>${visibleDeals().length}</span></button><button class="${tab==='parties'?'active':''}" data-tab="parties">Организации и контрагенты <span>${parties().length}</span></button></div>${tab==='deals'?folderList()+estimatesList()+dealsList():partiesList()}</div>`;
-    main.querySelectorAll('[data-folder]').forEach(b=>b.onclick=()=>{folderId=b.dataset.folder;folderYear='';folderForm=false;render(main)});
+    main.innerHTML=`<div class="main-scroll docs-page">${folderId&&tab==='deals'?'<nav class="return-bar" aria-label="Навигация по документам"><button type="button" class="btn return-link" data-folder="">К списку проектов</button></nav>':''}<div class="page-head"><div><div class="eyebrow">${projectName?'Документы проекта':'Договоры · счета · акты · УПД'}</div><h1>${esc(projectName||'Документы')}</h1>${!['all','inbox'].includes(currentProject())?`<p>${esc(workspace().projects.find(p=>p.id===currentProject())?.name||'Проект')} · <button class="link" data-all-docs>Все документы</button></p>`:''}${projectName?'':'<p>Выберите проект, чтобы открыть его смету и договоры.</p>'}</div><div class="docs-buttons"><button class="btn" data-open-drive>Google Диск</button><button class="btn" data-open-templates>Шаблоны</button><button class="btn primary" data-new-deal >Создать документы</button></div></div>${loadError?`<div class="docs-warn">${esc(loadError)}</div>`:''}<div class="docs-tabs" role="tablist"><button class="${tab==='deals'?'active':''}" data-tab="deals">Сделки <span>${visibleDeals().length}</span></button><button class="${tab==='parties'?'active':''}" data-tab="parties">Организации и контрагенты <span>${parties().length}</span></button></div>${tab==='deals'?folderList()+estimatesList()+dealsList():partiesList()}</div>`;
+    main.querySelectorAll('[data-folder]').forEach(b=>b.onclick=()=>{folderId=b.dataset.folder;folderYear='';render(main)});
     main.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>{folderYear=b.dataset.year;render(main)});
     main.querySelectorAll('[data-doc-org]').forEach(b=>b.onclick=()=>{folderOrg=b.dataset.docOrg;folderId='';folderYear='';render(main)});
-    main.querySelector('[data-folder-new]')?.addEventListener('click',()=>{folderForm=true;render(main)});
-    main.querySelector('[data-folder-edit]')?.addEventListener('click',()=>{folderForm=true;render(main)});
-    const cardForm=main.querySelector('[data-folder-form]');
-    if(cardForm)editFolder(cardForm,main);
-    main.querySelector('[data-card-year-open]')?.addEventListener('click',()=>{const year=main.querySelector('[data-card-year]').value;if(!/^\d{4}$/.test(year))return ctx.toast('Укажите год из четырех цифр.');folderYear=year;render(main);});
+    const cardButton=main.querySelector('[data-folder-new],[data-folder-edit]');
+    if(cardButton)cardButton.onclick=()=>openFolderCard(main,cardButton);
     main.querySelector('[data-all-docs]')?.addEventListener('click',()=>ctx.showAll?.());
     main.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render(main)});
     main.querySelector('[data-open-drive]')?.addEventListener('click',()=>openDriveManager({folders:data.folders,flush,toast:ctx.toast}));
     main.querySelector('[data-open-templates]')?.addEventListener('click',async()=>{try{await flush();tab='templates';render(main);}catch(e){ctx.toast(e.message);}});
     main.querySelector('[data-new-deal]')?.addEventListener('click',()=>{newDeal();render(main);});
     main.querySelector('[data-new-estimate]')?.addEventListener('click',()=>{newEstimate();render(main);});
-    main.querySelector('[data-budget-year-create]')?.addEventListener('click',()=>{const year=main.querySelector('[data-budget-year]').value;if(!/^\d{4}$/.test(year))return ctx.toast('Укажите год из четырех цифр.');folderYear=year;folderForm=false;newEstimate();render(main);});
+    const yearChoice=main.querySelector('[data-budget-year-form]');
+    if(yearChoice){
+      const yearInput=yearChoice.elements.budgetYear,button=yearChoice.querySelector('button');
+      yearInput.oninput=()=>{
+        const year=yearInput.value,valid=/^\d{4}$/.test(year)&&yearInput.validity.valid;
+        const count=valid?budgetEntries(year).visible.length:0;
+        button.disabled=!valid;
+        button.textContent=!valid?'Выберите год':count>1?`Показать сметы за ${year} год`:count?`Открыть смету за ${year} год`:`Создать смету за ${year} год`;
+      };
+      yearChoice.onsubmit=ev=>{
+        ev.preventDefault();if(!yearChoice.reportValidity()||button.disabled)return;
+        folderYear=yearInput.value;
+        if(budgetEntries(folderYear).visible.length<2)newEstimate();
+        render(main);
+      };
+    }
     main.querySelectorAll('[data-estimate]').forEach(b=>b.onclick=()=>{editing={kind:'estimate',id:b.dataset.estimate,view:b.dataset.estimateView||'estimate'};render(main)});
     main.querySelectorAll('[data-deal]').forEach(b=>b.onclick=()=>{editing={kind:'deal',id:b.dataset.deal,step:1};render(main)});
     main.querySelectorAll('[data-party]').forEach(b=>b.onclick=()=>{editing={kind:'party',id:b.dataset.party};render(main)});
@@ -209,9 +277,9 @@ export function createDocumentsUI(ctx){
     const years=[...new Set(visibleDeals().filter(d=>folderId==='unfiled'?!d.folderId:d.folderId===folderId).map(dealYear).concat(data.estimates.filter(e=>e.folderId===folderId).map(e=>String(e.year)),Object.keys(selected?.profiles||{})))].sort().reverse();
     const count=id=>visibleDeals().filter(d=>id==='unfiled'?!d.folderId:d.folderId===id).length;
     return `<section class="home-panel docs-folders"><div class="docs-tabs"><button data-doc-org="" class="${!folderOrg?'active':''}">Все</button>${['МАНТ','ЦКД'].map(o=>`<button data-doc-org="${o}" class="${folderOrg===o?'active':''}">${o}</button>`).join('')}</div>
-    <div class="home-panel-head"><h2>${selected?esc(selected.organization+' / '+selected.name):folderId==='unfiled'?'Без папки':'Папки проектов'}</h2><button class="btn" ${selected?'data-folder-edit':'data-folder-new'}>${selected?'Карточка проекта':'+ Проект'}</button></div>
-    ${folderId?`<button class="btn ghost" data-folder="">← Проекты</button><div class="docs-tabs"><button data-year="" class="${!folderYear?'active':''}">Все годы</button>${years.map(y=>`<button data-year="${esc(y)}" class="${folderYear===y?'active':''}">${esc(y)}</button>`).join('')}</div>`:`<div class="docs-cards">${folders.map(f=>`<button class="docs-card" data-folder="${esc(f.id)}"><small>${esc(f.organization)}</small><b>${esc(f.name)}</b><small>${count(f.id)} сделок${f.code?' · '+esc(f.code):''}</small></button>`).join('')}<button class="docs-card" data-folder="unfiled"><b>Без папки</b><small>${count('unfiled')} сделок</small></button></div>`}
-    ${folderForm?`${selected?`<div class="docs-grid"><label class="field"><span>Открыть карточку за год</span><input data-card-year type="number" min="2000" max="9999" value="${esc(folderYear||today().slice(0,4))}"></label><button type="button" class="btn" data-card-year-open>Открыть</button></div>`:''}<form data-folder-form class="docs-grid"><label class="field"><span>Организация</span><select name="organization">${['МАНТ','ЦКД'].map(o=>`<option ${(selected?.organization||folderOrg)===o?'selected':''}>${o}</option>`).join('')}</select></label><label class="field"><span>Название проекта</span><input name="name" required value="${esc(selected?.name||'')}"></label><label class="field"><span>Код проекта в номерах договоров и файлах</span><input name="code" value="${esc(selected?.code||'')}" placeholder="Например, МТ"><small>Короткий код будет в скобках в названии каждого файла. Если пусто, создадим сокращение.</small></label>${hosted?driveFolderField(selected?.id,folderYear||today().slice(0,4)):''}${projectCardFields(selected,folderYear||today().slice(0,4),data.parties)}<button class="btn primary" type="submit">Сохранить карточку</button><p class="docs-warn wide" data-card-error role="alert"></p></form>${selected?`<div class="docs-grid"><label class="field"><span>Смета на другой год</span><input type="number" min="2000" max="9999" data-budget-year value="${Math.max(+today().slice(0,4),...years.filter(y=>/^\d{4}$/.test(y)).map(Number))+1}"></label><button class="btn" data-budget-year-create>Открыть или создать смету</button></div>${budgetEntries().hidden.length?`<details><summary>Пустые черновики</summary>${budgetEntries().hidden.map(e=>`<button class="btn" data-estimate="${esc(e.id)}">Черновик ${esc(e.year)}</button>`).join('')}</details>`:''}`:''}`:''}</section>`;
+    <div class="home-panel-head"><h2>${selected?'Годы проекта':folderId==='unfiled'?'Годы документов':'Папки проектов'}</h2><button class="btn" ${selected?'data-folder-edit':'data-folder-new'}>${selected?'Карточка проекта':'+ Проект'}</button></div>
+    ${folderId?`<div class="docs-tabs"><button data-year="" class="${!folderYear?'active':''}">Все годы</button>${years.map(y=>`<button data-year="${esc(y)}" class="${folderYear===y?'active':''}">${esc(y)}</button>`).join('')}</div>`:`<div class="docs-cards">${folders.map(f=>`<button class="docs-card" data-folder="${esc(f.id)}"><small>${esc(f.organization)}</small><b>${esc(f.name)}</b><small>${count(f.id)} сделок${f.code?' · '+esc(f.code):''}</small></button>`).join('')}<button class="docs-card" data-folder="unfiled"><b>Без папки</b><small>${count('unfiled')} сделок</small></button></div>`}
+    </section>`;
   }
   const folderDeals=()=>visibleDeals().filter(d=>(!folderOrg||data.folders.find(f=>f.id===d.folderId)?.organization===folderOrg||folderId==='unfiled')&&(!folderId||(folderId==='unfiled'?!d.folderId:d.folderId===folderId))&&(!folderYear||dealYear(d)===folderYear));
   const sourceFolder=d=>data.folders.find(f=>f.id===d.folderId);
@@ -231,9 +299,12 @@ export function createDocumentsUI(ctx){
   }
   function estimatesList(){
     if(!data.folders.some(f=>f.id===folderId))return '';
-    const {visible:estimates}=budgetEntries();
-    if(!estimates.length)return '<section class="home-panel"><div class="home-panel-head"><h2>Смета проекта</h2><button class="btn primary" data-new-estimate>Создать смету</button></div><p>Добавьте позиции, чтобы использовать их в договорах.</p></section>';
-    return `<section class="home-panel"><h2>Смета проекта</h2>${estimates.map(e=>`<div class="home-panel-head"><button class="btn" data-estimate="${esc(e.id)}">${esc(e.driveTitle||('Смета '+e.year))} · ${G.money(G.sumItems(e.items))} ₽</button><button class="btn" data-estimate="${esc(e.id)}" data-estimate-view="register">Реестр</button></div>`).join('')}</section>`;
+    const {visible:estimates,hidden}=budgetEntries();
+    const yearPicker=`<details class="budget-year-choice"><summary>Выбрать год сметы</summary><form data-budget-year-form class="card-year-switch"><label class="field"><span>Год сметы</span><input type="number" min="2000" max="9999" step="1" name="budgetYear" placeholder="ГГГГ" required></label><button type="submit" class="btn" disabled>Выберите год</button></form></details>`;
+    const drafts=hidden.length?`<details class="budget-year-choice"><summary>Пустые черновики</summary>${hidden.map(e=>`<button class="btn" data-estimate="${esc(e.id)}">Черновик ${esc(e.year)}</button>`).join('')}</details>`:'';
+    return `<section class="home-panel"><div class="home-panel-head"><h2>Смета проекта</h2>${estimates.length?'':`<button class="btn primary" data-new-estimate>Создать смету за ${esc(folderYear||today().slice(0,4))} год</button>`}</div>
+      ${estimates.map(e=>`<div class="budget-list-row"><button class="btn" data-estimate="${esc(e.id)}">${esc(e.driveTitle||('Смета '+e.year))} · ${G.money(G.sumItems(e.items))} ₽</button><button class="btn" data-estimate="${esc(e.id)}" data-estimate-view="register">Реестр</button></div>`).join('')}
+      ${yearPicker}${drafts}</section>`;
   }
   function renderEstimate(main){
     const e=data.estimates.find(e=>e.id===editing.id),folder=data.folders.find(f=>f.id===e?.folderId);
@@ -276,7 +347,7 @@ export function createDocumentsUI(ctx){
     const p=party(id);if(!p){editing=null;return render(main)}
     const f=(key,label,o={})=>`<label class="field ${o.wide?'wide':''}"><span>${label}</span>${o.area?`<textarea data-k="${key}" rows="2" placeholder="${esc(o.ph||'')}">${esc(p[key]||'')}</textarea>`:`<input data-k="${key}" value="${esc(p[key]||'')}" placeholder="${esc(o.ph||'')}" ${o.type?`type="${o.type}"`:''} ${o.mode?`inputmode="${o.mode}"`:''}>`}${o.hint?`<small>${o.hint}</small>`:''}</label>`;
     const person=p.kind!=='org';
-    main.innerHTML=`<div class="main-scroll docs-page"><button class="btn ghost docs-back" data-back>${editing?.returnTo?'Продолжить со сделкой →':'← Все стороны'}</button><div class="page-head"><div><div class="eyebrow">${p.own?'Наша организация':'Контрагент'}</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(title(p)||'Новая карточка')}</h1></div><button class="btn" data-del>Удалить</button></div>
+    main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>${editing?.returnTo?'К сделке':'К организациям и контрагентам'}</button></nav><div class="page-head"><div><div class="eyebrow">${p.own?'Наша организация':'Контрагент'}</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(title(p)||'Новая карточка')}</h1></div><button class="btn" data-del>Удалить</button></div>
     <section class="home-panel docs-form"><h2>Кто это</h2><div class="docs-seg">${Object.entries(G.PARTY_KINDS).map(([k,n])=>`<button class="${p.kind===k?'active':''}" data-kind="${k}"><b>${n}</b><small>${KIND_HINT[k]}</small></button>`).join('')}</div><label class="check-row"><input type="checkbox" data-own ${p.own?'checked':''}> Это наша организация — выступает заказчиком</label></section>
     <section class="home-panel docs-form"><h2>${person?'Человек':'Организация и подписант'}</h2><div class="docs-grid">${person?`${f('fio','ФИО полностью',{wide:true,ph:'Иванова Мария Петровна'})}<label class="field"><span>Пол (для согласования слов)</span><select data-k="gender"><option value="">определить по отчеству</option><option value="m" ${p.gender==='m'?'selected':''}>мужской</option><option value="f" ${p.gender==='f'?'selected':''}>женский</option></select></label>`:`${f('name','Полное название',{wide:true,ph:'Общество с ограниченной ответственностью «Ромашка»'})}${f('shortName','Краткое название для реквизитов',{wide:true,ph:G.partyShortTitle({...p,shortName:''}),hint:'В разделе 7 и реквизитах акта. Например, РМОО «Молодежная Ассамблея народов Татарстана». Полное название остается в начале договора.'})}${f('signer','Руководитель (ФИО полностью)',{ph:'Соколов Сергей Владимирович'})}${f('signerPosition','Должность в подписи',{ph:'директор / председатель Совета'})}${f('signerPositionGen','Должность в преамбуле',{ph:G.positionGenitive(p.signerPosition||''),hint:'родительный падеж: например, «председателя»; если пусто — определяется по должности'})}${f('basis','Действует на основании',{ph:'устава',hint:'родительный падеж: «устава», «доверенности № 5 от 01.02.2026»'})}${f('signerGen','В лице (родительный падеж)',{ph:G.fioGenitive(p.signer||''),hint:'заполнено автоматически — исправьте, если склонение неточное'})}<label class="field"><span>Пол руководителя</span><select data-k="signerGender"><option value="">определить по отчеству</option><option value="m" ${p.signerGender==='m'?'selected':''}>мужской</option><option value="f" ${p.signerGender==='f'?'selected':''}>женский</option></select></label>${f('accountant','Главный бухгалтер (для УПД)',{ph:'если не указан — руководитель'})}`}</div></section>
     <section class="home-panel docs-form"><h2>Реквизиты</h2><div class="docs-grid">${f('inn','ИНН',{mode:'numeric'})}${p.kind==='org'?f('kpp','КПП',{mode:'numeric'}):''}${p.kind==='org'||p.kind==='ip'?f('ogrn',p.kind==='ip'?'ОГРНИП':'ОГРН',{mode:'numeric'}):''}${p.kind==='npd'?f('npdDate','Плательщик НПД с',{type:'date'})+f('npdNumber','Номер постановки на учёт',{hint:'в «Мой налог» → Прочее → Справки'}):''}${p.kind==='person'?f('snils','СНИЛС',{ph:'000-000-000 00'}):''}${p.kind==='npd'||p.kind==='person'?f('passport','Паспорт',{wide:true,ph:'0000 000000, выдан 01.01.2020 МВД по Республике Татарстан'}):''}${f('address','Адрес',{wide:true,area:true})}${f('account','Расчётный счёт',{mode:'numeric'})}${f('bik','БИК',{mode:'numeric'})}${f('bank','Банк',{wide:true})}${f('corr','Корр. счёт',{mode:'numeric'})}${f('email','E-mail',{type:'email'})}${f('phone','Телефон',{type:'tel'})}</div>${p.kind==='org'||p.kind==='ip'?`<label class="check-row"><input type="checkbox" data-vat ${p.vat?'checked':''}> Плательщик НДС</label><label class="field docs-vat" ${p.vat?'':'hidden'}><span>Ставка НДС, %</span><select data-k="vatRate">${[22,20,10,7,5].map(r=>`<option ${+p.vatRate===r?'selected':''}>${r}</option>`).join('')}</select></label>`:''}</section>
@@ -300,7 +371,7 @@ export function createDocumentsUI(ctx){
     const t=G.DEAL_TYPES[d.type];
     const step=Math.min(3,Math.max(1,editing?.step||1));editing={kind:'deal',id,step};route();
     if(step===3&&PP.paymentVariant(party(d.executorId))&&!d.paymentDate){d.paymentDate=today();persist();}
-    main.innerHTML=`<div class="main-scroll docs-page"><button class="btn ghost docs-back" data-back>← Все сделки</button>${d.taskId&&workspace().tasks.some(t=>t.id===d.taskId)?'<button class="btn ghost" data-source-task>Вернуться к задаче</button>':''}<div class="page-head"><div><div class="eyebrow">Комплект документов</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(d.subject||'Новая сделка')}</h1></div><button class="btn" data-copy>Повторить сделку</button><button class="btn" data-del>Удалить</button></div>
+    main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>К сделкам</button></nav>${d.taskId&&workspace().tasks.some(t=>t.id===d.taskId)?'<button class="btn ghost" data-source-task>Вернуться к задаче</button>':''}<div class="page-head"><div><div class="eyebrow">Комплект документов</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(d.subject||'Новая сделка')}</h1></div><button class="btn" data-copy>Повторить сделку</button><button class="btn" data-del>Удалить</button></div>
     ${d.estimateId?`<section class="home-panel"><p>Позиции перенесены из сметы. Изменения в смете не меняют этот договор автоматически.</p><div class="docs-buttons"><button class="btn" data-source-estimate>Открыть смету</button><button class="btn" data-refresh-estimate>Обновить позиции из сметы</button></div></section>`:''}
     <nav class="docs-steps" aria-label="Подготовка документов">${['Стороны','Предмет и стоимость','Документы'].map((name,i)=>`<button class="btn ${step===i+1?'primary':''}" data-step="${i+1}" aria-current="${step===i+1?'step':'false'}">${i+1}. ${name}</button>`).join('')}</nav>
     <section class="home-panel docs-form" data-doc-step="1"><h2>Проект и задача</h2><div class="docs-grid"><label class="field wide"><span>Папка документов</span><select data-f="folderId"><option value="">Без папки</option>${data.folders.map(f=>`<option value="${esc(f.id)}" ${f.id===d.folderId?'selected':''}>${esc(f.organization+' / '+f.name)}</option>`).join('')}</select><small>Год папки определяется по дате договора. Существующую сделку можно перенести, выбрав папку.</small></label><label class="field"><span>Проект задач (необязательно)</span><select data-f="projectId"><option value="">Без проекта</option>${workspace().projects.map(p=>`<option value="${esc(p.id)}" ${p.id===d.projectId?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="field"><span>Задача</span><select data-f="taskId"><option value="">Без задачи</option>${workspace().tasks.filter(t=>t.projectId===(d.projectId||'')).map(t=>`<option value="${esc(t.id)}" ${t.id===d.taskId?'selected':''}>${esc(t.title)}</option>`).join('')}</select></label></div></section>

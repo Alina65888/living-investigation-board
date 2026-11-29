@@ -49,6 +49,7 @@ async function setup(role='admin',width=1440){
         }
         docs=structuredClone(b.data);docRevision++;out={revision:docRevision,driveBindings:bindings};
       }else out={data:docs,revision:docRevision,driveBindings:bindings};
+    }else if(path==='/api/google-drive/status'){out={connected:true,bindings};
     }else if(path==='/api/task-actions'){
       const t=data.tasks.find(t=>t.id===b.id);
       if(b.action==='submit'){t.result={text:b.text,url:b.url,fileIds:b.fileIds,review:null};t.status=t.requiresReview||b.review?'approval':'done';}
@@ -157,6 +158,41 @@ try{
   await form.locator('[name=driveFolder]').fill('');await form.locator('[type=submit]').click();
   await r.locator('[data-folder-edit]').click();assert.equal(await form.locator('[name=driveFolder]').inputValue(),'');
   console.log('PASS annual Drive field: existing binding, new project, rejected folder, retry, reload, year boundaries and detach');
+  await form.locator('[name=code]').fill('Не сохранять');
+  r.removeAllListeners('dialog');r.once('dialog',d=>d.dismiss());
+  await r.getByRole('button',{name:'Закрыть карточку проекта'}).click();
+  assert.equal(await form.locator('[name=code]').inputValue(),'Не сохранять');
+  r.on('dialog',d=>d.accept());await r.keyboard.press('Escape');
+  await form.waitFor({state:'detached'});
+  assert.equal(await r.locator('[data-folder-edit]').evaluate(el=>el===document.activeElement),true);
+  const picker=r.locator('[data-budget-year-form]');
+  await r.getByText('Выбрать год сметы',{exact:true}).click();
+  assert.equal(await picker.locator('button').isDisabled(),true);
+  await picker.locator('input').fill('2031');
+  await picker.getByRole('button',{name:'Создать смету за 2031 год'}).click();
+  await r.locator('[data-budget-back]').click();
+  await r.getByText('Выбрать год сметы',{exact:true}).click();await picker.locator('input').fill('2031');
+  await picker.getByRole('button',{name:'Открыть смету за 2031 год'}).click();
+  await r.locator('[data-budget-back]').click();await r.waitForTimeout(650);
+  assert.equal(mobile.docs().estimates.filter(e=>e.folderId===festival.id&&e.year==='2031').length,1);
+  for(const size of [{width:390,height:800},{width:1366,height:810},{width:320,height:600}]){
+    await r.setViewportSize(size);
+    await r.locator('[data-folder-edit]').click();
+    const body=r.locator('.card-window-body'),cross=r.locator('.project-card-window .window-close');
+    await form.locator('[name=signerEnabled]').check();
+    assert(await form.locator('[name=signerName]').isVisible());
+    await form.locator('[name=signerEnabled]').uncheck();
+    assert.equal(await form.locator('[name=signerName]').isVisible(),false);
+    await body.evaluate(el=>el.scrollTop=el.scrollHeight);
+    assert(await body.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const top=await cross.boundingBox(),save=await form.locator('[type=submit]').boundingBox();
+    assert(top.y>=0&&top.width>=44&&save.y+save.height<=size.height);
+    if(shotDir)await r.screenshot({path:resolve(shotDir,'project-card-'+size.width+'.png'),animations:'disabled'});
+    await cross.click();
+  }
+  await r.setViewportSize({width:390,height:960});
+  await r.locator('#mobileMenu').click();await r.locator('[data-menu-action=project]').click();
+  await r.locator('.modal .window-close').click();
   await r.locator('#mobileMenu').click();await r.locator('[data-menu-action=project]').click();
   const wizard=r.locator('.wizard-step[data-step="1"]');
   await wizard.locator('#prName').fill('Новый проект с Диском');
@@ -176,4 +212,26 @@ try{
   assert.deepEqual(mobile.errors,[]);
   console.log('PASS main project wizard binds the folder for the year of project start');
   await mobile.context.close();
+  const windows=await setup(),w=windows.page;
+  await w.locator('[data-view=docs]').click();
+  await w.locator('[data-open-drive]').click();await w.locator('.drive-manager .window-close').click();
+  await w.locator('.drive-manager').waitFor({state:'detached'});
+  await w.goto(base+'/#view=board');
+  await w.locator('.board8-head [data-back]').waitFor();
+  await w.locator('[data-perspective=multi]').click();await w.locator('[data-projects]').click();
+  await w.getByRole('dialog',{name:'Проекты на доске'}).getByRole('button',{name:'Закрыть окно'}).click();
+  assert(await w.locator('.board8-head [data-back]').isVisible());
+  await w.setViewportSize({width:390,height:800});
+  const boardBack=await w.locator('.board8-head [data-back]').boundingBox();
+  assert(boardBack.x<50&&boardBack.y<60);
+  await w.locator('.board8-head [data-back]').click();
+  await w.route('**/api/letter*',route=>route.fulfill({json:[]}));
+  await w.goto(base+'/letters.html');await w.locator('[data-tab=library]').click();
+  await w.locator('[data-upload]').click();
+  const letter=w.getByRole('dialog',{name:'Добавить макет'});
+  await letter.getByRole('button',{name:'Закрыть окно'}).click();
+  await letter.waitFor({state:'detached'});
+  assert.deepEqual(windows.errors,[]);
+  await windows.context.close();
+  console.log('PASS close controls in Google Drive, board and letters');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

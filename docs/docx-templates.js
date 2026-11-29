@@ -1,6 +1,6 @@
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=73';
-import * as G from './docgen.js?v=73';
+import {projectReferenceText} from './document-library.js?v=74';
+import * as G from './docgen.js?v=74';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
