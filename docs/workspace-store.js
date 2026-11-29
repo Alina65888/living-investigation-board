@@ -37,6 +37,12 @@ export function saveWorkspace(state){const data=structuredClone(state);pending++
 export async function settle(){await queue;}
 // Contract-generator data (parties with bank and passport details, deals). Team mode: admins only on the server.
 let docsRevision=0;
+export const currentDocsRevision=()=>docsRevision;
+export async function refreshIdleDocs(ready){
+ const previous=docsRevision, result=await api('/api/docs');
+ if(previous!==docsRevision||!ready())return null;
+ docsRevision=result.revision;return result.data;
+}
 export async function loadDocs(){if(hosted){const x=await api('/api/docs');docsRevision=x.revision;return x.data}const d=await localDb();return new Promise((res,rej)=>{const r=d.transaction('workspace','readonly').objectStore('workspace').get('docs');r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error)})}
 export async function saveDocs(data){if(hosted){const x=await api('/api/docs',{data,revision:docsRevision});docsRevision=x.revision;return}const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(structuredClone(data),'docs');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
 

@@ -41,6 +41,8 @@ jobs:
         run: php server/test/letters.php
       - name: Check Google Drive security guards
         run: php server/test/google-drive.php
+      - name: Check two-way budget sync
+        run: php server/test/budget-sync.php
       - name: Check festival diploma
         run: php server/test/festival-diploma.php
       - name: Build the site folder

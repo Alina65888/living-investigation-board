@@ -1,0 +1,23 @@
+name: Проверка связанных смет
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+permissions:
+  id-token: write
+concurrency:
+  group: budget-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Проверить пропущенные изменения и продлить уведомления Google
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint='https://zadachimantckd.ru/api/budget-tick'
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$endpoint" | jq -er .value)
+          echo "::add-mask::$token"
+          curl -fsS --max-time 220 -X POST -H "X-Budget-Runner: $token" "$endpoint" -o /dev/null
