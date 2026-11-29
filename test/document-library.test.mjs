@@ -4,9 +4,9 @@ import {DEFAULT_FOLDERS,documentFilename,dealYear} from '../docs/document-librar
 test('download names follow archive dates, counterparties and project codes',()=>{
   const d={date:'2026-09-20',number:'1/МТ',invoiceDate:'2026-09-21',invoiceNumber:'7/МТ',actDate:'2026-10-31',updNumber:'8'};
   const p={kind:'npd',fio:'Иванова Анна Ивановна'},project={code:'МТ'};
-  assert.equal(documentFilename('contract',d,p,project),'2026.09.20 Договор № 1_МТ Иванова А. И. (МТ).docx');
+  assert.equal(documentFilename('contract',d,p,project),'2026.09.20 Договор № 1∕МТ Иванова А. И. (МТ).docx');
   assert.equal(documentFilename('act',d,p,project),'2026.10.31 Акт БН Иванова А. И. (МТ).docx');
-  assert.equal(documentFilename('invoice',d,{...p,kind:'ip'},project),'2026.09.21 Счет № 7_МТ ИП Иванова А. И. (МТ).docx');
+  assert.equal(documentFilename('invoice',d,{...p,kind:'ip'},project),'2026.09.21 Счет № 7∕МТ ИП Иванова А. И. (МТ).docx');
   assert.equal(documentFilename('upd',d,{kind:'org',name:'Полное название',shortName:'Компания'},project),'2026.10.31 УПД № 8 Компания (МТ).xlsx');
   assert.match(documentFilename('upd',{...d,updDate:'2026-11-01'},p,project),/^2026\.11\.01 УПД/);
   assert.equal(d.number,'1/МТ','file sanitization must not change legal number');

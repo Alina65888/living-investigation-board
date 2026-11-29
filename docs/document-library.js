@@ -38,7 +38,8 @@ export function counterpartyName(p={}) {
   const name=[last,...names.map(n=>n[0]+'.')].filter(Boolean).join(' ');
   return (p.kind==='ip'?'ИП ':'')+(name||'Контрагент не указан');
 }
-const numberLabel=n=>!n||/^(б[\/\s-]?н|без номера)$/i.test(String(n).trim())?'БН':'№ '+String(n).trim().replace(/^№\s*/,'');
+// U+2215 keeps the printed number readable without a filesystem path separator.
+const numberLabel=n=>!n||/^(б[\/\s-]?н|без номера)$/i.test(String(n).trim())?'БН':'№ '+String(n).trim().replace(/^№\s*/,'').replace(/\//g,'∕');
 export function documentFilename(kind,d,p,project={}) {
   const type={contract:'Договор',invoice:'Счет',act:'Акт',upd:'УПД',payment:'Платежное поручение'}[kind];
   if(!type)throw new Error('Неизвестный документ');
