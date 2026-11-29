@@ -21,7 +21,7 @@ function setupScreen(){
   onSubmit(form,async f=>{await api('/api/setup',{name:f.get('name'),email:f.get('email'),password:f.get('password')});location.reload()});
 }
 function loginScreen(){
-  const form=screen('Вход','Войдите под своим email и паролем. Если вы впервые — используйте временный пароль от руководителя.',[['email','Email','email','autocomplete="username"'],['password','Пароль','password','autocomplete="current-password"']],'Войти','<p class="auth-note">Забыли пароль? Попросите руководителя сбросить его в разделе «Команда».</p>');
+  const form=screen('Вход','Войдите под своим email и паролем. Если вы впервые — используйте временный пароль от руководителя.',[['email','Email','email','autocomplete="username"'],['password','Пароль','password','autocomplete="current-password"']],'Войти','<p class="auth-note">Забыли пароль? Попросите руководителя сбросить его в разделе «Команда».</p><p class="auth-note"><a href="about.html">О приложении «МАНТ документы»</a></p>');
   onSubmit(form,async f=>{await api('/api/login',{email:f.get('email'),password:f.get('password')});location.reload()});
 }
 function newPasswordScreen(me){
