@@ -11,6 +11,7 @@ const GOODS = [
  ['стойка','стойки','стойки','стоек'],['плакат','плаката','плакаты','плакатов'],
  ['буклет','буклета','буклеты','буклетов'],['листовка','листовки','листовки','листовок'],
  ['сувенир','сувенира','сувениры','сувениров'],['подарок','подарка','подарки','подарков'],
+ ['фонд','фонда','фонды','фондов'],
  ['приз','приза','призы','призов'],['кубок','кубка','кубки','кубков'],
  ['медаль','медали','медали','медалей'],['диплом','диплома','дипломы','дипломов'],
  ['грамота','грамоты','грамоты','грамот'],['сертификат','сертификата','сертификаты','сертификатов'],
@@ -38,7 +39,7 @@ function genitiveAdjective(word,plural){
  const w=lower(word);
  if(plural)return w.replace(/ые$/,'ых').replace(/ие$/,'их');
  return w.replace(/(?:ый|ой)$/,'ого').replace(/ий$/,/[гкх]ий$/.test(w)?'ого':'его')
-  .replace(/ая$/,'ой').replace(/яя$/,'ей').replace(/ое$/,'ого').replace(/ее$/,'его');
+  .replace(/ая$/,/[жчшщ]ая$/.test(w)&&!/(?:большая|чужая)$/.test(w)?'ей':'ой').replace(/яя$/,'ей').replace(/ое$/,'ого').replace(/ее$/,'его');
 }
 function declinePhrase(phrase,items,preferGenitive){
  const words=[...phrase.matchAll(/[а-яё]+(?:-[а-яё]+)*/giu)];
@@ -68,13 +69,13 @@ function declinePhrase(phrase,items,preferGenitive){
  return phrase;
 }
 export function supplyPaymentSubject(subject,items=[],preferGenitive=false){
- const value=String(subject||'').trim(),quotes=[],pairs={'«':'»','„':'“','“':'”','"':'"'};let result='',start=0;
- // Split item lists outside quotes; project titles and quoted product names stay intact.
+ const value=String(subject||'').trim(),closers=[],pairs={'(':')','[':']','«':'»','„':'“','“':'”','"':'"'};let result='',start=0;
+ // Split independent items only, preserving quoted names and parenthetical descriptions.
  for(let i=0;i<value.length;i++){
   const c=value[i];
-  if(quotes.length&&c===quotes.at(-1)){quotes.pop();continue;}
-  if(pairs[c]){quotes.push(pairs[c]);continue;}
-  if(quotes.length)continue;
+  if(closers.length&&c===closers.at(-1)){closers.pop();continue;}
+  if(pairs[c]){closers.push(pairs[c]);continue;}
+  if(closers.length)continue;
   const separator=value.slice(i).match(/^(?:[,;]\s*|\s+и\s+)/);
   if(!separator)continue;
   result+=declinePhrase(value.slice(start,i),items,preferGenitive)+separator[0];i+=separator[0].length-1;start=i+1;

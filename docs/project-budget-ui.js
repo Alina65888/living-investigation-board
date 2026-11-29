@@ -1,13 +1,13 @@
-import {mountBudgetDrive} from './budget-drive.js?v=83';
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=83';
-import {hosted} from './workspace-store.js?v=83';
-import {deliverDocument} from './google-drive.js?v=83';
-import * as G from './docgen.js?v=83';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=83';
-import {estimateDocx,registryDocx} from './project-docx.js?v=83';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=83';
-import {importBudgetDocx} from './project-budget-import.js?v=83';
-import {resolveSourcePrice} from './pearl-budget.js?v=83';
+import {mountBudgetDrive} from './budget-drive.js?v=84';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=84';
+import {hosted} from './workspace-store.js?v=84';
+import {deliverDocument} from './google-drive.js?v=84';
+import * as G from './docgen.js?v=84';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=84';
+import {estimateDocx,registryDocx} from './project-docx.js?v=84';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=84';
+import {importBudgetDocx} from './project-budget-import.js?v=84';
+import {resolveSourcePrice} from './pearl-budget.js?v=84';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
@@ -86,7 +86,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
    </label>`;
   };
   const row=(i,n)=>`<tr data-budget-item="${esc(i.id)}"><td><label class="check-row"><input type="checkbox" data-budget-select aria-label="Выбрать позицию ${n+1}" ${selected.has(i.id)?'checked':''} ${linked.has(i.id)?'disabled':''}><span><span class="budget-select-caption">Позиция </span>${n+1}<span class="budget-select-caption"> · ${linked.has(i.id)?'Уже в договоре':'Включить в договор'}</span></span></label></td><td class="budget-name-cell" data-caption="Наименование и описание"><div class="budget-item-heading"><textarea data-budget-it="name" rows="2" aria-label="Наименование позиции ${n+1}" placeholder="Руководитель проекта">${esc(i.name)}</textarea>
-    <button type="button" class="danger budget-item-remove" data-budget-remove aria-label="Удалить позицию ${n+1}" title="Удалить позицию"><span aria-hidden="true">×</span></button>
+    <button type="button" class="budget-item-remove" data-budget-remove aria-label="Удалить позицию ${n+1}" title="Удалить позицию"><span aria-hidden="true">×</span></button>
    </div><textarea data-budget-it="description" rows="2" aria-label="Описание позиции ${n+1}" placeholder="Описание работ или характеристики">${esc(i.description||'')}</textarea>${sectionPicker(i,n)}
    ${i.previousSection?`<small>Прежний раздел: ${esc(i.previousSection)}</small>`:''}${i.sourceConflict&&!i.sourceConflict.resolved?`<div class="docs-warn"><b>Уточните цену</b><p>В исходной смете цена ${G.money(i.sourceConflict.price)} ₽, сумма строки ${G.money(i.sourceConflict.total)} ₽. Введите верную цену или выберите вариант.</p><div class="docs-buttons">${i.qty>0?`<button class="btn" data-source-price="${Math.round(i.sourceConflict.total/i.qty*100)/100}">Цена ${G.money(i.sourceConflict.total/i.qty)} ₽ по сумме</button>`:''}<button class="btn" data-source-price="${i.sourceConflict.price}">Цена ${G.money(i.sourceConflict.price)} ₽ из документа</button><button class="btn" data-source-current>Подтвердить введенную цену</button></div></div>`:''}${linked.has(i.id)?`<p>В договоре: ${linked.get(i.id).map(d=>`<button class="link" data-budget-deal="${esc(d.id)}">${esc(d.number?'№ '+d.number:'без номера')}</button>`).join(', ')}</p>`:''}</td><td data-caption="Ед. изм."><input data-budget-it="unit" aria-label="Единица позиции ${n+1}" list="budget-units" value="${esc(i.unit)}"></td><td data-caption="Количество"><input data-budget-it="qty" aria-label="Количество позиции ${n+1}" type="number" min="0.001" step="any" value="${esc(i.qty)}"></td><td data-caption="Цена, ₽"><input data-budget-it="price" aria-label="Цена позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.price)}"></td><td class="budget-amount" data-caption="Сумма"><b data-budget-amount>${G.money(lineAmount(i))} ₽</b></td>${grant?`<td data-caption="Софинансирование, ₽"><input data-budget-it="cofinancing" aria-label="Софинансирование позиции ${n+1}" type="number" min="0" step="0.01" value="${esc(i.cofinancing||0)}"></td><td data-budget-requested data-caption="Запрашиваемая сумма">${G.money(requestedAmount(i))} ₽</td>`:''}</tr>`;
   const groups=budgetGroups(e),unassigned=e.items.filter(i=>!Number.isInteger(+i.section)||+i.section<0||+i.section>=sections.length);

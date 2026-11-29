@@ -1,6 +1,6 @@
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=83';
-import * as G from './docgen.js?v=83';
+import {projectReferenceText} from './document-library.js?v=84';
+import * as G from './docgen.js?v=84';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -128,7 +128,7 @@ function dataFor(deal, customer, executor) {
     actTitle: 'Акт', actReference: `об исполнении обязательств по\n${reference}`, actContractReference: reference,
     actDate: G.longDate(deal.actDate || deal.deadline || deal.date),
     actIntro: 'совместно именуемые «Стороны», составили настоящий акт, в дальнейшем «Акт», о нижеследующем:',
-    actDelivery: `1. Обязательства ${t.execGen} по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 – Спецификация № 1.`,
+    actDelivery: `1. Обязательства ${t.execGen} по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1).`,
     actPayment: `2. Стоимость ${t.objGen.toLowerCase()} составляет: ${G.amountWithWords(total)} ${executor.kind==='person'&&deal.type==='services'?gphTax(deal):G.vatLine(total, executor)} ${deal.paid ? `Оплачена ${customerBy} в полном объеме.` : 'Оплата производится в соответствии с п. 3.2 Договора.'}`,
     actClaims: '3. Акт подтверждает отсутствие претензий к объему и качеству исполнения и составлен в двух экземплярах, имеющих одинаковую юридическую силу, по одному для каждой из Сторон.',
   };
@@ -193,7 +193,7 @@ function approvedContractData(deal, customer, executor) {
     customerBasis:customer.basis||'устава',customerTax:`${digits(customer.inn)}/ ${digits(customer.kpp)}`,
     serviceSubject:`${G.padDateDays(deal.subject).trim()}${period}`,
     servicePeriod,appendixReference:`№ ${deal.number} ${G.longDate(deal.date).replace(/ г\.$/,' года')}`,
-    npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 – Спецификация № 1;`,
+    npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1);`,
     npdActPayment:deal.paid
       ? `Обязательства Заказчика по ${reference}${period} выполнены в полном объеме, оплата составила: ${amount} ${tax} Оплачена Заказчиком в полном объеме;`
       : `Стоимость услуг по ${reference} составляет: ${amount} ${tax} Оплата производится в порядке, установленном Договором и Спецификацией;`,

@@ -336,3 +336,32 @@ test('invoice, act and UPD receive the same project name from the linked card',a
  }
  const result=G.unzipStored(await G.updXlsx(bufferOf('../docs/templates/upd.xlsx'),d,ngo,org).arrayBuffer());assert.match(text(result['xl/worksheets/sheet1.xml']),/Обновленный проект/);
 });
+
+test('contract and act agree with abbreviated company name and preserve complete signatory details',async()=>{
+ const buyer={...org,name:'ООО «Фонд развития»',signerPosition:'исполняющая обязанности директора МАНТ',signer:'Мамедова Лейла Рашид кызы'};
+ assert.equal(G.positionGenitive('старший координатор проекта «Жемчужина мира»'),'старшего координатора проекта «Жемчужина мира»');
+ assert.equal(G.positionGenitive('управляющий директор'),'управляющего директора');
+ assert.equal(G.positionGenitive('управляющий филиалом МАНТ'),'управляющего филиалом МАНТ');
+ assert.equal(G.fioGenitive('Орлов Али Рашид оглы'),'Орлова Али Рашид оглы');
+ assert.equal(G.personGender('Алиева Айнур Рашид кызы'),'f');
+ assert.equal(G.orgGender('АО «Ассоциация»'),'n');
+ assert.equal(G.orgGender('РМОО «Центр»'),'f');
+ assert.equal(G.orgGender('Благотворительный фонд «Организация встреч»'),'m');
+ const overridden=G.partyPreamble({...buyer,signerGen:'ручная форма имени',signerPositionGen:'ручная форма должности'},'Покупатель');
+ assert.match(overridden,/в лице ручная форма должности ручная форма имени/);
+ for(const kind of ['contract','act']){
+  const doc=text((await word(kind,deal,buyer,org))['word/document.xml']).replace(/<[^>]+>/g,'');
+  assert.match(doc,/в лице исполняющей обязанности директора МАНТ Мамедовой Лейлы Рашид кызы, действующей на основании устава, именуемое/);
+  if(kind==='act')assert.match(doc,/с Приложением № 1 [(]Спецификацией № 1[)]/);
+ }
+});
+test('coordinated service roles are declined in the contract while invoice lines retain the item label',async()=>{
+ const name='Руководитель и координатор проекта',items=[{...deal.items[0],name}];
+ const d={...deal,type:'services',items,period:'с 1 по 9 марта 2026 г.',subject:G.serviceSubjectFromItems(items)};
+ assert.equal(G.serviceForm('Ведущая мероприятия'),'ведущей мероприятия');
+ assert.equal(d.subject,'руководителя и координатора проекта');
+ const doc=text((await word('contract',d,ngo,npd))['word/document.xml']);
+ assert.match(doc,/оказать услугу: руководителя и координатора проекта/);
+ const invoice=text((await word('invoice',d,ngo,org))['word/document.xml']);
+ assert.ok(invoice.includes(name));
+});
