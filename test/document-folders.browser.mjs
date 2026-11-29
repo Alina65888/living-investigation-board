@@ -96,7 +96,7 @@ try{
   await r.locator('[data-it="name"]').fill('Мастер-класс');
   await r.locator('[data-it="price"]').fill('1000');
   await r.locator('[data-step="3"]').click();
-  const expected='2026.09.20 Договор № 1_МТ Иванова А. И. (МТ).docx';
+  const expected='2026.09.20 Договор № 1∕МТ Иванова А. И. (МТ).docx';
   await r.getByText(expected,{exact:true}).waitFor();
   assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'filenames fit mobile');
   if(shotDir){await r.locator('[data-out]').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
