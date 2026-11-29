@@ -224,7 +224,6 @@ button,input,select,textarea{font-family:var(--ib-sans)!important}
 .modal .field label{color:var(--muted)!important}
 
 /* ---------- «Документы» ---------- */
-.docs-page{max-width:1100px}
 .docs-back{margin-bottom:10px}
 .docs-tabs{display:inline-flex;gap:4px;padding:4px;margin:0 0 16px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
 .docs-tabs button{border:0;background:transparent;color:var(--muted);font:700 14.5px/1 var(--ib-sans);padding:10px 16px;border-radius:9px;cursor:pointer}

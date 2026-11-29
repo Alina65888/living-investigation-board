@@ -175,10 +175,21 @@ try{
   await picker.getByRole('button',{name:'Открыть смету за 2031 год'}).click();
   await r.locator('[data-budget-back]').click();await r.waitForTimeout(650);
   assert.equal(mobile.docs().estimates.filter(e=>e.folderId===festival.id&&e.year==='2031').length,1);
-  for(const size of [{width:390,height:800},{width:1366,height:810},{width:320,height:600}]){
+  for(const size of [{width:390,height:800},{width:1366,height:810},{width:1920,height:960},{width:320,height:600}]){
     await r.setViewportSize(size);
+    const pageWidth=await r.locator('#main').evaluate(el=>el.clientWidth);
+    const docsWidth=await r.locator('.main-scroll.docs-page').evaluate(el=>el.getBoundingClientRect().width);
+    assert(Math.abs(pageWidth-docsWidth)<=1,'Documents should fill the available workspace');
     await r.locator('[data-folder-edit]').click();
     const body=r.locator('.card-window-body'),cross=r.locator('.project-card-window .window-close');
+    const spacing=await form.locator('[name=name]').evaluate(input=>{
+      const field=input.closest('label');
+      const caption=field.querySelector('span').getBoundingClientRect();
+      const next=field.nextElementSibling.getBoundingClientRect();
+      return {labelGap:input.getBoundingClientRect().top-caption.bottom,fieldGap:next.top-field.getBoundingClientRect().bottom};
+    });
+    assert(spacing.labelGap>=0&&spacing.labelGap<=7,'Keep the caption with its input');
+    assert(spacing.fieldGap>=24,'Leave space before the next field');
     await form.locator('[name=signerEnabled]').check();
     assert(await form.locator('[name=signerName]').isVisible());
     await form.locator('[name=signerEnabled]').uncheck();
