@@ -1,16 +1,17 @@
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=78';
-import {openDriveManager,deliverDocument} from './google-drive.js?v=78';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=79';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=79';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=79';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=78';
-import * as G from './docgen.js?v=78';
-import * as PP from './payment-orders.js?v=78';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=78';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=78';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=79';
+import * as G from './docgen.js?v=79';
+import * as PP from './payment-orders.js?v=79';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=79';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=79';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=78';
-import {seedPearlBudget} from './pearl-budget.js?v=78';
-import {renderProjectBudget} from './project-budget-ui.js?v=78';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=78';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=79';
+import {seedPearlBudget} from './pearl-budget.js?v=79';
+import {renderProjectBudget} from './project-budget-ui.js?v=79';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=79';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -186,7 +187,10 @@ export function createDocumentsUI(ctx){
           if(!change){status.textContent='Папка не изменилась';return;}
           form.inert=true;
           await saveBoardFolder(project,folder,year,change);
-          input.defaultValue=input.value=change.folder?'https://drive.google.com/drive/folders/'+change.folder:'';
+          const saved=folder||boardDocumentFolders(project,data)[0];
+          const actual=projectDriveBinding(saved?.id,year)?.folder||'';
+          input.defaultValue=input.value=actual?'https://drive.google.com/drive/folders/'+actual:'';
+          controls.querySelector('[data-drive-root]').checked=false;
           status.textContent=change.folder?'Папка привязана':'Папка отвязана';
         }catch(err){status.textContent=err.message;}finally{form.inert=false;}
       };
@@ -335,7 +339,28 @@ export function createDocumentsUI(ctx){
   function dealsList(){
     if(!parties().some(p=>p.own))return `<section class="home-panel docs-empty"><h2>С чего начать</h2><ol><li>Нажмите «Создать документы» и заполните свою организацию один раз.</li><li>Добавьте исполнителя: организацию, ИП или самозанятого.</li><li>Создайте сделку: тип, предмет, спецификация — и скачайте комплект документов.</li></ol></section>`;
     if(!folderDeals().length)return '<section class="home-panel docs-empty"><h2>Сделок пока нет</h2><p>Нажмите «Создать документы» — договор, счёт, акт и УПД соберутся из неё.</p></section>';
-    return `<section class="home-panel docs-list">${folderDeals().map(d=>{const e=party(d.executorId),c=party(d.customerId),warn=G.checkDeal(d,c,e).filter(w=>!/черновик/.test(w)).length;return `<button class="docs-row" data-deal="${d.id}"><span class="docs-type t-${d.type}">${G.DEAL_TYPES[d.type].short}</span><span class="docs-main"><b>${esc(d.subject||'Без предмета')}</b><small>${esc(dealYear(d))} · ${esc(fileProject(d).name||'Без папки')} · ${d.number?'№ '+esc(d.number)+' · ':''}${esc(title(e))} → ${esc(title(c))}</small></span><span class="docs-sum">${G.money(G.sumItems(d.items))} ₽</span><span class="docs-state ${warn?'warn':'ok'}">${warn?`${warn} ${G.plural(warn,'замечание','замечания','замечаний')}`:'готово'}</span></button>`}).join('')}</section>`;
+    const row=d=>{const e=party(d.executorId),c=party(d.customerId),warn=G.checkDeal(d,c,e).filter(w=>!/черновик/.test(w)).length;return `<button class="docs-row" data-deal="${d.id}"><span class="docs-type t-${d.type}">${G.DEAL_TYPES[d.type].short}</span><span class="docs-main"><b>${esc(d.subject||'Без предмета')}</b><small>${esc(dealYear(d))} · ${esc(fileProject(d).name||'Без папки')} · ${d.number?'№ '+esc(d.number)+' · ':''}${esc(title(e))} → ${esc(title(c))}</small></span><span class="docs-sum">${G.money(G.sumItems(d.items))} ₽</span><span class="docs-state ${warn?'warn':'ok'}">${warn?`${warn} ${G.plural(warn,'замечание','замечания','замечаний')}`:'готово'}</span></button>`};
+    const list=folderDeals();
+    if(!folderId||folderId==='unfiled')return '<section class="home-panel docs-list">'+list.map(row).join('')+'</section>';
+    const tree=new Map();
+    for(const deal of list){
+      const year=projectDocumentYear(deal);
+      if(!tree.has(year))tree.set(year,new Map());
+      let branch=tree.get(year);
+      const path=archivePath(deal,party(deal.executorId),contractLink(deal.id)?.archiveName);
+      if(path.length===2){
+        if(!branch.has('СЗН'))branch.set('СЗН',new Map());
+        branch=branch.get('СЗН');
+      }
+      const key='folder:'+path.at(-1);
+      if(!branch.has(key))branch.set(key,[]);
+      branch.get(key).push(deal);
+    }
+    const folders=branch=>[...branch].sort(([a],[b])=>a.localeCompare(b,'ru')).map(([key,value])=>{
+      const nested=value instanceof Map;
+      return `<details class="deal-archive-folder" ${branch.size===1?'open':''}><summary>${esc(nested?key:key.slice(7))}</summary>${nested?folders(value):value.map(row).join('')}</details>`;
+    }).join('');
+    return '<section class="home-panel docs-list"><h2>Документы по контрагентам</h2>'+[...tree.keys()].sort().reverse().map(year=>(folderYear?'':'<h3>'+esc(year)+'</h3>')+folders(tree.get(year))).join('')+'</section>';
   }
   function partiesList(){
     const card=p=>{const w=G.checkParty(p).length;return `<button class="docs-card" data-party="${p.id}"><span class="docs-kind k-${p.kind}">${G.PARTY_KINDS[p.kind]}</span><b>${esc(title(p)||'Новая карточка')}</b><small>${p.inn?'ИНН '+esc(p.inn):'ИНН не указан'}</small><em class="${w?'warn':'ok'}">${w?`${w} ${G.plural(w,'замечание','замечания','замечаний')}`:'реквизиты в порядке'}</em></button>`};
@@ -411,13 +436,16 @@ export function createDocumentsUI(ctx){
       const folder=sourceFolder(d);
       const canUseDrive=hosted && folder?.organization==='МАНТ';
       const output=main.querySelector('[data-out]');
+      const linked=contractLink(d.id);
+      const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(linked.message||'Изменения сохраняются в этот Google Документ автоматически.')}</p><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
       if (set.length && c) {
         const documents=set.filter(doc=>doc.id!=='contract'||!issue);
         output.innerHTML=(issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
           documents.map(doc=>`<section class="doc-export-row" aria-label="${esc(doc.title)}">
             <div><strong>${esc(doc.title)}</strong><small>${esc(documentFilename(doc.id,d,e,fileProject(d)))}</small></div>
             <div class="docs-buttons"><button type="button" class="btn" data-make="${doc.id}" data-destination="computer">Скачать на компьютер</button>
-            ${canUseDrive?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
+            ${canUseDrive&&(doc.id!=='contract'||!linked)?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
+            ${canUseDrive&&doc.id==='contract'?(linked?linkedControls:`<details class="drive-contract-controls"><summary>Привязать существующий Google Документ</summary><label class="field"><span>Ссылка на рабочий договор</span><input type="url" data-contract-url placeholder="https://docs.google.com/document/d/…"></label><button type="button" class="btn" data-link-contract>Привязать договор</button></details>`):''}
           </section>`).join('');
         if (hosted && !canUseDrive) {
           const note=document.createElement('p');
@@ -427,6 +455,29 @@ export function createDocumentsUI(ctx){
         }
       } else {
         output.innerHTML='<p class="home-empty">Выберите заказчика и исполнителя.</p>';
+      }
+      if(linked&&!output.querySelector('[data-unlink-contract]'))output.insertAdjacentHTML('afterbegin',linkedControls);
+      if(canUseDrive&&e&&set.length){
+        const archive=document.createElement('details');archive.className='drive-contract-controls';
+        archive.innerHTML=`<summary>Папка комплекта на Диске</summary><p>${esc([projectDocumentYear(d),...archivePath(d,e,contractLink(d.id)?.archiveName)].join(' → '))}</p><label class="field"><span>Название папки контрагента</span><input maxlength="160" placeholder="${esc(archivePath({...d,archiveFolderName:''},e).at(-1))}" value="${esc(d.archiveFolderName||'')}"><small>Если у папки на Диске другое название, укажите его точно, например «Байлык (поставка)».</small></label>`;
+        output.prepend(archive);
+        archive.querySelector('input').onchange=ev=>{d.archiveFolderName=ev.target.value.trim();persist();archive.querySelector('p').textContent=[projectDocumentYear(d),...archivePath(d,e,contractLink(d.id)?.archiveName)].join(' → ');};
+      }
+      for(const action of ['link','unlink']){
+        const button=output.querySelector('[data-'+action+'-contract]');
+        if(button)button.onclick=async()=>{
+          const url=output.querySelector('[data-contract-url]')?.value.trim();
+          if(action==='link'&&!url)return ctx.toast('Вставьте ссылку на Google Документ.');
+          if(!confirm(action==='link'?'Связать этот оригинал с договором? Будущие исправления на сайте попадут в него автоматически.':'Остановить синхронизацию? Документ останется на Диске.'))return;
+          button.disabled=true;
+          try{
+            await flush();
+            const projection=action==='link'?(await contractSnapshots(data,[{deal:d.id}]))[d.id]:null;
+            if(projection?.error)throw Error(projection.error);
+            const result=await driveApi('contract-'+action,{deal:d.id,project:d.folderId,year:projectDocumentYear(d),url,...projection,revision:currentDocsRevision(),file:linked?.file});
+            rememberContractLinks(result.contractLinks);changed(false);
+          }catch(err){ctx.toast(err.message);}finally{button.disabled=false;}
+        };
       }
       main.querySelector('[data-fix-contract]')?.addEventListener('click',()=>{
         if(availability.party){editing={kind:'party',id:d[availability.party],returnTo:id};renderParty(main,editing.id);return;}
@@ -449,6 +500,7 @@ export function createDocumentsUI(ctx){
             const deal=structuredClone(d), customer=structuredClone(c), executor=structuredClone(e);
             await flush();
             await make(kind,deal,customer,executor,w,button.dataset.destination);
+            if(button.dataset.destination==='drive'&&kind==='contract')changed(false);
           } catch (err) {
             ctx.toast(err.message);
           } finally {
@@ -494,7 +546,15 @@ export function createDocumentsUI(ctx){
     if(kind==='act')blob=await G.actDocx(d,c,e,buffer);
     if(kind==='upd'){const url=new URL('./templates/upd.xlsx',import.meta.url);url.search=new URL(import.meta.url).search;const r=await fetch(url);if(!r.ok)throw new Error('Не найден шаблон УПД');blob=G.updXlsx(await r.arrayBuffer(),d,c,e)}
     const file=documentFilename(kind,d,e,fileProject(d));
-    ctx.toast(await deliverDocument(destination,blob,file,d.folderId,projectDocumentYear(d)));
+    const year=projectDocumentYear(d);
+    const archive={deal:d.id,kind,revision:currentDocsRevision(),path:archivePath(d,e,contractLink(d.id)?.archiveName)};
+    if(destination==='drive'&&kind==='contract'){
+      Object.assign(archive,await contractParagraphs(blob));
+      const result=await saveToDrive(blob,file,d.folderId,year,archive);
+      if(result.skipped)throw Error('Привяжите папку за '+year+' год в карточке проекта.');
+      if(!result.id||!result.contractLinks)throw Error('Сервер не подтвердил привязку договора.');
+      rememberContractLinks(result.contractLinks);ctx.toast('Договор сохранён. Дальнейшие исправления появятся в этом же файле.');
+    }else ctx.toast(await deliverDocument(destination,blob,file,d.folderId,year,archive));
   }
   return {render,mountLinks,bindNewBoardProject,writeRoute,restoreRoute,flush,isPending:()=>dirty||pendingSaves>0,cancelRender(){renderGeneration++;},reset(){editing=null;tab='deals';folderId='';folderYear='';folderOrg='';}};
 }

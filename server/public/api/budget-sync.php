@@ -14,7 +14,7 @@ function bs_source(array $link): array {
     return bs_file_in_folder($link['file'],$binding['folder']);
 }
 function bs_file_in_folder(string $id,string $folder): array {
-    $file=gd_api('files/'.$id,['fields'=>'id,name,parents,mimeType,trashed,capabilities(canEdit)','supportsAllDrives'=>'true']);
+    $file=gd_api('files/'.$id,['fields'=>'id,name,version,parents,mimeType,trashed,capabilities(canEdit)','supportsAllDrives'=>'true']);
     if (($file['mimeType']??'')!=='application/vnd.google-apps.document' || empty($file['capabilities']['canEdit']) || !empty($file['trashed'])) fail(403,'Нужен Google Документ с правами редактора для рабочего аккаунта.');
     $parent=$file['parents'][0]??''; $found=false;
     for ($n=0;$n<50 && $parent!=='';$n++) {
@@ -222,6 +222,9 @@ function bs_worker(string $path,string $method): void {
         } else {
             foreach (all("SELECT k,data FROM google_drive_state WHERE k LIKE 'channel:%'") as $r)
                 if ((json_decode($r['data'],true)['expires']??0)<time()) q('DELETE FROM google_drive_state WHERE k=?',[$r['k']]);
+            foreach(all("SELECT k,data FROM google_drive_state WHERE k LIKE 'contract:%'") as $row){
+                if((json_decode($row['data'],true)['state']??'')==='pending')dc_sync($row['k']);
+            }
             $failed=false;
             foreach (all("SELECT k FROM google_drive_state WHERE k LIKE 'budget:%'") as $r) {
                 try {bs_sync($r['k']);} catch(Throwable $e) {$failed=true;}

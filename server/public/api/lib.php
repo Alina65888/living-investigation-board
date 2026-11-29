@@ -484,12 +484,13 @@ function handle_api(string $path, string $method, array $me): void
         if ($method === 'GET') {
             $r = one('SELECT data, revision FROM docs WHERE id = 1');
             gd_state_table();
-            send_json(['revision' => (int)$r['revision'], 'data' => $r['data'] !== null ? json_decode($r['data']) : null, 'driveBindings'=>gd_bindings()]);
+            send_json(['revision' => (int)$r['revision'], 'data' => $r['data'] !== null ? json_decode($r['data']) : null, 'driveBindings'=>gd_bindings(),'contractLinks'=>dc_links()]);
         }
         $body = read_json();
         if (!is_object(prop($body, 'data'))) fail(400, 'Некорректный запрос');
         $json = json_encode($body->data, JSON_FLAGS);
         if (strlen($json) > 5 * 1024 * 1024) fail(413, 'Слишком много данных');
+        gd_state_table();
         $driveLock=gd_lock(); // Serialize the docs CAS with Google edits until the response exits.
         $previous=one('SELECT data,revision FROM docs WHERE id=1');
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
@@ -508,10 +509,12 @@ function handle_api(string $path, string $method, array $me): void
             $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
             if ($st->rowCount() !== 1) fail(409, 'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
             gd_write_binding($updates);
+            $contractJobs=dc_stage(json_decode($previous['data']??'null'),$body->data,$body->contractUpdates??null);
             db()->commit();
         } catch(Throwable $e) {db()->rollBack(); throw $e;}
+        dc_after_save($contractJobs,$driveLock);
         bs_after_save(json_decode($previous['data']??'{}')??(object)[],$body->data,$driveLock);
-        send_json(['revision' => (int)$previous['revision']+1] + ($key===null?[]:['driveBindings'=>gd_bindings()]));
+        send_json(['revision' => (int)$previous['revision']+1,'contractLinks'=>dc_links()] + ($key===null?[]:['driveBindings'=>gd_bindings()]));
     }
 
     if ($path === '/api/team' && $method === 'POST') {

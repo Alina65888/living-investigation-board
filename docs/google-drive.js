@@ -1,4 +1,4 @@
-import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=78';
+import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=79';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export async function driveApi(path,body){
@@ -6,7 +6,7 @@ export async function driveApi(path,body){
  const data=await response.json().catch(()=>({error:'Сервер Google Диска недоступен. Проверьте публикацию обновления.'}));
  if(!response.ok||data.error)throw new Error(data.error||'Не удалось выполнить запрос.');return data;
 }
-export async function saveToDrive(blob,name,project,year){
+export async function saveToDrive(blob,name,project,year,archive){
  if(!hosted||!project)return {skipped:true};
  const status=await driveApi('status');
  const bound=status.bindings?.some(b=>b.project===project&&b.year===String(year));
@@ -14,10 +14,10 @@ export async function saveToDrive(blob,name,project,year){
  if(!status.connected)throw new Error('Google Диск отключён. Подключите его в разделе «Документы».');
  if(blob.size>10*1024*1024)throw new Error('Для Google Диска документ должен быть до 10 МБ.');
  const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(new Error('Не удалось прочитать файл.'));r.readAsDataURL(blob);});
- return driveApi('upload',{project,year:String(year),name,content});
+ return driveApi('upload',{project,year:String(year),name,content,...archive});
 }
 // Route each generated file to the one destination selected by the administrator.
-export async function deliverDocument(destination, blob, name, project, year) {
+export async function deliverDocument(destination, blob, name, project, year, archive) {
   if (destination === 'computer') {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -31,7 +31,7 @@ export async function deliverDocument(destination, blob, name, project, year) {
     return 'Скачивание началось: ' + name;
   }
   if (destination !== 'drive') throw new Error('Выберите, куда сохранить документ.');
-  const result = await saveToDrive(blob, name, project, year);
+  const result = await saveToDrive(blob, name, project, year, archive);
   if (result.skipped) {
     throw new Error('Для этого проекта за ' + year + ' год не привязана папка. Укажите ссылку в поле «Папка Google Диска» в карточке проекта.');
   }

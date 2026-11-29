@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/budget-sync.php';
+require_once __DIR__.'/deal-archive.php';
 // Google credentials stay on the server.
 const GD_ROOT = '1e_2DfFV0jgWdwM0SIlghmu3w0IorX2qB';
 const GD_REDIRECT = 'https://zadachimantckd.ru/api/google-drive-callback.php';
@@ -105,12 +106,17 @@ function gd_prepare_binding(string $key, object $change): array {
     $current = gd_get($key)['folder'] ?? '';
     $input = trim((string)($change->folder ?? ''));
     $target = $input === '' ? '' : gd_id($input);
-    if ($target === $current) return [];
+    if ($target === $current && empty($change->projectRoot)) return [];
     if (isset($change->previous) && $change->previous !== $current) fail(409, 'Другой администратор изменил папку. Обновите страницу и проверьте ссылку.');
     if ($target !== '') {
         if (!gd_ready()) fail(503,'Сначала настройте подключение Google Диска.');
         $folder = gd_inside_root($target);
         if (empty($folder['capabilities']['canAddChildren'])) fail(403, 'Нет прав редактора в папке проекта.');
+        if(!empty($change->projectRoot)){
+            if($target===GD_ROOT||preg_match('/^\d{4}$/D',$folder['name']))fail(400,'Выберите папку самого проекта со всеми годами.');
+            $target=dc_child($target,(string)$change->year);
+            $folder=gd_folder($target);
+        }
     }
     $updates=[];
     foreach (all("SELECT k,data FROM google_drive_state WHERE k LIKE 'budget:%'") as $row) {
@@ -157,7 +163,9 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         $c = gd_get('connection'); $bindings = gd_bindings();
         send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings]);
     }
+    if ($path==='/api/google-drive/contract-status'&&$method==='GET')send_json(['contractLinks'=>dc_links()]);
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
+    if ($method==='POST'&&in_array($path,['/api/google-drive/contract-link','/api/google-drive/contract-unlink'],true)) dc_routes($path);
     if (str_starts_with($path,'/api/google-drive/budget-')) bs_routes($path,$method);
     if ($path === '/api/google-drive/connect' && $method === 'POST') {
         read_json(); $state = bin2hex(random_bytes(32)); $verifier = bin2hex(random_bytes(32));
@@ -205,14 +213,52 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         if (!isset($types[$ext]) || strlen($name) > 600 || preg_match('/[\x00-\x1f\/\\\\]/', $name)) fail(400, 'Недопустимое имя документа.');
         $raw = base64_decode((string)($b->content ?? ''), true);
         if ($raw === false || strlen($raw) === 0 || strlen($raw) > 10 * 1024 * 1024) fail(413, 'Документ должен быть размером до 10 МБ.');
-        // Same bytes/name/target reuse the same Drive file even after a lost HTTP response.
-        $hash = hash('sha256', $raw . $name . $binding['folder']);
-        $existing = gd_api('files', ['q' => "'" . $binding['folder'] . "' in parents and trashed=false and appProperties has { key='hqDigest' and value='" . $hash . "' }", 'fields' => 'files(id,webViewLink)', 'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true']);
-        if (!empty($existing['files'][0])) send_json($existing['files'][0]);
-        $boundary = 'hq' . bin2hex(random_bytes(16));
-        $meta = json_encode(['name' => $name, 'parents' => [$binding['folder']], 'appProperties' => ['hqDigest' => $hash]], JSON_FLAGS);
-        $body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: " . $types[$ext] . "\r\n\r\n$raw\r\n--$boundary--\r\n";
-        $file = gd_http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', 'POST', $body, ['Authorization: Bearer ' . gd_token(), 'Content-Type: multipart/related; boundary=' . $boundary]);
+        $target=$binding['folder'];$native=false;$deal=null;
+        if(isset($b->deal)){
+            [$deal,$party]=dc_context($b);
+            if(!in_array($b->kind??'',['contract','act','invoice','payment','upd'],true))fail(400,'Неизвестный вид документа.');
+            $native=$b->kind==='contract';
+            if($native){
+                if($ext!=='docx')fail(400,'Нужен договор Word.');
+                $source=dc_paragraphs($b->paragraphs??null);
+                $link=gd_get(dc_key($deal->id));
+                if($link)send_json(['id'=>$link['file'],'contractLinks'=>dc_links()]);
+            }
+            $target=dc_destination($deal,$party,$target,$b->path??[]);
+        }
+        $hash=$native?hash('sha256','contract:'.$deal->id):hash('sha256',$raw.$name.$target);
+        $prop=$native?'hqContract':'hqDigest';
+        $query=($native?'':"'$target' in parents and ")."trashed=false and appProperties has { key='$prop' and value='$hash' }";
+        $existing=gd_api('files',['q'=>$query,'fields'=>'nextPageToken,files(id,webViewLink)','pageSize'=>2,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
+        if(count($existing['files']??[])>1)fail(409,'Найдены две версии файла. Проверьте папку перед сохранением.');
+        $file=$existing['files'][0]??null;
+        $reservation=$native?'contract-create:'.hash('sha256',$deal->id):null;
+        if(!$file&&$native){
+            if(gd_get($reservation))fail(409,'Google ещё не подтвердил первую загрузку. Проверьте папку и привяжите созданный документ по ссылке.');
+            $title=substr($name,0,-5);
+            $escape=fn($v)=>str_replace(["\\","'"],["\\\\","\\'"],$v);
+            $names=array_unique([$title,str_replace('∕','/',$title),$name]);
+            $condition=implode(' or ',array_map(fn($v)=>"name='".$escape($v)."'",$names));
+            $similar=gd_api('files',['q'=>"'$target' in parents and trashed=false and ($condition)",'fields'=>'files(id)','pageSize'=>1,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
+            if(!empty($similar['files']))fail(409,'В папке уже есть договор с таким названием. Для Google Документа выберите «Привязать существующий Google Документ».');
+        }
+        if(!$file){
+            $meta=['name'=>$native?str_replace('∕','/',substr($name,0,-5)):$name,'parents'=>[$target],'appProperties'=>[$prop=>$hash]];
+            if($native)$meta['mimeType']=DC_NATIVE;
+            $boundary='hq'.bin2hex(random_bytes(16));$json=json_encode($meta,JSON_FLAGS);
+            $body="--$boundary\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n$json\\r\\n--$boundary\\r\\nContent-Type: ".$types[$ext]."\\r\\n\\r\\n$raw\\r\\n--$boundary--\\r\\n";
+            if($native)gd_put($reservation,['parent'=>$target,'time'=>time()]);
+            try{$file=gd_http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink','POST',$body,['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);}
+            catch(HttpError $err){
+                if($native&&$err->status<500)q('DELETE FROM google_drive_state WHERE k=?',[$reservation]);
+                throw $err;
+            }
+        }
+        if($native){
+            dc_bind($deal,$binding,$file['id'],$source,$b->rows??[]);
+            q('DELETE FROM google_drive_state WHERE k=?',[$reservation]);
+            $file['contractLinks']=dc_links();
+        }
         send_json($file);
     }
     fail(404, 'Действие Google Диска не найдено.');
