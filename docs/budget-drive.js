@@ -5,13 +5,23 @@ export function mountBudgetDrive(el,{estimate,flush,reopen,refresh}){
  if(!el)return;
  const e=estimate;
  if(!e.driveFile){
-  el.innerHTML='<details><summary>Связать с Google Документом</summary><form class="docs-grid"><label class="field wide"><span>Ссылка на рабочую смету в папке проекта</span><input name="url" required type="url" placeholder="https://docs.google.com/document/d/…"></label><label class="field wide"><span>Куда загрузить позиции</span><select name="mode"><option value="new">В отдельную смету проекта</option><option value="existing">В эту смету вместо текущих позиций</option></select></label><small>При первом подключении позиции берутся из Google Документа. Затем изменения в таблице расходов передаются в обе стороны.</small><button class="btn primary" type="submit">Привязать и загрузить смету</button></form><p role="status"></p></details>';
+  el.innerHTML='<details><summary>Связать с Google Документом</summary><form class="docs-grid"><label class="field wide"><span>Ссылка на рабочую смету в папке проекта</span><input name="url" required type="url" placeholder="https://docs.google.com/document/d/…"></label><label class="field wide"><span>Куда загрузить позиции</span><select name="mode"><option value="new">В отдельную смету проекта</option><option value="existing">В эту смету вместо текущих позиций</option></select></label><small>При первом подключении позиции берутся из Google Документа. Затем изменения в таблице расходов передаются в обе стороны.</small><button class="btn" type="button" data-preview>Проверить ссылку</button><button class="btn primary" type="submit">Привязать и загрузить смету</button></form><p role="status"></p></details>';
   const form=el.querySelector('form'),message=el.querySelector('[role=status]');
+  const preview=form.querySelector('[data-preview]');
+  preview.onclick=async()=>{
+   const url=form.elements.url;if(!url.reportValidity())return;
+   preview.disabled=true;message.textContent='Сверяем позиции и суммы в оригинале…';
+   try{
+    await flush();
+    const result=await driveApi('budget-preview',{project:e.folderId,year:String(e.year),url:url.value,revision:currentDocsRevision()});
+    message.textContent=result.title+' · '+result.rows+' поз. · '+result.total.toLocaleString('ru-RU')+' ₽. Оригинал доступен для привязки.';
+   }catch(err){message.textContent=err.message;}finally{preview.disabled=false;}
+  };
   form.onsubmit=async ev=>{
    ev.preventDefault();
    const {url,mode}=Object.fromEntries(new FormData(form));
    if(mode==='existing'&&e.items.length&&!confirm('Заменить позиции этой сметы строками из Google Документа? Существующие договоры сохранятся.'))return;
-   const button=form.querySelector('button');button.disabled=true;message.textContent='Проверяем оригинал и подписку на изменения…';
+   const button=form.querySelector('[type=submit]');button.disabled=true;message.textContent='Проверяем оригинал и подписку на изменения…';
    try{await flush();const result=await driveApi('budget-link',{project:e.folderId,year:String(e.year),estimate:mode==='existing'?e.id:'',url,revision:currentDocsRevision()});reopen(result.id);}
    catch(err){message.textContent=err.message;}finally{button.disabled=false;}
   };
