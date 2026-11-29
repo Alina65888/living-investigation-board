@@ -1,6 +1,6 @@
 // Import values from Word tables locally. A preview is required before persistence.
-import {BUDGET_FORMATS} from './project-budget.js?v=82';
-import {readWordZip} from './template-editor.js?v=82';
+import {BUDGET_FORMATS,estimateItemName} from './project-budget.js?v=83';
+import {readWordZip} from './template-editor.js?v=83';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
 const sectionKey=s=>norm(String(s||'').replace(/^\s*\d+[.)\s]+/,''));
@@ -53,7 +53,7 @@ export function parseBudgetTables(tables,fallback='competition'){
    if(/^[—–-]$/.test(nameCell)&&[map.unit,map.qty,map.price,map.total].every(k=>!String(cells[k]||'').trim()))continue;
    if(!nameCell){warnings.push(`Таблица ${tableIndex+1}, строка ${rowIndex+1}: строка без наименования пропущена (${text.slice(0,120)}).`);continue;}
    const lines=nameCell.split('\n').map(s=>s.trim()).filter(Boolean);
-   const item={...(monetary?{cofinancing:budgetNumber(cells[map.cofinancing])||0}:{}),section:sections.findIndex(s=>sectionKey(s)===sectionKey(sourceSection)),sourceSection,name:lines[0],description:[...lines.slice(1),cells[map.description]||''].filter(Boolean).join('\n'),unit:monetary?'сумма':String(cells[map.unit]||'').trim(),qty,price};
+   const item={...(monetary?{cofinancing:budgetNumber(cells[map.cofinancing])||0}:{}),section:sections.findIndex(s=>sectionKey(s)===sectionKey(sourceSection)),sourceSection,name:estimateItemName(lines[0]),description:[...lines.slice(1),cells[map.description]||''].filter(Boolean).join('\n'),unit:monetary?'сумма':String(cells[map.unit]||'').trim(),qty,price};
    const total=budgetNumber(cells[map.total]);
    if(monetary){const requested=budgetNumber(cells[map.requested]);if(requested!==null&&price!==null&&Math.abs(price-item.cofinancing-requested)>.009)warnings.push(`«${item.name}»: общая стоимость, софинансирование и запрашиваемая сумма не сходятся. Проверьте строку после загрузки.`);}
    if(total!==null&&qty===null&&price===null&&!String(cells[map.qty]||'').trim()&&!String(cells[map.price]||'').trim()){

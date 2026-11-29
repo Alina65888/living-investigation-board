@@ -44,14 +44,23 @@ function bs_save(object $docs,int $revision): void {
     if (q('UPDATE docs SET data=?,revision=revision+1 WHERE id=1 AND revision=?',[$json,$revision])->rowCount()!==1)
         fail(409,'Карточка изменилась во время сверки. Повторите запрос.');
 }
-function bs_local(object $est): array {
+function bs_item_name(string $name): string {
+    $title=preg_replace('/^\s+|\s+$/u','',$name);
+    $clean=preg_replace('/\s*(?<!\.)\.$/u','',$title);
+    return $clean===''?$title:$clean;
+}
+function bs_local(object $est,array $base): array {
     $local=[];
     foreach ($est->items as $i) {
         $sec=$est->driveSections[$i->section??-1]??null;
         if (!$sec || trim($i->name??'')==='' || trim($i->unit??'')==='' || bt_number($i->qty??'')===null || (float)$i->qty<=0 || bt_number($i->price??'')===null)
             fail(422,'Заполните новую или изменённую позицию на сайте. После сохранения обмен продолжится.');
         if (isset($local[$i->id])) fail(422,'В смете повторяется идентификатор позиции.');
-        $local[$i->id]=['name'=>trim($i->name),'description'=>trim($i->description??''),'unit'=>trim($i->unit),'qty'=>(float)$i->qty,'price'=>(float)$i->price,'section'=>$sec];
+        $name=trim($i->name);
+        $original=$base[$i->id]['value']['name']??null;
+        // Preserve the original spelling on Drive when only the site display drops a period.
+        if ($original!==null && bs_item_name($name)===bs_item_name($original)) $name=$original;
+        $local[$i->id]=['name'=>$name,'description'=>trim($i->description??''),'unit'=>trim($i->unit),'qty'=>(float)$i->qty,'price'=>(float)$i->price,'section'=>$sec];
     }
     return $local;
 }
@@ -60,6 +69,7 @@ function bs_apply(object $est,array $next,array $sections): void {
     $est->driveSections=$sections; $items=[];
     foreach ($next as $id=>$row) {
         $i=$old[$id]??(object)['id'=>$id]; $v=$row['value'];
+        $v['name']=bs_item_name($v['name']);
         foreach ($v as $key=>$value) $i->$key=$key==='section'?array_search($value,$sections,true):$value;
         unset($i->sourceConflict); $items[]=$i;
     }
@@ -83,7 +93,7 @@ function bs_sync(string $key): void {
         bs_source($l);
         $doc=bs_docs_api($l['file']); $table=bt_parse($doc);
         foreach ($l['base'] as &$b) { $b['value']['qty']=(float)$b['value']['qty']; $b['value']['price']=(float)$b['value']['price']; } unset($b);
-        [$next,$ops]=bt_plan($table,$l['base'],bs_local($est));
+        [$next,$ops]=bt_plan($table,$l['base'],bs_local($est,$l['base']));
         if (!$next) fail(422,'В связанной смете должна остаться хотя бы одна позиция.');
         $before=json_encode($est,JSON_FLAGS);
         bs_apply($est,$next,array_keys($table['sections']));

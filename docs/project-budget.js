@@ -1,6 +1,6 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=82';
-import {dealYear} from './document-library.js?v=82';
+import * as G from './docgen.js?v=83';
+import {dealYear} from './document-library.js?v=83';
 export const BUDGET_FORMATS={
  grant:{title:'Грант',heading:'Бюджет',numbers:['1.1','1.2','1.3','2','3','4','5','6','7','8','9'],sections:['Оплата труда штатных работников, включая НДФЛ','Выплаты физическим лицам за оказание ими услуг (выполнение работ) по гражданско-правовым договорам','Страховые взносы','Командировочные расходы, а также аналогичные расходы по гражданско-правовым договорам','Офисные расходы (аренда нежилого помещения, коммунальные услуги, услуги связи, услуги банков, электронный документооборот, почтовые услуги, компьютерное оборудование и программное обеспечение (включая справочные информационные системы, бухгалтерское программное обеспечение), канцтовары и расходные материалы)','Приобретение, аренда специализированного оборудования, инвентаря и сопутствующие расходы','Разработка и поддержка сайтов, информационных систем и иные аналогичные расходы','Оплата юридических, информационных, консультационных услуг и иные аналогичные расходы','Расходы на проведение мероприятий','Издательские, полиграфические и сопутствующие расходы','Прочие прямые расходы']},
  forum:{title:'Форум — 6 разделов',heading:'Смета расходов',sections:['Изготовление раздаточной и полиграфической продукции','Фото- и видеосъемка мероприятия','Оплата труда привлеченных специалистов','Услуги по обеспечению проведения мероприятия','Призы','Трансфер']},
@@ -11,6 +11,12 @@ export function budgetFormat(e){
  const format=BUDGET_FORMATS[e.format]||BUDGET_FORMATS.competition;
  return e.driveSections?.length?{...format,sections:e.driveSections}:format;
 }
+// Expense titles are labels; a single sentence-ending period belongs to the source text.
+export function estimateItemName(value){
+ const title=String(value??'').trim();
+ return title.replace(/(?<!\.)\.$/u,'').trimEnd()||title;
+}
+
 export const lineAmount=i=>G.sumItems([i]);
 export const cofinancingTotal=items=>Math.round(items.reduce((sum,i)=>sum+Number(i.cofinancing||0),0)*100)/100;
 export const requestedAmount=i=>Math.round((lineAmount(i)-Number(i.cofinancing||0))*100)/100;
@@ -39,7 +45,7 @@ export function itemsForDeal(e,ids){
  const selected=(e.items||[]).filter(i=>ids.includes(i.id));
  if(!selected.length)throw new Error('Выберите позиции сметы.');
  const issues=budgetIssues({...e,items:selected});if(issues.length)throw new Error(issues.join('\n'));
- return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:i.name,description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:i.contractName||''}));
+ return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:estimateItemName(i.name),description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:estimateItemName(i.contractName)}));
 }
 export function refreshEstimateItems(deal,estimate){
  let changed=0;
@@ -47,7 +53,7 @@ export function refreshEstimateItems(deal,estimate){
   if(old.estimateId!==estimate.id)return old;
   const source=estimate.items.find(i=>i.id===old.estimateItemId);if(!source)return old;
   const {name,description='',unit,qty,price,contractName=''}=source;changed++;
-  return {...old,name,description,unit,qty:+qty,price:+price,contractName};
+  return {...old,name:estimateItemName(name),description,unit,qty:+qty,price:+price,contractName:estimateItemName(contractName)};
  });
  if(!changed)throw new Error('Связанные позиции больше не найдены в смете.');
  return items;

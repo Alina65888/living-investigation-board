@@ -72,8 +72,8 @@ async function compressedDocx(files){
 try{
  const mobile=await setup('admin',390),p=mobile.page;
  await p.locator('[data-view="docs"]').click();await p.locator('[data-folder="mant-mt"]').click();await p.locator('[data-new-estimate]').click();
- const item={id:'source',section:0,name:'Руководитель <проекта>',description:'Координация команды & подрядчиков',unit:'месяц',qty:2,price:10000};
- const bytes=await p.evaluate(async item=>{const {estimateDocx}=await import('./project-docx.js');return [...new Uint8Array(await (await estimateDocx({year:2026,format:'competition',heading:'Смета',items:[item]},{})).arrayBuffer())];},item);
+ const item={id:'source',section:0,name:'Руководитель <проекта>',description:'Координация команды & подрядчиков.',unit:'месяц',qty:2,price:10000};
+ const bytes=await p.evaluate(async item=>{const {estimateDocx}=await import('./project-docx.js');return [...new Uint8Array(await (await estimateDocx({year:2026,format:'competition',heading:'Смета',items:[{...item,name:item.name+'.'}]},{})).arrayBuffer())];},item);
  const word=await compressedDocx(unzipStored(new Uint8Array(bytes).buffer));
  await p.locator('[data-budget-file]').setInputFiles({name:'Смета.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:word});
  await p.locator('[data-import-apply]').waitFor();assert.equal(await p.locator('[data-budget-item]').count(),0);assert.equal(await p.locator('[data-import-section]').count(),1);assert.equal(await p.locator('[data-import-section]').inputValue(),'0');
@@ -93,7 +93,30 @@ try{
  await p.locator('[data-budget-file]').setInputFiles({name:'Еще смета.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:word});await p.locator('[data-import-apply]').click();
  assert.equal(await p.locator('[data-budget-item]').count(),2);assert.equal(await p.locator('[data-budget-select]:disabled').count(),1);await p.waitForFunction(()=>document.querySelector('[data-doc-save]')?.textContent==='Сохранено');
  await p.locator('[data-budget-view=register]').click();await p.locator('[data-budget-view=estimate]').click();await p.reload();await p.locator('[data-budget-item]').first().waitFor();assert.equal(await p.locator('[data-budget-item]').count(),2);assert.equal(mobile.docs().deals[0].items[0].qty,3);assert.deepEqual(mobile.errors,[]);
+ // The section and remove controls are directly accessible in cards and in the full table.
+ const row=p.locator('[data-budget-item]').last(),id=await row.getAttribute('data-budget-item');
+ const moved=p.locator('[data-budget-item="'+id+'"]');
+ for(const width of [320,1440]){
+  await p.setViewportSize({width,height:900});
+  const section=moved.getByRole('combobox',{name:/Раздел позиции/});
+  const remove=moved.getByRole('button',{name:/Удалить позицию/});
+  assert(await remove.isVisible());
+  assert(await remove.evaluate(b=>b.offsetWidth>=44 && b.offsetHeight>=44));
+  await section.selectOption(width===320?'1':'2');
+  assert.equal(await moved.locator('[data-budget-it=section]').evaluate(el=>el===document.activeElement),true);
+  assert.match(await moved.locator('.budget-section-value').innerText(),width===320?/^2\./:/^3\./);
+  assert.equal(await moved.locator('details').count(),0);
+ }
  // Reject wrong file types without losing current rows.
  await p.locator('[data-budget-file]').setInputFiles({name:'old.doc',mimeType:'application/msword',buffer:Buffer.from('old Word')});await p.getByText('Выберите файл .docx. Старый .doc сначала сохраните в Word как DOCX.',{exact:true}).waitFor();assert.equal(await p.locator('[data-budget-item]').count(),2);
+ // Cancelling the confirmation leaves the row in place. Confirming removes only this item.
+ p.removeAllListeners('dialog');
+ p.once('dialog',d=>d.dismiss());
+ await moved.locator('[data-budget-remove]').click();
+ assert.equal(await p.locator('[data-budget-item]').count(),2);
+ p.once('dialog',d=>d.accept());
+ await moved.locator('[data-budget-remove]').click();
+ assert.equal(await p.locator('[data-budget-item]').count(),1);
+ assert.equal(await p.locator('[data-budget-select]:disabled').count(),1);
  console.log('PASS Word import: compressed DOCX, preview/cancel, values, mobile table, export, append, existing contract and reload');await mobile.context.close();
 }finally{await browser.close();await new Promise(r=>server.close(r));}
