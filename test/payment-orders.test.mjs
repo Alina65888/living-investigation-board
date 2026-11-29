@@ -71,3 +71,10 @@ test('supply and service wording follows the deal type for companies, IP and sel
  const manual='Аванс 30% за товар по спецификации № 2';
  assert.equal(P.paymentPurpose({...deal,type:'supply',paymentPurpose:manual},company,{}).split('\n')[0],manual);
 });
+
+test('generated payment retains the parenthetical description of goods',async()=>{
+ const subject='Подарочный фонд (книги и ручки)';
+ const d={...deal,type:'supply',subject,items:[{...deal.items[0],name:subject}]};
+ const file=await P.paymentOrderXls(d,customer,company,{},template('business'));
+ assert.ok(Buffer.from(await file.arrayBuffer()).includes(Buffer.from('за поставку подарочного фонда (книги и ручки)','utf16le')));
+});

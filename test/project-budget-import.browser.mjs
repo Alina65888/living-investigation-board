@@ -101,7 +101,13 @@ try{
   const section=moved.getByRole('combobox',{name:/Раздел позиции/});
   const remove=moved.getByRole('button',{name:/Удалить позицию/});
   assert(await remove.isVisible());
-  assert(await remove.evaluate(b=>b.offsetWidth>=44 && b.offsetHeight>=44));
+  const dimensions=await remove.evaluate(b=>({
+   width:b.offsetWidth,height:b.offsetHeight,glyph:parseFloat(getComputedStyle(b.firstElementChild).fontSize),
+   backdrop:getComputedStyle(b).backgroundColor,touch:matchMedia('(pointer: coarse)').matches
+  }));
+  const target=width<=760 || dimensions.touch ? 44 : 26;
+  assert.equal(dimensions.width,target);assert.equal(dimensions.height,target);
+  assert.ok(dimensions.glyph<=18);assert.equal(dimensions.backdrop,'rgba(0, 0, 0, 0)');
   await section.selectOption(width===320?'1':'2');
   assert.equal(await moved.locator('[data-budget-it=section]').evaluate(el=>el===document.activeElement),true);
   assert.match(await moved.locator('.budget-section-value').innerText(),width===320?/^2\./:/^3\./);

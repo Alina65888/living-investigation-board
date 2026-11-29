@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=83';
+import {projectReferenceText} from './document-library.js?v=84';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -53,13 +53,19 @@ export const amountWords = n => `${cap(numberWords(n))} руб. – ${kopecks(n)
 
 // ---------- grammar of the preamble ----------
 const ORG_NOUNS = { общество: 'n', организация: 'f', фонд: 'm', учреждение: 'n', ассоциация: 'f', союз: 'm', партнерство: 'n', партнёрство: 'n', движение: 'n', центр: 'm', предприятие: 'n', кооператив: 'm', компания: 'f', корпорация: 'f', объединение: 'n', палата: 'f', служба: 'f', институт: 'm', университет: 'm', школа: 'f', клуб: 'm', федерация: 'f', агентство: 'n', бюро: 'n', товарищество: 'n', учреждения: 'n' };
+const ORG_ABBREVIATIONS = { ооо: 'n', ао: 'n', пао: 'n', оао: 'n', зао: 'n', гбу: 'n', гау: 'n', мбу: 'n', ано: 'f', рмоо: 'f', моо: 'f', роо: 'f' };
 export function orgGender(name) {
-  const words = String(name || '').toLowerCase().replace(/[«»"]/g, ' ').split(/[^а-яё]+/);
-  for (const w of words) if (ORG_NOUNS[w]) return ORG_NOUNS[w];
+  const value = String(name || '').trim().toLowerCase();
+  const [legalName] = value.split(/[«„“"]/);
+  const words = (legalName || value).split(/[^а-яё]+/);
+  for (const w of words) if (ORG_NOUNS[w] || ORG_ABBREVIATIONS[w]) return ORG_NOUNS[w] || ORG_ABBREVIATIONS[w];
   return 'f';
 }
 export function personGender(fio) {
-  const [last = '', , patr = ''] = String(fio || '').trim().split(/\s+/);
+  const parts = String(fio || '').trim().split(/\s+/);
+  const [last, , patr = ''] = parts;
+  if (/^(оглы|улы|уулу)$/i.test(parts.at(-1))) return 'm';
+  if (/^(кызы|гызы)$/i.test(parts.at(-1))) return 'f';
   if (/(вич|ич|оглы|улы|уулу)$/i.test(patr)) return 'm';
   if (/(вна|чна|кызы|гызы)$/i.test(patr)) return 'f';
   return /[ая]$/i.test(last) ? 'f' : 'm';
@@ -68,12 +74,17 @@ const END = { named: { m: 'именуемый', f: 'именуемая', n: 'и�
 
 // Genitive of a signatory's position: «генеральный директор» → «генерального директора».
 export function positionGenitive(pos) {
-  const words = String(pos || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = String(pos || '').trim().split(/\s+/).filter(Boolean);
   let nounDone = false;
-  return words.map(w => {
-    if (nounDone) return w;
+  return words.map((source, index) => {
+    if (nounDone) return source;
+    const w = source.toLowerCase();
+    // In «управляющий филиалом» the following noun is already instrumental.
+    if (/^(управляющ|заведующ)(ий|ая)$/.test(w) && /(?:ом|ем|ой|ей|ью|ами|ями)$/i.test(words[index + 1] || '')) nounDone = true;
     if (/(ый|ой)$/.test(w)) return w.replace(/(ый|ой)$/, 'ого');
-    if (/ий$/.test(w)) return w.replace(/ий$/, /[гкхжчшщ]ий$/.test(w) ? 'ого' : 'его');
+    if (/ий$/.test(w)) return w.replace(/ий$/, /[гкх]ий$/.test(w) ? 'ого' : 'его');
+    if (/ая$/.test(w)) return w.replace(/ая$/, /[жшчщ]ая$/.test(w) ? 'ей' : 'ой');
+    if (/яя$/.test(w)) return w.replace(/яя$/, 'ей');
     nounDone = true;
     if (/ь$/.test(w)) return w.replace(/ь$/, 'я');
     if (/й$/.test(w)) return w.replace(/й$/, 'я');
@@ -86,16 +97,19 @@ export function positionGenitive(pos) {
 const FIRST_M_GEN = { Пётр: 'Петра', Петр: 'Петра', Павел: 'Павла', Лев: 'Льва' };
 // Genitive of a full name: «Сабирова Лиля Ринатовна» → «Сабировой Лили Ринатовны». Editable in the card.
 export function fioGenitive(fio, gender = personGender(fio)) {
-  const [last = '', first = '', patr = ''] = String(fio || '').trim().split(/\s+/);
+  const [last = '', first = '', ...patronymic] = String(fio || '').trim().split(/\s+/);
+  if (!last) return '';
+  const patr = patronymic[0] || '';
   const soft = /[гкхжчшщ]$/;
-  const lastG = gender === 'm'
-    ? (/(ский|цкий)$/.test(last) ? last.replace(/ий$/, 'ого') : /ой$/.test(last) ? last.replace(/ой$/, 'ого') : /(ых|их|ко|о|е|и|у|ю|э)$/.test(last) ? last : /[ая]$/.test(last) ? last.replace(/а$/, soft.test(last.slice(0, -1)) ? 'и' : 'ы').replace(/я$/, 'и') : /[ьй]$/.test(last) ? last.replace(/[ьй]$/, 'я') : last + 'а')
+  const lastG = !/[а-яё]$/i.test(last) ? last : gender === 'm'
+    ? (/(ский|цкий)$/.test(last) ? last.replace(/ий$/, 'ого') : /(ый|ой)$/.test(last) ? last.replace(/(ый|ой)$/, 'ого') : /(ых|их|ко|о|е|и|у|ю|э)$/.test(last) ? last : /[ая]$/.test(last) ? last.replace(/а$/, soft.test(last.slice(0, -1)) ? 'и' : 'ы').replace(/я$/, 'и') : /[ьй]$/.test(last) ? last.replace(/[ьй]$/, 'я') : last + 'а')
     : (/(ова|ева|ёва|ина|ына)$/.test(last) ? last.replace(/а$/, 'ой') : /ская$/.test(last) ? last.replace(/ая$/, 'ой') : /ая$/.test(last) ? last.replace(/ая$/, 'ой') : /а$/.test(last) ? last.replace(/а$/, soft.test(last.slice(0, -1)) ? 'и' : 'ы') : /я$/.test(last) ? last.replace(/я$/, 'и') : last);
   const firstG = gender === 'm'
     ? FIRST_M_GEN[first] || (/[ьй]$/.test(first) ? first.replace(/[ьй]$/, 'я') : /а$/.test(first) ? first.replace(/а$/, soft.test(first.slice(0, -1)) ? 'и' : 'ы') : /я$/.test(first) ? first.replace(/я$/, 'и') : /[бвгджзклмнпрстфхцчшщ]$/.test(first) ? first + 'а' : first)
     : (/ия$/.test(first) ? first.replace(/ия$/, 'ии') : /я$/.test(first) ? first.replace(/я$/, 'и') : /а$/.test(first) ? first.replace(/а$/, soft.test(first.slice(0, -1)) ? 'и' : 'ы') : /ь$/.test(first) ? first.replace(/ь$/, 'и') : first);
+  if (patronymic.length > 1 && /^(?:кызы|гызы|оглы|улы|уулу)$/i.test(patronymic.at(-1))) return [lastG, firstG, ...patronymic].join(' ');
   const patrG = gender === 'm' ? (/ич$/.test(patr) ? patr + 'а' : patr) : patr.replace(/на$/, 'ны');
-  return [lastG, firstG, patrG].filter(Boolean).join(' ');
+  return [lastG, firstG, patrG, ...patronymic.slice(1)].filter(Boolean).join(' ');
 }
 // «Соколов Сергей Владимирович» → «С. В. Соколов»
 export const initials = fio => { const [last = '', first = '', patr = ''] = String(fio || '').trim().split(/\s+/); return [first && first[0] + '.', patr && patr[0] + '.', last].filter(Boolean).join(' '); };
@@ -125,10 +139,15 @@ export const partyShortTitle = p => p.kind === 'org'
 
 // Suggestions are intentionally limited to recognised roles/actions. Unknown
 // wording is left for the user instead of being declined by a blanket suffix rule.
-const SERVICE_FORMS = {руководитель:'руководителя',координатор:'координатора',куратор:'куратора',администратор:'администратора',организатор:'организатора',ведущий:'ведущего',фотограф:'фотографа',видеограф:'видеографа',оператор:'оператора',дизайнер:'дизайнера',редактор:'редактора',корректор:'корректора',переводчик:'переводчика',модератор:'модератора',режиссер:'режиссера',режиссёр:'режиссера',звукорежиссер:'звукорежиссера',звукорежиссёр:'звукорежиссера',аренда:'аренды',организация:'организации',проведение:'проведения',изготовление:'изготовления',разработка:'разработки',оформление:'оформления',сопровождение:'сопровождения',доставка:'доставки',монтаж:'монтажа',печать:'печати'};
+const SERVICE_FORMS = {руководитель:'руководителя',координатор:'координатора',куратор:'куратора',администратор:'администратора',организатор:'организатора',ведущий:'ведущего',ведущая:'ведущей',фотограф:'фотографа',видеограф:'видеографа',оператор:'оператора',дизайнер:'дизайнера',редактор:'редактора',корректор:'корректора',переводчик:'переводчика',модератор:'модератора',режиссер:'режиссера',режиссёр:'режиссера',звукорежиссер:'звукорежиссера',звукорежиссёр:'звукорежиссера',аренда:'аренды',организация:'организации',проведение:'проведения',изготовление:'изготовления',разработка:'разработки',оформление:'оформления',сопровождение:'сопровождения',доставка:'доставки',монтаж:'монтажа',печать:'печати'};
 export function serviceForm(name) {
-  const value=String(name||'').trim(), match=value.match(/^([а-яё]+)(.*)$/i);
-  return match && SERVICE_FORMS[match[1].toLowerCase()] ? SERVICE_FORMS[match[1].toLowerCase()]+match[2] : '';
+  const value = String(name || '').trim();
+  const match = value.match(/^([а-яё]+)([\s\S]*)$/i);
+  const first = match && SERVICE_FORMS[match[1].toLowerCase()];
+  if (!first) return '';
+  const rest = match[2].replace(/^(\s+и\s+)([а-яё]+)(?=\s|$)/i, (original, join, word) =>
+    SERVICE_FORMS[word.toLowerCase()] ? join + SERVICE_FORMS[word.toLowerCase()] : original);
+  return first + rest;
 }
 export const serviceSubjectFromItems = items => items.map(it=>String(it.contractName||'').trim()||serviceForm(it.name)).filter(Boolean).join(', ');
 export const vatPayer = p => (p.kind === 'org' || p.kind === 'ip') && !!p.vat;
@@ -233,7 +252,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=83';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=84';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------

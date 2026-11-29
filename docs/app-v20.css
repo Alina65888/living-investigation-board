@@ -520,12 +520,27 @@ li.ok{background:#eaf2e6;color:#2f6239;font-weight:700}
 .budget-item-remove {
   display: inline-grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
   padding: 0;
-  border-radius: 10px;
-  font: 500 25px/1 Arial, sans-serif;
+  border: 0;
+  background: transparent;
+  color: #ac2639;
+  font: 400 18px/1 Arial, sans-serif;
   cursor: pointer;
+}
+.budget-item-remove > span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.budget-item-remove:is(:hover, :focus-visible) > span { background: #fcebee }
+.budget-item-remove:focus-visible { outline: 2px solid currentColor; outline-offset: 1px }
+@media (max-width: 760px), (pointer: coarse) {
+  .budget-item-remove { width: 44px; height: 44px }
 }
 .budget-section-picker {
   position: relative;
