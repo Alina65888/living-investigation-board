@@ -11,12 +11,15 @@ function bs_docid(string $url): string {
 function bs_source(array $link): array {
     $binding=gd_get(gd_binding_key($link['project'],$link['year']));
     if (!$binding || $binding['folder']!==$link['folder'] || $link['account']!==(gd_get('connection')['account']??null)) fail(409,'Проверьте привязку папки и подключённый Google-аккаунт.');
-    $file=gd_api('files/'.$link['file'],['fields'=>'id,name,parents,mimeType,trashed,capabilities(canEdit)','supportsAllDrives'=>'true']);
+    return bs_file_in_folder($link['file'],$binding['folder']);
+}
+function bs_file_in_folder(string $id,string $folder): array {
+    $file=gd_api('files/'.$id,['fields'=>'id,name,parents,mimeType,trashed,capabilities(canEdit)','supportsAllDrives'=>'true']);
     if (($file['mimeType']??'')!=='application/vnd.google-apps.document' || empty($file['capabilities']['canEdit']) || !empty($file['trashed'])) fail(403,'Нужен Google Документ с правами редактора для рабочего аккаунта.');
     $parent=$file['parents'][0]??''; $found=false;
     for ($n=0;$n<50 && $parent!=='';$n++) {
         $f=gd_folder($parent);
-        if ($parent===$binding['folder']) $found=true;
+        if ($parent===$folder) $found=true;
         if ($parent===GD_ROOT && $found) return $file;
         $parent=$f['parents'][0]??'';
     }

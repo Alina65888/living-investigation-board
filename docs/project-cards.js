@@ -1,6 +1,6 @@
-import {BUDGET_FORMATS} from './project-budget.js?v=72';
-import {projectCode,dealYear} from './document-library.js?v=72';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=72';
+import {BUDGET_FORMATS} from './project-budget.js?v=73';
+import {projectCode,dealYear} from './document-library.js?v=73';
+import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=73';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');

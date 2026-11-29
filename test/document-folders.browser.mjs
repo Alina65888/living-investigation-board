@@ -21,6 +21,7 @@ function fixture(){const task=(id,title,extra={})=>({id,title,projectId:'p1',sta
 async function setup(role='admin',width=1440){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
   let data=fixture(),revision=1,docs={parties:[],deals:[],version:1},docRevision=0;
+  let bindings=[{project:'mant-mt',year:'2026',folder:'ORIGINAL_FOLDER_2026',name:'2026'}];
   const calls=[],errors=[],threads={},files={},problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
@@ -35,7 +36,19 @@ async function setup(role='admin',width=1440){
       out={data,revision,me,team};
     }else if(path==='/api/docs'){
       if(role!=='admin'){await route.fulfill({status:403,json:{error:'Нет доступа'}});return;}
-      if(b){assert.equal(b.revision,docRevision,'document saves must serialize revisions');docs=structuredClone(b.data);docRevision++;out={revision:docRevision};}else out={data:docs,revision:docRevision};
+      if(b){
+        assert.equal(b.revision,docRevision,'document saves must serialize revisions');
+        if(b.driveBinding){
+          const {project,year,folder,previous}=b.driveBinding;
+          assert(b.data.folders.some(f=>f.id===project&&f.organization==='МАНТ'));
+          const existing=bindings.find(x=>x.project===project&&x.year===year);
+          assert.equal(previous,existing?.folder||'');
+          if(folder==='INACCESSIBLE_FOLDER'){await route.fulfill({status:403,json:{error:'Нет прав редактора в папке проекта.'}});return;}
+          bindings=bindings.filter(x=>x!==existing);
+          if(folder)bindings.push({project,year,folder,name:year});
+        }
+        docs=structuredClone(b.data);docRevision++;out={revision:docRevision,driveBindings:bindings};
+      }else out={data:docs,revision:docRevision,driveBindings:bindings};
     }else if(path==='/api/task-actions'){
       const t=data.tasks.find(t=>t.id===b.id);
       if(b.action==='submit'){t.result={text:b.text,url:b.url,fileIds:b.fileIds,review:null};t.status=t.requiresReview||b.review?'approval':'done';}
@@ -94,6 +107,7 @@ try{
   await r.reload();await r.locator('[data-deal]').waitFor();
   assert.equal(await r.locator('[data-deal]').count(),1,'folder/year context survives reload');
   await r.locator('[data-folder-edit]').click();
+  assert.match(await r.locator('[name=driveFolder]').inputValue(),/ORIGINAL_FOLDER_2026$/);
   await r.locator('[name="code"]').fill('МТ26');
   await r.locator('[data-folder-form] [type=submit]').click();
   await r.locator('[data-deal]').click();
@@ -108,6 +122,7 @@ try{
   assert.equal(await r.locator('[data-deal]').count(),1,'moved deal appears in destination');
   await r.locator('[data-folder=""]').click();
   await r.locator('[data-folder-new]').click();
+  assert.equal(await r.locator('[name=driveFolder]').isVisible(),false);
   await r.locator('[name="name"]').fill('Новый проект');
   await r.locator('[name="code"]').fill('НП');
   await r.locator('[data-folder-form] [type=submit]').click();
@@ -119,5 +134,46 @@ try{
   assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'folder view fits mobile');
   assert.deepEqual(mobile.errors,[]);
   console.log('PASS document folders: navigation, years, rename, move, persistence and exact download name');
+  await r.locator('[data-folder=""]').click();
+  await r.locator('[data-doc-org="МАНТ"]').click();
+  await r.locator('[data-folder-new]').click();
+  const form=r.locator('[data-folder-form]'),url=id=>'https://drive.google.com/drive/folders/'+id;
+  await form.locator('[name=name]').fill('Фестиваль');
+  await form.locator('[name=year]').fill('2027');
+  await form.locator('[name=driveFolder]').fill(url('INACCESSIBLE_FOLDER'));
+  await form.locator('[type=submit]').click();
+  await form.getByText('Нет прав редактора в папке проекта.').waitFor();
+  assert.equal(mobile.docs().folders.filter(f=>f.name==='Фестиваль').length,0);
+  await form.locator('[name=driveFolder]').fill(url('FESTIVAL_FOLDER_2027')+'?usp=sharing');
+  await form.locator('[type=submit]').click();
+  await r.locator('[data-folder-edit]').waitFor();
+  const festival=mobile.docs().folders.find(f=>f.name==='Фестиваль');
+  assert(festival.profiles['2027']);
+  await r.reload();await r.locator('[data-folder-edit]').click();
+  assert.equal(await form.locator('[name=driveFolder]').inputValue(),url('FESTIVAL_FOLDER_2027'));
+  await r.locator('[data-card-year]').fill('2028');await r.locator('[data-card-year-open]').click();
+  assert.equal(await form.locator('[name=driveFolder]').inputValue(),'');
+  await r.locator('[data-card-year]').fill('2027');await r.locator('[data-card-year-open]').click();
+  await form.locator('[name=driveFolder]').fill('');await form.locator('[type=submit]').click();
+  await r.locator('[data-folder-edit]').click();assert.equal(await form.locator('[name=driveFolder]').inputValue(),'');
+  console.log('PASS annual Drive field: existing binding, new project, rejected folder, retry, reload, year boundaries and detach');
+  await r.locator('#mobileMenu').click();await r.locator('[data-menu-action=project]').click();
+  const wizard=r.locator('.wizard-step[data-step="1"]');
+  await wizard.locator('#prName').fill('Новый проект с Диском');
+  await wizard.locator('#prStart').fill('2028-01-20');
+  await wizard.locator('[name=driveFolder]').fill(url('BOARD_FOLDER_2028'));
+  await r.locator('[data-next]').click();await r.locator('[data-next]').click();await r.locator('[data-create]').click();
+  await r.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+  const boardProject=mobile.data().projects.find(p=>p.name==='Новый проект с Диском');
+  const boardFolder=mobile.docs().folders.find(f=>f.workspaceProjectId===boardProject.id);
+  assert(boardFolder.profiles['2028']);
+  assert(!JSON.stringify(boardProject).includes('BOARD_FOLDER_2028'));
+  const inspector=r.locator('#inspector [name=driveFolder]');
+  await inspector.waitFor({state:'attached'});
+  assert.equal(await inspector.inputValue(),url('BOARD_FOLDER_2028'));
+
+  assert(mobile.calls.some(call=>call.body?.driveBinding?.project===boardFolder.id&&call.body.driveBinding.folder==='BOARD_FOLDER_2028'));
+  assert.deepEqual(mobile.errors,[]);
+  console.log('PASS main project wizard binds the folder for the year of project start');
   await mobile.context.close();
 }finally{await browser.close();await new Promise(r=>server.close(r));}
