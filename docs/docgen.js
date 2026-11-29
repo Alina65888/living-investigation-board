@@ -1,3 +1,4 @@
+import {projectReferenceText} from './document-library.js?v=70';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -232,7 +233,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=69';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=70';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------
@@ -325,7 +326,8 @@ export function updXlsx(templateBuffer, deal, cust, exec) {
   set(`A${R(30)}`, ''); // pagination depends on the user's printer; do not assert one page
   if (exec.kind === 'org') { set(`AG${R(29)}`, short(fio)); set(`BS${R(29)}`, short(exec.accountant || fio)); set(`AG${R(31)}`, ''); set(`AY${R(31)}`, ''); }
   else { set(`AG${R(29)}`, ''); set(`BS${R(29)}`, ''); set(`AG${R(31)}`, short(fio)); set(`AY${R(31)}`, `ОГРНИП ${exec.ogrn || ''}`); }
-  set(`W${R(34)}`, `Договор ${t.title} № ${deal.number} от ${shortDate(deal.date)}`);
+  const basis=`Договор ${t.title} № ${deal.number} от ${shortDate(deal.date)}${projectReferenceText(deal.projectInfo)}`;
+  set(`W${R(34)}`,basis);if(deal.projectInfo?.name)s=wrapUpdName(files,s,`W${R(34)}`,basis);
   set(`Q${R(36)}`, '–');
   const execPos = exec.kind === 'org' ? cap(exec.signerPosition || 'Директор') : 'Индивидуальный предприниматель', custPos = cust.kind === 'org' ? cap(cust.signerPosition || 'Директор') : cust.kind === 'ip' ? 'ИП' : '';
   const custFio = cust.kind === 'org' ? cust.signer : cust.fio;

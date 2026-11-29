@@ -329,3 +329,10 @@ test('service wording uses an editable form without altering specification names
   assert.match(doc,/оказать услугу: руководителя проекта, разработки макетов/);
   assert.match(doc,/>Руководитель проекта</);assert.match(doc,/>Дизайн</);
 });
+test('invoice, act and UPD receive the same project name from the linked card',async()=>{
+ const d={...deal,projectInfo:{name:'Обновленный проект',officialName:'Официальное наименование',externalCustomer:'Грантодатель'},type:'supply'};
+ for(const [kind,template,generate] of [['invoice','invoice-org',G.invoiceDocx],['act','act',G.actDocx]]){
+  const result=G.unzipStored(await (await generate(d,ngo,org,bufferOf('../docs/templates/'+template+'.docx'))).arrayBuffer());assert.match(text(result['word/document.xml']),/Обновленный проект/,kind);
+ }
+ const result=G.unzipStored(await G.updXlsx(bufferOf('../docs/templates/upd.xlsx'),d,ngo,org).arrayBuffer());assert.match(text(result['xl/worksheets/sheet1.xml']),/Обновленный проект/);
+});

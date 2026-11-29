@@ -48,3 +48,5 @@ export function documentFilename(kind,d,p,project={}) {
   const label=[date?date.replace(/-/g,'.'):'Без даты',type,numberLabel(number),counterpartyName(p),code?'('+code+')':''].filter(Boolean).join(' ');
   return label.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'')+(kind==='payment'?'.xls':kind==='upd'?'.xlsx':'.docx');
 }
+
+export const projectReferenceText=project=>String(project?.name||'').trim()?` в рамках проекта «${String(project.name).trim()}»`:'';
