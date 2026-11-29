@@ -1,5 +1,5 @@
-import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=74';
-import {fillPaymentXls} from './payment-xls.js?v=74';
+import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=75';
+import {fillPaymentXls} from './payment-xls.js?v=75';
 const text=v=>String(v??'').trim(),digits=v=>text(v).replace(/\s/g,''),blank=v=>v===undefined||v===null||v==='';
 export const paymentVariant=p=>p?.kind==='npd'?'npd':['org','ip'].includes(p?.kind)?'business':null;
 export const paymentBasis=(d,e)=>d.paymentBasis||(e?.kind==='npd'?'contract':'invoice');
@@ -11,10 +11,10 @@ export function paymentDescription(d,e,project={}){
  const basis=paymentBasis(d,e),contract=`договору № ${text(d.number)} от ${shortDate(d.date)}`;
  const ref=basis==='invoice'?`сч. ${text(d.invoiceNumber||d.number)} от ${shortDate(d.invoiceDate||d.date)}`:basis==='act'?`${contract} и акту от ${shortDate(d.actDate||d.deadline||d.date)}`:contract;
  let subject=text(d.subject);const kind=d.type==='supply'?'поставку':d.type==='works'?'работы':'услуги';
- const prefix=d.type==='supply'?/^(?:поставка|поставку)\s+/iu:d.type==='works'?/^(?:выполнение\s+работ|работы)\s+/iu:/^(?:оказание\s+услуг|услуги|услуг)\s+/iu;
- if(e?.kind==='npd')subject=subject.replace(prefix,'');
+ const prefix=d.type==='supply'?/^(?:за\s+)?(?:поставка|поставку)(?:\s+|$)/iu:d.type==='works'?/^(?:за\s+)?(?:выполнение\s+работ|работы)(?:\s+|$)/iu:/^(?:за\s+)?(?:оказание\s+услуг|услуги|услуг)(?:\s+|$)/iu;
+ subject=subject.replace(prefix,'');
  const projectName=text(project.name),suffix=projectName&&!subject.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru'))?' в проекте '+projectName:'';
- return e?.kind==='npd'?`Оплата самозанятому по ${ref} за ${kind} ${subject}${suffix}`:`Оплата по ${ref} за ${subject}${suffix}`;
+ return `Оплата${e?.kind==='npd'?' самозанятому':''} по ${ref} за ${kind}${subject?' '+subject:''}${suffix}`;
 }
 export function paymentPayerKey(customerId,parties=[]){
  const inn=digits(parties.find(p=>p.id===customerId)?.inn);return /^(?:\d{10}|\d{12})$/.test(inn)?'inn:'+inn:'id:'+customerId;
