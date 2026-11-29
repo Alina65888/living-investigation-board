@@ -1,0 +1,61 @@
+/* Deletion buttons share the same appearance in the cabinet, boards and letters. */
+:root button:is(.danger, .danger-btn) {
+  color: #a41f32 !important;
+  background: #fff1f2 !important;
+  border: 1px solid #d58c96 !important;
+}
+
+:root button:is(.danger, .danger-btn):enabled:hover {
+  color: #88182a !important;
+  background: #ffe1e5 !important;
+  border-color: #b94758 !important;
+}
+
+:root button:is(.danger, .danger-btn):focus-visible {
+  outline: 3px solid #ac3045;
+  outline-offset: 2px;
+}
+
+/* Let the heading and the actions wrap independently inside the available panel width. */
+.docs-page > .page-head {
+  display: flex !important;
+  flex-flow: row wrap;
+  align-items: flex-start;
+}
+
+.docs-page > .page-head > :first-child {
+  flex: 1 1 19rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.docs-page > .page-head > .docs-buttons {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.modal-actions,
+.board8-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.board8-actions > span:empty { flex: 1 }
+
+:is(.docs-buttons, .docs-steps, .modal-actions, .board8-actions, .act-btns, .editor-actions, .actions) > button,
+.docs-page > .page-head > button {
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  flex-shrink: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A row of document actions may wrap between buttons even on phones. */
+.docs-page .docs-buttons > .btn {
+  flex: none !important;
+  max-inline-size: 100%;
+  white-space: normal;
+}

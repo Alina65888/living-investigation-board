@@ -161,7 +161,12 @@ try{
  await f.locator('[name=name]').fill('Обновленный проект');await f.locator('[name=startDate]').fill('2026-09-05');await f.locator('[name=endDate]').fill('2026-11-30');await f.locator('[name=contractName]').fill('обновленного фестиваля «Тест»');await f.locator('[name=officialName]').fill('Оказание услуг по обновленному проекту');await f.locator('[name=externalCustomer]').fill('Новый фонд');await f.locator('[name=agreementNumber]').fill('С-2');await f.getByRole('button',{name:'Сохранить карточку',exact:true}).click();
  await f.waitForTimeout(650);const linked=flow.docs().deals.find(d=>d.number==='01-26/НА'),custom=flow.docs().deals.find(d=>d.number==='02-26/НА');
  assert.equal(linked.date,'2026-09-05');assert.equal(linked.deadline,'2026-11-30');assert.equal(linked.subject,'руководителя проекта обновленного фестиваля «Тест»');assert.equal(custom.subject,'Ручной текст договора');assert.equal(custom.paymentDate,'2026-11-01');assert.equal(custom.date,'2026-09-05');
- await f.reload();await f.locator('[data-deal="'+linked.id+'"]').click();await f.locator('[data-step="2"]').click();assert.equal(await f.locator('[data-f=date]').inputValue(),'2026-09-05');assert.equal(await f.locator('[data-f=date]').getAttribute('readonly'),'');assert.equal(await f.locator('[data-f=number]').inputValue(),'01-26/НА');
+ await f.reload();
+ const linkedRow=f.locator('[data-deal="'+linked.id+'"]');
+ await linkedRow.waitFor({state:'attached'});
+ const closedFolders=f.locator('.deal-archive-folder:not([open])').filter({has:linkedRow});
+ while(await closedFolders.count())await closedFolders.first().locator(':scope > summary').click();
+ await linkedRow.click();await f.locator('[data-step="2"]').click();assert.equal(await f.locator('[data-f=date]').inputValue(),'2026-09-05');assert.equal(await f.locator('[data-f=date]').getAttribute('readonly'),'');assert.equal(await f.locator('[data-f=number]').inputValue(),'01-26/НА');
  await f.locator('[data-source-estimate]').click();assert.equal(await f.locator('[data-budget-field=agreementNumber]').inputValue(),'С-2');assert.match(await f.locator('[data-budget-field=registryTitle]').inputValue(),/Обновленный проект/);
  pending=f.waitForEvent('download');await f.locator('[data-budget-download]').click();grantDownload=await pending;const current=await readFile(await grantDownload.path()),currentXml=new TextDecoder().decode(unzipStored(current.buffer.slice(current.byteOffset,current.byteOffset+current.byteLength))['word/document.xml']);assert.match(currentXml,/Новый фонд/);assert.match(currentXml,/Оказание услуг по обновленному проекту/);assert.doesNotMatch(currentXml,/Фонд для проверки/);
  if(shotDir)await grantDownload.saveAs(resolve(shotDir,'updated-grant.docx'));
