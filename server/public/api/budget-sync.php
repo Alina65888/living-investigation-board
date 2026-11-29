@@ -99,7 +99,7 @@ function bs_sync(string $key): void {
         throw $e;
     }
 }
-function bs_link(object $b): array {
+function bs_link(object $b,bool $preview=false): array {
     [$docs,$rev]=bs_snapshot();
     if (($b->revision??-1)!==$rev) fail(409,'Обновите страницу перед привязкой сметы.');
     $project=(string)($b->project??''); $year=(string)($b->year??'');
@@ -115,6 +115,7 @@ function bs_link(object $b): array {
     if (!$est || $est->folderId!==$project || (string)$est->year!==$year || isset($est->driveFile) || gd_get(bs_key($est->id))) fail(409,'Проверьте выбранную смету и год.');
     $l=['id'=>$est->id,'file'=>$src,'project'=>$project,'year'=>$year,'folder'=>$binding['folder'],'account'=>gd_get('connection')['account']??''];
     $file=bs_source($l); $table=bt_parse(bs_docs_api($src)); bt_initial_check($table);
+    if ($preview) return ['title'=>$file['name'],'rows'=>count($table['items']),'total'=>bt_totals(array_column($table['items'],'value'))['grand']/100];
     $next=[]; $existing=[];
     foreach ($est->items as $item) $existing[bt_key($item->name)][]=$item->id;
     foreach ($table['items'] as $num=>$r) {
@@ -137,6 +138,7 @@ function bs_link(object $b): array {
 function bs_routes(string $path,string $method): void {
     if ($method!=='POST') fail(405,'Используйте POST.');
     $b=read_json();
+    if ($path==='/api/google-drive/budget-preview') send_json(bs_link($b,true));
     if ($path==='/api/google-drive/budget-link') send_json(bs_link($b));
     $id=(string)($b->estimate??''); $key=bs_key($id); $l=gd_get($key);
     if (!$l) fail(404,'Привязка сметы не найдена.');
