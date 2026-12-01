@@ -1,7 +1,8 @@
+import {compactDocumentLayout} from './document-layout.js?v=88';
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; active/previous versions live in /api/docs.
-import * as G from './docgen.js?v=87';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=87';
+import * as G from './docgen.js?v=88';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=88';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -61,7 +62,7 @@ function counts(list){const m=new Map();for(const t of list)m.set(t,(m.get(t)||0
 export async function editableTemplate(name,buffer){
   if(!EDITABLE_TEMPLATES[name])throw new Error('Неизвестный шаблон.');
   const files=G.unzipStored(buffer||await loadTemplate(name));
-  let document=dec.decode(files['word/document.xml']);
+  let document=compactDocumentLayout(dec.decode(files['word/document.xml']));
   document=document.replace(/<!--items:\d+:start-->([\s\S]*?)<!--items:\d+:end-->/g,(_,row)=>{
     let first=true;row=row.replace(/(<w:t(?:\s[^>]*)?>)([\s\S]*?)(<\/w:t>)/g,(all,a,b,c)=>{if(!first)return all;first=false;return a+'{{#items}}'+b+c;});
     const at=row.lastIndexOf('</w:t>');return row.slice(0,at)+'{{/items}}'+row.slice(at);
