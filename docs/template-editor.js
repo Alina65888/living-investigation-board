@@ -1,7 +1,7 @@
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; active/previous versions live in /api/docs.
-import * as G from './docgen.js?v=85';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=85';
+import * as G from './docgen.js?v=86';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=86';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';

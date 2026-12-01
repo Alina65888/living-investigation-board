@@ -33,7 +33,7 @@ test('project codes migrate only blanks and all filenames use short codes',()=>{
 });
 test('Word exports repeat sections and rows with escaped text, exact margins and no unresolved fields',async()=>{
  const e=estimate();const x=await xml(await estimateDocx(e,{},await buffer('estimate-competition')));
- assert.equal((x.match(/ИТОГО:/g)||[]).length,7);assert.match(x,/Руководитель &lt;проекта&gt;/);assert.match(x,/Описание &amp; детали/);assert.doesNotMatch(x,/\{\{/);assert.match(x,/w:left="708\.661/);
+ assert.equal((x.match(/ИТОГО:/g)||[]).length,1);assert.match(x,/Руководитель &lt;проекта&gt;/);assert.match(x,/Описание &amp; детали/);assert.doesNotMatch(x,/\{\{/);assert.match(x,/w:left="708\.661/);
  const r=await xml(await registryDocx(e,[deal()],parties,{},await buffer('project-register')));assert.match(r,/№ 1\/ЖМ от 01.03.2026/);assert.doesNotMatch(r,/\{\{/);
  const template=await buffer('project-register');await assert.rejects(()=>registryDocx(e,[{...deal(),number:''}],parties,{},template));
 });
@@ -57,4 +57,15 @@ test('transfer and refresh use the estimate title without its final full stop',(
  assert.equal(refreshEstimateItems({items:[copied]},e)[0].name,'Книги. Том 2');
  i.name='Книги...';
  assert.equal(itemsForDeal(e,[i.id])[0].name,i.name);
+});
+
+test('empty sections disappear, numbering is consecutive and two signatures share a table',async()=>{
+ const e={...estimate(),heading:'Смета по конкурсной процедуре',signerEnabled:true,signerPosition:'Первый подписант',signerName:'П. П. Первый',secondSignerEnabled:true,secondSignerPosition:'Второй подписант',secondSignerName:'В. В. Второй',items:[{...estimate().items[0],section:3},{...estimate().items[0],id:'second',section:5}]};
+ const x=await xml(await estimateDocx(e,{},await buffer('estimate-competition')));
+ assert.match(x,/Смета расходов/);assert.doesNotMatch(x,/Смета по конкурсной процедуре|Оплата труда|Страховые взносы/);
+ assert.match(x,/>1\.1</);assert.match(x,/>2\.1</);assert.doesNotMatch(x,/>1\.\.</);
+ const signatures=x.match(/<w:tbl\b[\s\S]*?<\/w:tbl>/g).find(t=>t.includes('Второй подписант'));
+ assert.match(signatures,/Первый подписант/);assert.equal((signatures.match(/<w:tc>/g)||[]).length,2);
+ const single=await xml(await estimateDocx({...e,secondSignerEnabled:false},{},await buffer('estimate-competition')));assert.doesNotMatch(single,/Второй подписант/);
+ const hidden=await xml(await estimateDocx({...e,signerEnabled:false},{},await buffer('estimate-competition')));assert.doesNotMatch(hidden,/Первый подписант|Второй подписант/);
 });
