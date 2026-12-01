@@ -1,6 +1,7 @@
-import * as G from './docgen.js?v=86';
-import {loadTemplate} from './docx-templates.js?v=86';
-import {visibleBudgetGroups,estimateHeading,budgetIssues,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=86';
+import * as G from './docgen.js?v=87';
+import {loadTemplate} from './docx-templates.js?v=87';
+import {compactDocumentLayout} from './document-layout.js?v=87';
+import {visibleBudgetGroups,estimateHeading,budgetIssues,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=87';
 const enc=new TextEncoder(),dec=new TextDecoder();
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const fill=(s,v)=>s.replace(/\{\{(\w+)\}\}/g,(_,k)=>{if(!Object.hasOwn(v,k))throw new Error('Не заполнено поле '+k);return String(v[k]??'').split(/\r?\n/).map(escape).join('</w:t><w:br/><w:t xml:space="preserve">');});
@@ -14,6 +15,11 @@ function doubleSignature(values){
 }
 async function generate(template,values,makeRows,buffer,signerEnabled=true,secondSignerEnabled=false){
  const files=G.unzipStored(buffer||await loadTemplate(template));let xml=dec.decode(files['word/document.xml']);
+ // Keep project funding metadata in the card, and export a compact estimate heading.
+ if(template.startsWith('estimate-'))xml=xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g,paragraph=>{
+  if(paragraph.includes('{{externalCustomer}}'))return '';
+  return /\{\{(?:heading|officialName|subtitle)\}\}/.test(paragraph)?compactDocumentLayout(paragraph):paragraph;
+ });
  if(!signerEnabled){xml=xml.replace(/<!--signature:start-->[\s\S]*?<!--signature:end-->/g,'');xml=xml.replace(/<w:tbl[ >][\s\S]*?<\/w:tbl>/g,table=>table.includes('{{signerPosition}}')? '':table);}
  if(signerEnabled&&secondSignerEnabled){
   const signature=doubleSignature(values);
