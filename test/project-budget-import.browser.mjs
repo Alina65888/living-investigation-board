@@ -110,7 +110,7 @@ try{
   assert.ok(dimensions.glyph<=18);assert.equal(dimensions.backdrop,'rgba(0, 0, 0, 0)');
   await section.selectOption(width===320?'1':'2');
   assert.equal(await moved.locator('[data-budget-it=section]').evaluate(el=>el===document.activeElement),true);
-  assert.match(await moved.locator('.budget-section-value').innerText(),width===320?/^2\./:/^3\./);
+  assert.equal(await moved.locator('.budget-section-value').innerText(),await section.locator('option:checked').innerText());
   assert.equal(await moved.locator('details').count(),0);
  }
  // Reject wrong file types without losing current rows.

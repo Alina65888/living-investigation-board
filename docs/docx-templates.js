@@ -1,6 +1,7 @@
+import {compactDocumentLayout} from './document-layout.js?v=86';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=85';
-import * as G from './docgen.js?v=85';
+import {projectReferenceText} from './document-library.js?v=86';
+import * as G from './docgen.js?v=86';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -125,7 +126,7 @@ function dataFor(deal, customer, executor) {
     invoiceVat: G.vatPayer(executor) ? G.money(G.vatAmount(total, executor)) : '–',
     invoiceCount: `Всего наименований ${deal.items.length} на сумму: ${G.money(total).split(',')[0]} руб. – ${G.money(total).split(',')[1]} коп.`,
     amountWords: G.amountWords(total),
-    actTitle: 'Акт', actReference: `об исполнении обязательств по\n${reference}`, actContractReference: reference,
+    actTitle: 'Акт об исполнении обязательств по', actReference: reference, actContractReference: reference,
     actDate: G.longDate(deal.actDate || deal.deadline || deal.date),
     actIntro: 'совместно именуемые «Стороны», составили настоящий акт, в дальнейшем «Акт», о нижеследующем:',
     actDelivery: `1. Обязательства ${t.execGen} по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1).`,
@@ -219,7 +220,7 @@ async function generate(kind, deal, customer, executor, buffer) {
     if (!/^word\/(document|header\d+|footer\d+)\.xml$/.test(name)) continue;
     // Fill scalar fields first so user-entered {{braces}} are never evaluated as placeholders.
     let text = decode.decode(files[name]);
-    if(!text.includes('{{')&&!text.includes('<!--items:'))continue;
+    if(!text.includes('{{')&&!text.includes('<!--items:')&&!(name==='word/document.xml'&&(kind==='contract'||kind==='act')))continue;
     const itemRows = [];
     text = text.replace(/<!--items:\d+:start-->[\s\S]*?<!--items:\d+:end-->/g, row => {
       itemRows.push(row); return `<!--item-slot:${itemRows.length-1}-->`;
@@ -230,6 +231,7 @@ async function generate(kind, deal, customer, executor, buffer) {
     // Repeated rows need fresh paragraph identities; this metadata has no visual effect.
     let paragraphId = 0;
     text = text.replace(/w14:paraId="[A-Fa-f0-9]+"/g, () => `w14:paraId="${(++paragraphId).toString(16).padStart(8,'0')}"`);
+    if(name==='word/document.xml'&&(kind==='contract'||kind==='act'))text=compactDocumentLayout(text);
     files[name] = encode.encode(text);
   }
   return new Blob([G.zip(files)], {type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});

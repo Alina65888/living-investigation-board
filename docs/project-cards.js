@@ -1,6 +1,6 @@
-import {BUDGET_FORMATS} from './project-budget.js?v=85';
-import {projectCode,dealYear} from './document-library.js?v=85';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=85';
+import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=86';
+import {projectCode,dealYear} from './document-library.js?v=86';
+import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=86';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -62,6 +62,7 @@ export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(
  return deal;
 }
 export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,upgradeSubsidy=false){
+ estimate.heading=estimateHeading(estimate);
  const card=resolvedProject(folder,estimate.year),old=estimate.projectInfo||resolvedProject(oldFolder,estimate.year);
  const format=card.fundingType==='grant'?'grant':card.fundingType==='subsidy'?'competition':null;
  // Older subsidy templates have their own sections. Saving the annual card is not a format upgrade.
@@ -96,7 +97,10 @@ export function estimateWithProjectCard(estimate,folder){
  return {...estimate,
   signerEnabled:card.signerEnabled??estimate.signerEnabled??true,
   signerPosition:card.signerPosition??estimate.signerPosition,
-  signerName:card.signerName??estimate.signerName};
+  signerName:card.signerName??estimate.signerName,
+  secondSignerEnabled:card.secondSignerEnabled??estimate.secondSignerEnabled??false,
+  secondSignerPosition:card.secondSignerPosition??estimate.secondSignerPosition,
+  secondSignerName:card.secondSignerName??estimate.secondSignerName};
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function projectCardFields(folder,year,parties=[],inherited={}){
@@ -116,7 +120,9 @@ export function projectCardFields(folder,year,parties=[],inherited={}){
    <label class="field wide"><span>Название проекта для текста договора</span><textarea name="contractName" rows="2">${esc(card.contractName||'')}</textarea><small>В родительном падеже, например «межвузовского фестиваля „День иностранного студента“».</small></label>`) +
  group('Подпись в смете',`
    <label class="card-check"><input type="checkbox" name="signerEnabled" aria-controls="card-signer" ${card.signerEnabled?'checked':''}>Печатать должность и подпись</label>
-   <div id="card-signer" class="docs-grid card-signer" ${card.signerEnabled?'':'hidden'}>${field('signerPosition','Должность подписанта')}${field('signerName','Инициалы и фамилия')}</div>`);
+   <div id="card-signer" class="docs-grid card-signer" ${card.signerEnabled?'':'hidden'}>${field('signerPosition','Должность подписанта')}${field('signerName','Инициалы и фамилия')}
+   <label class="card-check wide"><input type="checkbox" name="secondSignerEnabled" aria-controls="card-second-signer" ${card.secondSignerEnabled?'checked':''}>Добавить вторую подпись справа</label>
+   <div id="card-second-signer" class="docs-grid card-signer" ${card.secondSignerEnabled?'':'hidden'}>${field('secondSignerPosition','Должность второго подписанта')}${field('secondSignerName','Инициалы и фамилия второго подписанта')}</div></div>`);
 }
 export function readProjectCard(form){
  const get=k=>clean(form.get(k)),year=get('year');
@@ -124,5 +130,5 @@ export function readProjectCard(form){
  const startDate=get('startDate'),endDate=get('endDate'),amount=get('amount');
  if(startDate&&endDate&&endDate<startDate)throw Error('Окончание реализации не может быть раньше начала.');
  if(amount!==''&&(!Number.isFinite(Number(amount))||Number(amount)<0))throw Error('Укажите сумму проекта от нуля.');
- return {year,card:{customerId:get('customerId'),agreementNumber:get('agreementNumber'),agreementDate:get('agreementDate'),officialName:get('officialName'),contractName:contractProjectName({contractName:get('contractName')}),externalCustomer:get('externalCustomer'),fundingType:get('fundingType')==='subsidy'?'subsidy':'grant',amount:amount===''?'':Number(amount),startDate,endDate,signerEnabled:form.has('signerEnabled'),signerPosition:get('signerPosition'),signerName:get('signerName')}};
+ return {year,card:{customerId:get('customerId'),agreementNumber:get('agreementNumber'),agreementDate:get('agreementDate'),officialName:get('officialName'),contractName:contractProjectName({contractName:get('contractName')}),externalCustomer:get('externalCustomer'),fundingType:get('fundingType')==='subsidy'?'subsidy':'grant',amount:amount===''?'':Number(amount),startDate,endDate,signerEnabled:form.has('signerEnabled'),signerPosition:get('signerPosition'),signerName:get('signerName'),secondSignerEnabled:form.has('secondSignerEnabled'),secondSignerPosition:get('secondSignerPosition'),secondSignerName:get('secondSignerName')}};
 }

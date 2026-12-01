@@ -99,6 +99,13 @@ try{
  await signatureToggle.check();await p.locator('[data-budget-signer=signerName]').fill('И. И. Тестов');
  await signatureToggle.uncheck();await signatureToggle.check();
  assert.equal(await p.locator('[data-budget-signer=signerName]').inputValue(),'И. И. Тестов');
+ await p.locator('[data-budget-second-sign-enabled]').check();
+ await p.locator('[data-budget-signer=secondSignerName]').fill('А. А. Второй');
+ await p.locator('[data-budget-signer=secondSignerPosition]').fill('Руководитель проекта');
+ await p.locator('[data-budget-second-sign-enabled]').uncheck();
+ assert.equal(await p.locator('[data-budget-signer=secondSignerName]').isVisible(),false);
+ await p.locator('[data-budget-second-sign-enabled]').check();
+ assert.equal(await p.locator('[data-budget-signer=secondSignerName]').inputValue(),'А. А. Второй');
  await p.locator('[data-budget-field=year]').fill('2026');
  await p.locator('[data-budget-add]').click();
  await p.locator('[data-budget-it=name]').fill('Руководитель проекта');

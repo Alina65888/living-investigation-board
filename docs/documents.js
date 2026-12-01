@@ -1,17 +1,17 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=85';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=85';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=85';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=86';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=86';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=86';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=85';
-import * as G from './docgen.js?v=85';
-import * as PP from './payment-orders.js?v=85';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=85';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=85';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=86';
+import * as G from './docgen.js?v=86';
+import * as PP from './payment-orders.js?v=86';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=86';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=86';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=85';
-import {seedPearlBudget} from './pearl-budget.js?v=85';
-import {renderProjectBudget} from './project-budget-ui.js?v=85';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=85';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=86';
+import {seedPearlBudget} from './pearl-budget.js?v=86';
+import {renderProjectBudget} from './project-budget-ui.js?v=86';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=86';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -95,7 +95,7 @@ export function createDocumentsUI(ctx){
     function draw(){
       const estimates=existing?budgetEntries(year).visible:[];
       const inherited={};
-      for(const key of ['signerEnabled','signerPosition','signerName','fundingType','customerId','agreementNumber','agreementDate','officialName','externalCustomer']){
+      for(const key of ['signerEnabled','signerPosition','signerName','secondSignerEnabled','secondSignerPosition','secondSignerName','fundingType','customerId','agreementNumber','agreementDate','officialName','externalCustomer']){
         const values=estimates.map(e=>key==='fundingType'?(e.format==='grant'?'grant':'subsidy'):estimateWithProjectCard(e,existing)[key]);
         if(values[0]!==undefined&&values.every(value=>value===values[0]))inherited[key]=values[0];
       }
@@ -136,6 +136,7 @@ export function createDocumentsUI(ctx){
         org.onchange=update;update();
         if(!existing)form.elements.year.oninput=()=>field.querySelector('[data-drive-year]').textContent=form.elements.year.value;
       }
+      form.elements.secondSignerEnabled.onchange=()=>{form.querySelector('#card-second-signer').hidden=!form.elements.secondSignerEnabled.checked;};
       form.elements.signerEnabled.onchange=()=>{form.querySelector('#card-signer').hidden=!form.elements.signerEnabled.checked;};
       form.onsubmit=async event=>{
         event.preventDefault();if(busy)return;
