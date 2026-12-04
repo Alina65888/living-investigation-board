@@ -5,8 +5,7 @@ import {projectDocumentYear,resolvedProject} from './project-cards.js?v=95';
 export function archivePath(deal,party,boundName){
   if(!party)return ['Без контрагента'];
   const personal=party.kind==='npd';
-  const number=personal&&deal.number?'№ '+deal.number.replace(/^№\s*/,'')+' ':'';
-  const leaf=(deal.archiveFolderName||'').trim()||boundName||number+counterpartyName(party);
+  const leaf=(deal.archiveFolderName||'').trim()||boundName||counterpartyName(party);
   return personal?['СЗН',leaf]:[leaf];
 }
 
