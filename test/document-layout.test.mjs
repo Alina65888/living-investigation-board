@@ -32,3 +32,20 @@ test('signature separator has one space and retains the line and name formatting
  const page=position.replace('<w:br/>','<w:br w:type="page"/>');
  assert.equal(normalizeTemplateLayout(page),page);
 });
+
+test('both signature lines occupy one shared row after a full line of writing space',()=>{
+ const p=text=>'<w:p><w:r><w:t>'+text+'</w:t></w:r></w:p>';
+ const cell=side=>'<w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/><w:gridSpan w:val="2"/><w:vAlign w:val="bottom"/></w:tcPr>'+p('{{'+side+'Position}}')+p('___________ / {{'+side+'Signature}}')+(side==='customer'?p('{{customerStamp}}'):'')+'</w:tc>';
+ const xml='<w:tbl><w:tr><w:trPr><w:trHeight w:val="100" w:hRule="exact"/></w:trPr>'+cell('customer')+cell('executor')+'</w:tr></w:tbl>';
+ const fixed=compactDocumentLayout(normalizeTemplateLayout(xml)),rows=[...fixed.matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)].map(m=>m[0]);
+ assert.equal(rows.length,2);
+ assert.match(rows[0],/customerPosition/);assert.match(rows[0],/executorPosition/);assert.doesNotMatch(rows[0],/Signature/);
+ assert.match(rows[1],/customerSignature/);assert.match(rows[1],/executorSignature/);assert.doesNotMatch(rows[1],/Position/);
+ assert.equal((rows[1].match(/<w:top w:w="240" w:type="dxa"\/>/g)||[]).length,2);
+ assert.equal((rows[1].match(/<w:vAlign w:val="top"\/>/g)||[]).length,2);
+ assert.equal((fixed.match(/<w:gridSpan w:val="2"\/>/g)||[]).length,4);
+ assert.doesNotMatch(fixed,/hRule="exact"/);assert.match(rows[0],/<w:keepNext\/>/);
+ assert.equal(compactDocumentLayout(normalizeTemplateLayout(fixed)),fixed);
+ const filled=fixed.replace('{{customerPosition}}','Председатель совета').replace('{{executorPosition}}','Директор по подготовке и реализации культурных и образовательных проектов региона');
+ assert.equal((filled.match(/<w:tr>/g)||[]).length,2,'long positions expand the shared upper row, never one signature cell');
+});

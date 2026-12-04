@@ -1,8 +1,8 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=92';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=93';
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; active/previous versions live in /api/docs.
-import * as G from './docgen.js?v=92';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=92';
+import * as G from './docgen.js?v=93';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=93';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
