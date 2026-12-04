@@ -71,3 +71,32 @@ test('trainer estimate position populates an existing empty contract and keeps m
  d.items[0].contractName='фотографа в рамках проекта «Жемчужина мира»';
  assert.equal(projectServiceSubject(d,f),d.items[0].contractName);
 });
+
+test('service subjects share the project word at the join and retain official titles',()=>{
+ const f={id:'pearl',name:'Жемчужина мира',profiles:{2026:{contractName:'проекта студенческого фестиваля «Жемчужина мира» в 2026 году'}}};
+ const d={date:'2026-03-01',items:[{name:'Руководитель проекта.'}]};
+ assert.equal(projectServiceSubject(d,f),'руководителя проекта студенческого фестиваля «Жемчужина мира» в 2026 году');
+ d.items.push({name:'Фотограф проекта'});
+ assert.equal(projectServiceSubject(d,f),'руководителя, фотографа проекта студенческого фестиваля «Жемчужина мира» в 2026 году');
+ delete f.profiles[2026].contractName;
+ assert.equal(projectServiceSubject(d,f),'руководителя, фотографа проекта «Жемчужина мира»');
+ f.name='Проект «Мир»';d.items=[{name:'Руководитель проекта'}];
+ assert.equal(projectServiceSubject(d,f),'руководителя проекта «Проект «Мир»»','do not rewrite the actual project title');
+ d.items[0].contractName='руководителя проекта «Проект «Мир»»';
+ assert.equal(projectServiceSubject(d,f),d.items[0].contractName,'already complete wording is not appended twice');
+ assert.equal(projectServiceSubject(d,null),d.items[0].contractName,'unassigned contracts retain their wording');
+});
+
+test('existing generated duplicates are corrected while manual subjects and specifications stay intact',()=>{
+ const f={id:'pearl',name:'Жемчужина мира',profiles:{2026:{contractName:'проекта студенческого фестиваля «Жемчужина мира»'}}};
+ const old='руководителя проекта проекта студенческого фестиваля «Жемчужина мира»';
+ const d={id:'d',type:'services',folderId:f.id,date:'2026-03-01',number:'01-26/ЖМ',subject:old,items:[{name:'Руководитель проекта',qty:1,price:20000}]};
+ const tracked={...structuredClone(d),id:'tracked',projectDefaults:{subject:old}};
+ const manual={...structuredClone(d),id:'manual',projectOverrides:{subject:true}};
+ const custom={...structuredClone(d),id:'custom',subject:'Согласованное сопровождение проекта'};
+ const items=structuredClone(d.items),data={folders:[f],deals:[d,tracked,manual,custom],estimates:[]};
+ assert.equal(synchronizeProjectDocuments(data),true);
+ for(const deal of [d,tracked]){assert.equal(deal.subject,'руководителя проекта студенческого фестиваля «Жемчужина мира»');assert.deepEqual(deal.items,items);assert.equal(deal.number,'01-26/ЖМ');}
+ assert.equal(manual.subject,old);assert.equal(custom.subject,'Согласованное сопровождение проекта');
+ assert.equal(synchronizeProjectDocuments(data),false,'subsequent reads do not trigger another save');
+});

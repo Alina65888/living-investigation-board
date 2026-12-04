@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=90';
+import {projectReferenceText} from './document-library.js?v=91';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -131,6 +131,8 @@ export function partyPreamble(p, role) {
   return `${p.name}, в лице ${p.signerPositionGen || positionGenitive(p.signerPosition)} ${p.signerGen || fioGenitive(p.signer, sg)}, ${END.actingGen[sg]} на основании ${p.basis || 'устава'}, ${END.named[og]} в дальнейшем «${role}»`;
 }
 export const partyTitle = p => p.kind === 'org' ? p.name : p.kind === 'ip' ? `Индивидуальный предприниматель ${p.fio}` : p.fio;
+const partyNameOrder = new Intl.Collator('ru', {sensitivity:'base',numeric:true});
+export const sortPartiesByName = parties => [...parties].sort((a,b)=>partyNameOrder.compare(String(partyTitle(a)||'Без названия').trim(),String(partyTitle(b)||'Без названия').trim()));
 // Use the saved legal short name first. The fallback abbreviates this exact
 // legal form only; it never turns an arbitrary organisation into an РМОО.
 export const partyShortTitle = p => p.kind === 'org'
@@ -252,7 +254,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=90';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=91';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------

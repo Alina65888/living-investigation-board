@@ -1,17 +1,17 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=90';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=90';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=90';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=91';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=91';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=91';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=90';
-import * as G from './docgen.js?v=90';
-import * as PP from './payment-orders.js?v=90';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=90';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=90';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=91';
+import * as G from './docgen.js?v=91';
+import * as PP from './payment-orders.js?v=91';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=91';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=91';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=90';
-import {seedPearlBudget} from './pearl-budget.js?v=90';
-import {renderProjectBudget} from './project-budget-ui.js?v=90';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=90';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=91';
+import {seedPearlBudget} from './pearl-budget.js?v=91';
+import {renderProjectBudget} from './project-budget-ui.js?v=91';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=91';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -416,7 +416,7 @@ export function createDocumentsUI(ctx){
     const d=deals().find(x=>x.id===id);if(!d){editing=null;return render(main)}
     if(synchronizeProjectDocuments(data))persist();
     const own=parties().filter(p=>p.own),others=parties().filter(p=>!p.own);
-    const opt=(list,sel)=>`<option value="">— выберите —</option>`+list.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(title(p)||'Без названия')} · ${G.PARTY_KINDS[p.kind]}</option>`).join('');
+    const opt=(list,sel)=>`<option value="">— выберите —</option>`+G.sortPartiesByName(list).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(title(p)||'Без названия')} · ${G.PARTY_KINDS[p.kind]}</option>`).join('');
     const t=G.DEAL_TYPES[d.type];
     const step=Math.min(3,Math.max(1,editing?.step||1));editing={kind:'deal',id,step};route();
     if(step===3&&PP.paymentVariant(party(d.executorId))&&!d.paymentDate){d.paymentDate=today();persist();}

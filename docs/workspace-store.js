@@ -1,4 +1,4 @@
-import {contractSnapshots} from './deal-archive.js?v=90';
+import {contractSnapshots} from './deal-archive.js?v=91';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';

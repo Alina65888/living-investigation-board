@@ -329,6 +329,13 @@ test('service wording uses an editable form without altering specification names
   assert.match(doc,/оказать услугу: руководителя проекта, разработки макетов/);
   assert.match(doc,/>Руководитель проекта</);assert.match(doc,/>Дизайн</);
 });
+
+test('party picker sorts Russian display names without reordering stored records or merging identical names',()=>{
+ const parties=[{id:'z',kind:'npd',fio:'Яковлева Анна'},{id:'i',kind:'ip',fio:'Шейлан Мехметхан'},{id:'o',kind:'org',name:'Общество «Байлык»'},{id:'c',kind:'person',fio:'Чуманов Сергей'},{id:'a',kind:'npd',fio:'Арутюнян Татевик'},{id:'a2',kind:'npd',fio:'Арутюнян Татевик'},{id:'g',kind:'npd',fio:'галимова Азалия'}];
+ const before=structuredClone(parties),sorted=G.sortPartiesByName(parties);
+ assert.deepEqual(sorted.map(p=>p.id),['a','a2','g','i','o','c','z']);
+ assert.deepEqual(parties,before);assert.equal(sorted.find(p=>p.id==='i'),parties[1]);
+});
 test('invoice, act and UPD receive the same project name from the linked card',async()=>{
  const d={...deal,projectInfo:{name:'Обновленный проект',officialName:'Официальное наименование',externalCustomer:'Грантодатель'},type:'supply'};
  for(const [kind,template,generate] of [['invoice','invoice-org',G.invoiceDocx],['act','act',G.actDocx]]){
