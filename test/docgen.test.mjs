@@ -52,6 +52,30 @@ const word = async (kind, deal, customer=ngo, executor=org) => G.unzipStored(awa
 const text = bytes => new TextDecoder().decode(bytes);
 const deal = { type:'supply', number:'7', date:'2026-04-28', deadline:'2026-05-20', actDate:'2026-05-21', subject:'цветы', items:[{name:'Гвоздики',description:'Живые цветы для поздравления',unit:'штука',qty:400,price:150}] };
 
+test('act heading is continuous; all appendices include от and both signature lines remain',async()=>{
+  for(const executor of [npd,{...npd,kind:'person',snils:'000-000-000 00'},{...npd,kind:'ip',ogrn:'123456789012345'},org]){
+    for(const type of executor.kind==='npd'||executor.kind==='person'?['services']:['supply','services']){
+      const d={...deal,type,period:'с 28 апреля по 20 мая 2026 г.',gphPayment:'act'};
+      for(const kind of ['act','contract']){
+        const document=text((await word(kind,d,ngo,executor))['word/document.xml']);
+        const paragraphs=[...document.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)].map(m=>m[0].replace(/<[^>]*>/g,''));
+        if(kind==='act'){
+          assert.match(paragraphs[0],/^Акт об исполнении обязательств поДоговору|^Акт об исполнении обязательств по Договору/);
+          assert.ok(!paragraphs.includes('Акт'));
+        }else{
+          const appendix=document.slice(document.indexOf('Приложение')).replace(/<[^>]*>/g,'');
+          assert.match(appendix,/№\s*7\s+от\s+28 апреля 2026 (?:года|г\.)/,executor.kind+' '+type);
+        }
+        for(const party of [ngo,executor]){
+          const signature=G.initials(party.kind==='org'?party.signer:party.fio);
+          assert.ok(paragraphs.some(p=>p.includes(signature)&&/_{10,} \/ \S/.test(p)),kind+' '+executor.kind+' '+signature);
+        }
+        assert.ok(paragraphs.every(p=>!/_+\s*\/ {2,}/.test(p)),'no double space before signature');
+      }
+    }
+  }
+});
+
 test('Word fills approved templates and preserves styles, fonts, margins and bank header', async () => {
   for (const executor of [org,{...npd,kind:'ip',ogrn:'123456789012345'},npd]) {
     for (const type of ['supply','services','works']) {

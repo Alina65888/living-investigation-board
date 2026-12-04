@@ -1,7 +1,7 @@
-import {compactDocumentLayout} from './document-layout.js?v=91';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=92';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=91';
-import * as G from './docgen.js?v=91';
+import {projectReferenceText} from './document-library.js?v=92';
+import * as G from './docgen.js?v=92';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -193,7 +193,7 @@ function approvedContractData(deal, customer, executor) {
     customerSignerGen:`${customer.signerPositionGen||G.positionGenitive(customer.signerPosition)} ${customer.signerGen||G.fioGenitive(customer.signer,customer.signerGender||G.personGender(customer.signer))}`,
     customerBasis:customer.basis||'устава',customerTax:`${digits(customer.inn)}/ ${digits(customer.kpp)}`,
     serviceSubject:`${G.padDateDays(deal.subject).trim()}${period}`,
-    servicePeriod,appendixReference:`№ ${deal.number} ${G.longDate(deal.date).replace(/ г\.$/,' года')}`,
+    servicePeriod,appendixReference:`№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года')}`,
     npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1);`,
     npdActPayment:deal.paid
       ? `Обязательства Заказчика по ${reference}${period} выполнены в полном объеме, оплата составила: ${amount} ${tax} Оплачена Заказчиком в полном объеме;`
@@ -220,6 +220,7 @@ async function generate(kind, deal, customer, executor, buffer) {
     if (!/^word\/(document|header\d+|footer\d+)\.xml$/.test(name)) continue;
     // Fill scalar fields first so user-entered {{braces}} are never evaluated as placeholders.
     let text = decode.decode(files[name]);
+    if(name==='word/document.xml'&&(kind==='contract'||kind==='act'))text=normalizeTemplateLayout(text);
     if(!text.includes('{{')&&!text.includes('<!--items:')&&!(name==='word/document.xml'&&(kind==='contract'||kind==='act')))continue;
     const itemRows = [];
     text = text.replace(/<!--items:\d+:start-->[\s\S]*?<!--items:\d+:end-->/g, row => {
