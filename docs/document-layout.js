@@ -62,6 +62,21 @@ function addSignatureWritingLines(xml) {
  });
 }
 
+// Signature rules are ordinary-weight underscores, independent of inherited bold.
+function normalSignatureRule(p) {
+ if(!/_+\s*\/\s*\{\{executorSignature\}\}/.test(paragraphText(p)))return p;
+ return p.replace(/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g,run=>{
+  if(!/<w:t\b[^>]*>[^<]*_+/.test(run))return run;
+  const off='<w:b w:val="0"/><w:bCs w:val="0"/>';
+  const normal=props=>props.replace(/<w:b(?:Cs)?\b[^>]*\/>/g,'').replace('</w:rPr>',off+'</w:rPr>');
+  const m=run.match(/^(<w:r\b[^>]*>)(<w:rPr\b[^>]*>[\s\S]*?<\/w:rPr>|<w:rPr\b[^>]*\/>)?(<w:t\b[^>]*>)([^<]*)(<\/w:t><\/w:r>)$/);
+  if(!m)return run;
+  const [,open,props='',tag,value,end]=m;
+  const plain=props.endsWith('/>')||!props?'<w:rPr>'+off+'</w:rPr>':normal(props);
+  return value.split(/(_+)/).filter(Boolean).map(s=>open+(/^_+$/.test(s)?plain:props)+tag.replace(/\s+xml:space="[^"]*"/,'').replace(/>$/,' xml:space="preserve">')+s+end).join('');
+ });
+}
+
 // Repair only known template fields/layouts; preserve Word runs and their styles.
 export function normalizeTemplateLayout(xml) {
  xml=xml.replace(/(<w:body\b[^>]*>\s*)(<w:p\b[^>]*>[\s\S]*?<\/w:p>)\s*(<w:p\b[^>]*>[\s\S]*?<\/w:p>)/,(all,body,first,second)=>{
@@ -89,7 +104,7 @@ export function normalizeTemplateLayout(xml) {
     return open.replace(/\s+xml:space="[^"]*"/,'').replace(/>$/,' xml:space="preserve">')+value+close;
    });
   }
-  return p;
+  return normalSignatureRule(p);
  });
  return addSignatureWritingLines(alignSignatureRows(xml));
 }
