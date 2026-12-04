@@ -1,5 +1,45 @@
 const paragraphText=p=>[...p.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)].map(m=>m[1]).join('');
 
+// Positions may occupy a different number of lines. Put the signatures in a
+// shared table row below them, with one line of writing space on both sides.
+function alignSignatureRows(xml) {
+ return xml.replace(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g,row=>{
+  if((row.match(/<w:tr\b/g)||[]).length!==1||/<w:vMerge\b/.test(row))return row;
+  const cells=[...row.matchAll(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g)].map(m=>m[0]);
+  if(cells.length!==2)return row;
+  const parts=cells.map((cell,i)=>{
+   const other=cell.replace(/^<w:tc\b[^>]*>|<\/w:tc>$/g,'').replace(/<w:tcPr\b[^>]*>[\s\S]*?<\/w:tcPr>/,'').replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g,'').trim();
+   if(other)return null; // Leave custom content controls/other structures intact.
+   const paragraphs=[...cell.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)].map(m=>m[0]);
+   const at=paragraphs.findIndex(p=>paragraphText(p).includes('{{'+(i?'executor':'customer')+'Signature}}'));
+   if(at<1||/<w:tbl\b/.test(cell))return null;
+   // Only the standard position/name + signature blocks use this layout.
+   if(!paragraphs.slice(0,at).some(p=>/\{\{(?:customer|executor)(?:Position|Title)\}\}/.test(paragraphText(p))))return null;
+   return {cell,paragraphs,at};
+  });
+  if(parts.some(p=>!p))return row;
+  const opening=row.match(/^<w:tr\b[^>]*>/)[0];
+  let properties=row.match(/<w:trPr\b[^>]*>[\s\S]*?<\/w:trPr>/)?.[0]||'<w:trPr></w:trPr>';
+  properties=properties.replace(/<w:(?:trHeight|cantSplit)\b[^>]*\/>/g,'').replace('</w:trPr>','<w:cantSplit/></w:trPr>');
+  const makeCell=({cell,paragraphs,at},signature)=>{
+   let props=cell.match(/<w:tcPr\b[^>]*>[\s\S]*?<\/w:tcPr>/)?.[0]||'<w:tcPr></w:tcPr>';
+   props=props.replace(/<w:vAlign\b[^>]*\/>/g,'').replace('</w:tcPr>','<w:vAlign w:val="top"/></w:tcPr>');
+   const margin=signature?'<w:top w:w="240" w:type="dxa"/>':'<w:bottom w:w="0" w:type="dxa"/>';
+   const tag=signature?'top':'bottom';
+   if(/<w:tcMar\b[^>]*\/>/.test(props))props=props.replace(/<w:tcMar\b[^>]*\/>/,'<w:tcMar>'+margin+'</w:tcMar>');
+   else if(/<w:tcMar\b/.test(props))props=props.replace(/<w:tcMar\b[^>]*>[\s\S]*?<\/w:tcMar>/,m=>m.replace(new RegExp('<w:'+tag+'\\b[^>]*/>','g'),'').replace('</w:tcMar>',margin+'</w:tcMar>'));
+   else props=props.replace('</w:tcPr>','<w:tcMar>'+margin+'</w:tcMar></w:tcPr>');
+   const content=signature?paragraphs.slice(at):paragraphs.slice(0,at).map(p=>{
+    if(/<w:keepNext\b/.test(p))return p.replace(/<w:keepNext\b[^>]*\/>/g,'<w:keepNext/>');
+    if(/<w:pPr\b[^>]*\/>/.test(p))return p.replace(/<w:pPr\b[^>]*\/>/,'<w:pPr><w:keepNext/></w:pPr>');
+    return /<w:pPr\b/.test(p)?p.replace('</w:pPr>','<w:keepNext/></w:pPr>'):p.replace(/(<w:p\b[^>]*>)/,'$1<w:pPr><w:keepNext/></w:pPr>');
+   });
+   return cell.match(/^<w:tc\b[^>]*>/)[0]+props+content.join('')+'</w:tc>';
+  };
+  return [false,true].map(signature=>opening+properties+parts.map(p=>makeCell(p,signature)).join('')+'</w:tr>').join('');
+ });
+}
+
 // Repair only known template fields/layouts; preserve Word runs and their styles.
 export function normalizeTemplateLayout(xml) {
  xml=xml.replace(/(<w:body\b[^>]*>\s*)(<w:p\b[^>]*>[\s\S]*?<\/w:p>)\s*(<w:p\b[^>]*>[\s\S]*?<\/w:p>)/,(all,body,first,second)=>{
@@ -12,7 +52,7 @@ export function normalizeTemplateLayout(xml) {
   return body+first.replace(/<\/w:p>$/,separator+content+'</w:p>');
  });
  // The old NPD reference left a space on each side of a Word run boundary.
- return xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g,p=>{
+ xml=xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g,p=>{
   // A manual trailing line break made the two signature columns uneven.
   if(/^\{\{(?:customer|executor)Position\}\}$/.test(paragraphText(p).trim())){
    p=p.replace(/<w:br\b(?=[^>]*\/\>)(?![^>]*w:type="(?:page|column)")[^>]*\/>/g,'');
@@ -29,6 +69,7 @@ export function normalizeTemplateLayout(xml) {
   }
   return p;
  });
+ return alignSignatureRows(xml);
 }
 
 // Compact paragraph layout for contracts and acts, including user-uploaded templates.
