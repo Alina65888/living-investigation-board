@@ -1,17 +1,17 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=97';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=97';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=97';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=98';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=98';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=98';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=97';
-import * as G from './docgen.js?v=97';
-import * as PP from './payment-orders.js?v=97';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=97';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=97';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=98';
+import * as G from './docgen.js?v=98';
+import * as PP from './payment-orders.js?v=98';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=98';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=98';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=97';
-import {seedPearlBudget} from './pearl-budget.js?v=97';
-import {renderProjectBudget} from './project-budget-ui.js?v=97';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=97';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=98';
+import {seedPearlBudget} from './pearl-budget.js?v=98';
+import {renderProjectBudget} from './project-budget-ui.js?v=98';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=98';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -461,7 +461,7 @@ export function createDocumentsUI(ctx){
       const canUseDrive=hosted && folder?.organization==='МАНТ';
       const output=main.querySelector('[data-out]');
       const linked=contractLink(d.id);
-      const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(linked.message||'Изменения сохраняются в этот Google Документ автоматически.')}</p><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
+      const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(linked.message||'Изменения сохраняются в этот Google Документ автоматически.')}</p><button type="button" class="btn" data-refresh-contract>Обновить оформление на Google Диске</button><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
       if (set.length && c) {
         const documents=set.filter(doc=>doc.id!=='contract'||!issue);
         output.innerHTML=(issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
@@ -487,6 +487,21 @@ export function createDocumentsUI(ctx){
         output.prepend(archive);
         archive.querySelector('input').onchange=ev=>{d.archiveFolderName=ev.target.value.trim();persist();archive.querySelector('p').textContent=[projectDocumentYear(d),...archivePath(d,e,contractLink(d.id)?.archiveName)].join(' → ');};
       }
+      const refreshButton=output.querySelector('[data-refresh-contract]');
+      if(refreshButton)refreshButton.onclick=async()=>{
+        if(!confirm('Заменить содержимое и оформление связанного договора актуальным шаблоном? Ссылка останется прежней. Подписанные документы обновлять нельзя.'))return;
+        refreshButton.disabled=true;
+        try{
+          await flush();
+          if(!c||!e||issue)throw Error('Проверьте готовность договора.');
+          const entry=data.templates?.[G.templateName('contract',d,e)];
+          const blob=await G.contractDocx({...d,projectInfo:fileProject(d)},c,e,entry?templateBytes(entry):undefined);
+          const projection=await contractParagraphs(blob);
+          const result=await saveToDrive(blob,documentFilename('contract',d,e,fileProject(d)),d.folderId,projectDocumentYear(d),{deal:d.id,kind:'contract',revision:currentDocsRevision(),refreshFormatting:true,file:linked.file,...projection});
+          if(!result.id||!result.contractLinks)throw Error('Сервер не подтвердил обновление.');
+          rememberContractLinks(result.contractLinks);ctx.toast('Оформление договора обновлено. Ссылка сохранена.');changed(false);
+        }catch(err){ctx.toast(err.message);}finally{refreshButton.disabled=false;}
+      };
       for(const action of ['link','unlink']){
         const button=output.querySelector('[data-'+action+'-contract]');
         if(button)button.onclick=async()=>{

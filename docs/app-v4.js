@@ -1,17 +1,17 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=97';
-import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=97';
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=97';
-import {bindDraft,draftKey} from './drafts.js?v=97';
-import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=97';
-import {createWorkflow} from './task-workflow.js?v=97';
-import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=97';
-import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=97';
-import {createTeamUI} from './team-ui.js?v=97'
-import {authGate,openAccount} from './auth-ui.js?v=97'
-import {createDocumentsUI} from './documents.js?v=97';
-import {HQView} from './hq.js?v=97'
-import {LINKS} from './corkboard.js?v=97';
-import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=97';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=98';
+import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=98';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=98';
+import {bindDraft,draftKey} from './drafts.js?v=98';
+import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=98';
+import {createWorkflow} from './task-workflow.js?v=98';
+import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=98';
+import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=98';
+import {createTeamUI} from './team-ui.js?v=98'
+import {authGate,openAccount} from './auth-ui.js?v=98'
+import {createDocumentsUI} from './documents.js?v=98';
+import {HQView} from './hq.js?v=98'
+import {LINKS} from './corkboard.js?v=98';
+import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=98';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
 const STATUS=[['planned','Запланирована'],['doing','В работе'],['blocked','Заблокирована'],['approval','На проверке'],['done','Готово']];
