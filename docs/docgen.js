@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=88';
+import {projectReferenceText} from './document-library.js?v=89';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -252,7 +252,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=88';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=89';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------
