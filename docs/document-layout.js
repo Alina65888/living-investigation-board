@@ -1,7 +1,7 @@
 const paragraphText=p=>[...p.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)].map(m=>m[1]).join('');
 
 // Positions may occupy a different number of lines. Put the signatures in a
-// shared table row below them, with one line of writing space on both sides.
+// shared table row below them. Actual blank lines are added separately.
 function alignSignatureRows(xml) {
  return xml.replace(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g,row=>{
   if((row.match(/<w:tr\b/g)||[]).length!==1||/<w:vMerge\b/.test(row))return row;
@@ -24,7 +24,7 @@ function alignSignatureRows(xml) {
   const makeCell=({cell,paragraphs,at},signature)=>{
    let props=cell.match(/<w:tcPr\b[^>]*>[\s\S]*?<\/w:tcPr>/)?.[0]||'<w:tcPr></w:tcPr>';
    props=props.replace(/<w:vAlign\b[^>]*\/>/g,'').replace('</w:tcPr>','<w:vAlign w:val="top"/></w:tcPr>');
-   const margin=signature?'<w:top w:w="240" w:type="dxa"/>':'<w:bottom w:w="0" w:type="dxa"/>';
+   const margin=signature?'<w:top w:w="0" w:type="dxa"/>':'<w:bottom w:w="0" w:type="dxa"/>';
    const tag=signature?'top':'bottom';
    if(/<w:tcMar\b[^>]*\/>/.test(props))props=props.replace(/<w:tcMar\b[^>]*\/>/,'<w:tcMar>'+margin+'</w:tcMar>');
    else if(/<w:tcMar\b/.test(props))props=props.replace(/<w:tcMar\b[^>]*>[\s\S]*?<\/w:tcMar>/,m=>m.replace(new RegExp('<w:'+tag+'\\b[^>]*/>','g'),'').replace('</w:tcMar>',margin+'</w:tcMar>'));
@@ -37,6 +37,28 @@ function alignSignatureRows(xml) {
    return cell.match(/^<w:tc\b[^>]*>/)[0]+props+content.join('')+'</w:tc>';
   };
   return [false,true].map(signature=>opening+properties+parts.map(p=>makeCell(p,signature)).join('')+'</w:tr>').join('');
+ });
+}
+
+// Use a real blank text line, not cell padding: keep it in Word and when the
+// document is converted to Google Docs. This also repairs already split rows.
+function addSignatureWritingLines(xml) {
+ return xml.replace(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g,row=>{
+  if((row.match(/<w:tr\b/g)||[]).length!==1)return row;
+  const cells=[...row.matchAll(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g)].map(m=>m[0]);
+  if(cells.length!==2||!cells.every((cell,i)=>{
+   const first=cell.match(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/)?.[0]||'';
+   return paragraphText(first).includes('{{'+(i?'executor':'customer')+'Signature}}');
+  }))return row;
+  return row.replace(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g,cell=>{
+   cell=cell.replace(/<w:tcMar\b[^>]*>[\s\S]*?<\/w:tcMar>/,m=>m.replace(/<w:top\b[^>]*\/>/,'<w:top w:w="0" w:type="dxa"/>'));
+   return cell.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/,p=>{
+    const textAt=p.search(/<w:t\b/);
+    if(/<w:br\s*\/>/.test(p.slice(0,textAt)))return p;
+    const line='<w:r><w:br/></w:r>';
+    return p.replace(/^(<w:p\b[^>]*>)(<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>|<w:pPr\b[^>]*\/>)?/,(all)=>all+line);
+   });
+  });
  });
 }
 
@@ -53,7 +75,7 @@ export function normalizeTemplateLayout(xml) {
  });
  // The old NPD reference left a space on each side of a Word run boundary.
  xml=xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g,p=>{
-  // A manual trailing line break made the two signature columns uneven.
+  // Move the old position break to the shared signature row on both sides.
   if(/^\{\{(?:customer|executor)Position\}\}$/.test(paragraphText(p).trim())){
    p=p.replace(/<w:br\b(?=[^>]*\/\>)(?![^>]*w:type="(?:page|column)")[^>]*\/>/g,'');
   }
@@ -69,7 +91,7 @@ export function normalizeTemplateLayout(xml) {
   }
   return p;
  });
- return alignSignatureRows(xml);
+ return addSignatureWritingLines(alignSignatureRows(xml));
 }
 
 // Compact paragraph layout for contracts and acts, including user-uploaded templates.
