@@ -1,6 +1,6 @@
-import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=90';
-import {projectCode,dealYear} from './document-library.js?v=90';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=90';
+import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=91';
+import {projectCode,dealYear} from './document-library.js?v=91';
+import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=91';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -24,15 +24,25 @@ export function contractNumberTaken(deal,deals){
  return deals.some(d=>d.id!==deal.id&&d.folderId===deal.folderId&&dealYear(d)===dealYear(deal)&&key(d.number)===key(deal.number));
 }
 export const projectDocumentYear=deal=>deal.projectBinding?.folderId&&deal.projectBinding.folderId===deal.folderId?deal.projectBinding.year:dealYear(deal);
-export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
+function serviceSubject(deal,folder,year,deduplicate=true){
  const base=serviceSubjectFromItems(deal.items||[]),name=contractProjectName(projectCard(folder,year));
  if(!base)return '';
  const title=clean(folder?.name),projectName=name||title;
  if(!projectName||base.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru')))return base;
+ // A role and the annual card can both end/start with «проекта».
+ // Join the common project phrase once without changing specification names.
+ if(deduplicate&&(!name||/^проекта(?:\s|$)/iu.test(name))){
+  const forms=(deal.items||[]).map(item=>serviceSubjectFromItems([item])).filter(Boolean);
+  const roles=forms.map(form=>form.replace(/\s+проекта[.\s]*$/iu,''));
+  if(roles.some((role,i)=>role!==forms[i]))return roles.join(', ')+' '+(name||'проекта «'+title+'»');
+ }
  return name?base+' '+name:base+' в рамках проекта «'+title+'»';
 }
-function proposedSubject(deal,folder,year){
- if(deal.type==='services')return projectServiceSubject(deal,folder,year);
+export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
+ return serviceSubject(deal,folder,year);
+}
+function proposedSubject(deal,folder,year,deduplicate=true){
+ if(deal.type==='services')return serviceSubject(deal,folder,year,deduplicate);
  const base=(deal.items||[]).map(i=>clean(i.name)).filter(Boolean).join(', ');
  return base&&folder?.name?base+' для проекта «'+folder.name+'»':base;
 }
@@ -54,8 +64,9 @@ export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(
  if(!deal.number){deal.number=nextContractNumber(deal,deals,folder);(deal.projectDefaults??={}).number=deal.number;}
  const subject=proposedSubject(deal,folder,year),oldFolderView={...oldFolder,name:old.name||oldFolder?.name,profiles:{[year]:old}};
  const oldSubject=proposedSubject(deal,oldFolderView,year),bare=(deal.items||[]).map(i=>clean(i.name)).filter(Boolean).join(', ');
- if(!deal.projectOverrides?.subject&&subject&&(!deal.subject||deal.subject===deal.projectDefaults?.subject||deal.subject===oldSubject||deal.subject===bare)){
-  setLinked(deal,'subject',subject,{oldValue:oldSubject});
+ const legacySubject=proposedSubject(deal,oldFolderView,year,false);
+ if(!deal.projectOverrides?.subject&&subject&&(!deal.subject||deal.subject===deal.projectDefaults?.subject||deal.subject===oldSubject||deal.subject===legacySubject||deal.subject===bare)){
+  setLinked(deal,'subject',subject,{oldValue:deal.subject===legacySubject?legacySubject:oldSubject});
  }
  // Update only an exact project phrase inside a customized description; keep its own wording.
  else if(deal.subject){
