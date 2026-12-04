@@ -1,4 +1,4 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=95';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=97';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
 import {projectReferenceText} from './document-library.js?v=95';
 import * as G from './docgen.js?v=95';
@@ -108,9 +108,9 @@ function dataFor(deal, customer, executor) {
     businessSubject: G.padDateDays(deal.subject).trim()+(businessPeriod?' в период '+businessPeriod:''),
     priceLead: `3.1. Стоимость ${t.objGen.toLowerCase()} по настоящему договору составляет: `,
     amountWithWords: G.amountWithWords(total), vatLine: G.vatLine(total, executor),
-    appendixContract: `к Договору ${t.title}`, appendixReference: `№ ${deal.number} от ${G.longDate(deal.date)}`,
+    appendixContract: `к Договору ${t.title}`, appendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ (года|г\.)$/, '\u00a0$1')}`,
     itemGroup: deal.itemGroup || 'Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств',
-    businessAppendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года')}`,
+    businessAppendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года').replace(/ (года|г\.)$/, '\u00a0$1')}`,
     contractNumber: deal.number, contractDateYear: G.longDate(deal.date).replace(/ г\.$/,' года'),
     businessDeadline: deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : deal.period ? `${t.term}: ${G.padDateDays(deal.period)}` : '',
     totalLabel: G.vatPayer(executor) ? 'ИТОГО с НДС:' : executor.kind === 'npd' ? 'ИТОГО:' : 'ИТОГО без НДС:', total: G.money(total),
@@ -193,7 +193,7 @@ function approvedContractData(deal, customer, executor) {
     customerSignerGen:`${customer.signerPositionGen||G.positionGenitive(customer.signerPosition)} ${customer.signerGen||G.fioGenitive(customer.signer,customer.signerGender||G.personGender(customer.signer))}`,
     customerBasis:customer.basis||'устава',customerTax:`${digits(customer.inn)}/ ${digits(customer.kpp)}`,
     serviceSubject:`${G.padDateDays(deal.subject).trim()}${period}`,
-    servicePeriod,appendixReference:`№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года')}`,
+    servicePeriod,appendixReference:`№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года').replace(/ (года|г\.)$/, '\u00a0$1')}`,
     npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1);`,
     npdActPayment:deal.paid
       ? `Обязательства Заказчика по ${reference}${period} выполнены в полном объеме, оплата составила: ${amount} ${tax} Оплачена Заказчиком в полном объеме;`

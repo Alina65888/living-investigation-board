@@ -108,6 +108,10 @@ export function normalizeTemplateLayout(xml) {
     return open.replace(/\s+xml:space="[^"]*"/,'').replace(/>$/,' xml:space="preserve">')+value+close;
    });
   }
+  // Appendix reference is right-aligned across the full text width.
+  if(/\{\{(?:businessAppendixReference|appendixReference)\}\}/.test(paragraphText(p))){
+   p=p.replace(/<w:ind\b[^>]*\/>/g,'<w:ind w:left="0" w:right="0" w:firstLine="0"/>');
+  }
   return normalSignatureRule(p);
  });
  return addSignatureWritingLines(alignSignatureRows(xml));
