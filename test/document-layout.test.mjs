@@ -41,11 +41,23 @@ test('both signature lines occupy one shared row after a full line of writing sp
  assert.equal(rows.length,2);
  assert.match(rows[0],/customerPosition/);assert.match(rows[0],/executorPosition/);assert.doesNotMatch(rows[0],/Signature/);
  assert.match(rows[1],/customerSignature/);assert.match(rows[1],/executorSignature/);assert.doesNotMatch(rows[1],/Position/);
- assert.equal((rows[1].match(/<w:top w:w="240" w:type="dxa"\/>/g)||[]).length,2);
+ assert.equal((rows[1].match(/<w:top w:w="0" w:type="dxa"\/>/g)||[]).length,2);
+ assert.equal((rows[1].match(/<w:r><w:br\/><\/w:r>/g)||[]).length,2,'each signature has an actual blank line, not cell padding');
  assert.equal((rows[1].match(/<w:vAlign w:val="top"\/>/g)||[]).length,2);
  assert.equal((fixed.match(/<w:gridSpan w:val="2"\/>/g)||[]).length,4);
  assert.doesNotMatch(fixed,/hRule="exact"/);assert.match(rows[0],/<w:keepNext\/>/);
  assert.equal(compactDocumentLayout(normalizeTemplateLayout(fixed)),fixed);
  const filled=fixed.replace('{{customerPosition}}','Председатель совета').replace('{{executorPosition}}','Директор по подготовке и реализации культурных и образовательных проектов региона');
  assert.equal((filled.match(/<w:tr>/g)||[]).length,2,'long positions expand the shared upper row, never one signature cell');
+});
+
+test('old cell-padding signature rows gain a real blank line on each side',()=>{
+ const cell=side=>'<w:tc><w:tcPr><w:tcMar><w:top w:w="240" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:t>___________ / {{'+side+'Signature}}</w:t></w:r></w:p></w:tc>';
+ const xml='<w:tbl><w:tr>'+cell('customer')+cell('executor')+'</w:tr></w:tbl>';
+ const fixed=compactDocumentLayout(normalizeTemplateLayout(xml));
+ assert.doesNotMatch(fixed,/w:top w:w="240"/);
+ assert.equal((fixed.match(/<\/w:pPr><w:r><w:br\/><\/w:r><w:r><w:t\b/g)||[]).length,2);
+ assert.equal(compactDocumentLayout(normalizeTemplateLayout(fixed)),fixed);
+ const filled=fixed.replace('{{customerSignature}}','А. И. Петрова').replace('{{executorSignature}}','П. С. Иванов');
+ assert.equal((compactDocumentLayout(filled).match(/<w:br\/>/g)||[]).length,2,'compacting after filling preserves the writing lines');
 });
