@@ -57,3 +57,17 @@ test('renaming a project updates its exact phrase in custom text without replaci
  f.name='Фестиваль народов';f.profiles[2026].contractName='фестиваля народов';synchronizeProjectDocuments(data);
  assert.equal(d.subject,'руководителя проекта фестиваля народов');assert.equal(custom.subtitle,'Особая смета: Фестиваль народов, этап 2');assert.equal(custom.registryTitle,'Отчет по Фестиваль народов');assert.equal(auto.subtitle,'на реализацию проекта «Фестиваль народов» в 2026 году');assert.equal(synchronizeProjectDocuments(data),false);
 });
+
+test('trainer estimate position populates an existing empty contract and keeps manual edits',()=>{
+ const f={id:'pearl',name:'Жемчужина мира',code:'ЖМ',profiles:{2026:{}}};
+ const d={id:'trainer',folderId:'pearl',type:'services',date:'2026-03-01',number:'03-26/ЖМ',subject:'',items:[{name:'Тренер по дефиле и сценическому движению'}]};
+ applyProjectDefaults(d,f,[d]);
+ assert.equal(d.subject,'тренера по дефиле и сценическому движению в рамках проекта «Жемчужина мира»');
+ assert.equal(d.number,'03-26/ЖМ');
+ d.items[0].name='Фотограф';applyProjectDefaults(d,f,[d]);
+ assert.equal(d.subject,'фотографа в рамках проекта «Жемчужина мира»');
+ d.subject='Согласованный вручную предмет';d.projectOverrides={subject:true};applyProjectDefaults(d,f,[d]);
+ assert.equal(d.subject,'Согласованный вручную предмет');
+ d.items[0].contractName='фотографа в рамках проекта «Жемчужина мира»';
+ assert.equal(projectServiceSubject(d,f),d.items[0].contractName);
+});

@@ -1,6 +1,6 @@
-import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=89';
-import {fillPaymentXls} from './payment-xls.js?v=89';
-import {supplyPaymentSubject} from './payment-subject.js?v=89';
+import {sumItems,numberWords,plural,shortDate,partyTitle,partyShortTitle,checkParty,vatPayer} from './docgen.js?v=90';
+import {fillPaymentXls} from './payment-xls.js?v=90';
+import {supplyPaymentSubject} from './payment-subject.js?v=90';
 const text=v=>String(v??'').trim(),digits=v=>text(v).replace(/\s/g,''),blank=v=>v===undefined||v===null||v==='';
 export const paymentVariant=p=>p?.kind==='npd'?'npd':['org','ip'].includes(p?.kind)?'business':null;
 export const paymentBasis=(d,e)=>d.paymentBasis||(e?.kind==='npd'?'contract':'invoice');

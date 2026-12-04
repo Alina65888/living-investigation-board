@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=89';
+import {projectReferenceText} from './document-library.js?v=90';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -139,7 +139,7 @@ export const partyShortTitle = p => p.kind === 'org'
 
 // Suggestions are intentionally limited to recognised roles/actions. Unknown
 // wording is left for the user instead of being declined by a blanket suffix rule.
-const SERVICE_FORMS = {руководитель:'руководителя',координатор:'координатора',куратор:'куратора',администратор:'администратора',организатор:'организатора',ведущий:'ведущего',ведущая:'ведущей',фотограф:'фотографа',видеограф:'видеографа',оператор:'оператора',дизайнер:'дизайнера',редактор:'редактора',корректор:'корректора',переводчик:'переводчика',модератор:'модератора',режиссер:'режиссера',режиссёр:'режиссера',звукорежиссер:'звукорежиссера',звукорежиссёр:'звукорежиссера',аренда:'аренды',организация:'организации',проведение:'проведения',изготовление:'изготовления',разработка:'разработки',оформление:'оформления',сопровождение:'сопровождения',доставка:'доставки',монтаж:'монтажа',печать:'печати'};
+const SERVICE_FORMS = {тренер:'тренера',руководитель:'руководителя',координатор:'координатора',куратор:'куратора',администратор:'администратора',организатор:'организатора',ведущий:'ведущего',ведущая:'ведущей',фотограф:'фотографа',видеограф:'видеографа',оператор:'оператора',дизайнер:'дизайнера',редактор:'редактора',корректор:'корректора',переводчик:'переводчика',модератор:'модератора',режиссер:'режиссера',режиссёр:'режиссера',звукорежиссер:'звукорежиссера',звукорежиссёр:'звукорежиссера',аренда:'аренды',организация:'организации',проведение:'проведения',изготовление:'изготовления',разработка:'разработки',оформление:'оформления',сопровождение:'сопровождения',доставка:'доставки',монтаж:'монтажа',печать:'печати'};
 export function serviceForm(name) {
   const value = String(name || '').trim();
   const match = value.match(/^([а-яё]+)([\s\S]*)$/i);
@@ -252,7 +252,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=89';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=90';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------

@@ -1,6 +1,6 @@
-import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=89';
-import {projectCode,dealYear} from './document-library.js?v=89';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=89';
+import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=90';
+import {projectCode,dealYear} from './document-library.js?v=90';
+import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=90';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -26,7 +26,10 @@ export function contractNumberTaken(deal,deals){
 export const projectDocumentYear=deal=>deal.projectBinding?.folderId&&deal.projectBinding.folderId===deal.folderId?deal.projectBinding.year:dealYear(deal);
 export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
  const base=serviceSubjectFromItems(deal.items||[]),name=contractProjectName(projectCard(folder,year));
- return base&&name&&!base.toLocaleLowerCase('ru').includes(name.toLocaleLowerCase('ru'))?base+' '+name:base;
+ if(!base)return '';
+ const title=clean(folder?.name),projectName=name||title;
+ if(!projectName||base.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru')))return base;
+ return name?base+' '+name:base+' в рамках проекта «'+title+'»';
 }
 function proposedSubject(deal,folder,year){
  if(deal.type==='services')return projectServiceSubject(deal,folder,year);
