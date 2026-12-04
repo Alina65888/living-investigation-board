@@ -37,7 +37,8 @@ function dc_child(string $parent,string $name): string {
     if($name===''||strlen($name)>650||preg_match('/[\x00-\x1f]/',$name))fail(400,'Проверьте название папки контрагента.');
     $escaped=str_replace(["\\","'"],["\\\\","\\'"],$name);
     $q="'$parent' in parents and trashed=false and mimeType='application/vnd.google-apps.folder' and name='$escaped'";
-    $found=gd_api('files',['q'=>$q,'fields'=>'nextPageToken,files(id,capabilities(canAddChildren))','pageSize'=>2,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
+    $found=gd_api('files',['q'=>$q,'fields'=>'nextPageToken,incompleteSearch,files(id,capabilities(canAddChildren))','pageSize'=>2,'supportsAllDrives'=>'true','includeItemsFromAllDrives'=>'true']);
+    if(!empty($found['incompleteSearch']))fail(503,'Google ещё не завершил поиск папки. Повторите сохранение.');
     if(count($found['files']??[])>1||!empty($found['nextPageToken']))fail(409,'На Диске несколько папок «'.$name.'» в одном месте. Дайте нужной папке уникальное название.');
     if($f=$found['files'][0]??null){
         if(empty($f['capabilities']['canAddChildren']))fail(403,'Нет права добавлять документы в папку «'.$name.'».');
@@ -59,9 +60,11 @@ function dc_destination(object $deal,object $party,string $yearFolder,array $pat
     if($override!==''&&$override!==$leaf)fail(409,'Название папки изменилось. Обновите страницу.');
     $parent=$personal?dc_child($yearFolder,'СЗН'):$yearFolder;
     if(($bound['parent']??'')===$parent&&($bound['party']??'')===$party->id&&($bound['override']??'')===$override){
-        $existing=gd_folder($bound['folder']);
+        $existing=gd_live_meta($bound['folder']);
+        if($existing&&($existing['mimeType']??'')==='application/vnd.google-apps.folder'){
         if(!in_array($parent,$existing['parents']??[],true)||empty($existing['capabilities']['canAddChildren']))fail(409,'Папка комплекта перемещена или недоступна. Проверьте её на Диске.');
         return $existing['id'];
+        }
     }
     $folder=dc_child($parent,$leaf);
     gd_put($key,['folder'=>$folder,'parent'=>$parent,'party'=>$party->id,'override'=>$override]);

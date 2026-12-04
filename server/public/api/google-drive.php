@@ -85,6 +85,15 @@ function gd_id(string $id): string {
     if (!preg_match('/^[A-Za-z0-9_-]{10,200}$/', $id)) fail(400, 'Укажите ссылку на папку Google Диска.');
     return $id;
 }
+// A missing or trashed archive item is recoverable; other API errors are not.
+function gd_live_meta(string $id): ?array {
+    $id=gd_id($id);
+    $url='https://www.googleapis.com/drive/v3/files/'.$id.'?'.http_build_query(['fields'=>'id,name,mimeType,parents,trashed,capabilities(canAddChildren)','supportsAllDrives'=>'true']);
+    [$status,,$body]=gd_request($url,'GET',null,['Authorization: Bearer '.gd_token()]);
+    if($status===404)return null;
+    $f=gd_response($url,$status,$body);
+    return !empty($f['trashed'])?null:$f;
+}
 function gd_folder(string $id): array {
     $id = gd_id($id);
     $f = gd_api('files/' . $id, ['fields' => 'id,name,mimeType,parents,trashed,capabilities(canAddChildren)', 'supportsAllDrives' => 'true']);
@@ -236,7 +245,10 @@ function gd_handle_locked(string $path, string $method, array $me): void {
                 if($ext!=='docx')fail(400,'Нужен договор Word.');
                 $source=dc_paragraphs($b->paragraphs??null);
                 $link=gd_get(dc_key($deal->id));
-                if($link)send_json(['id'=>$link['file'],'contractLinks'=>dc_links()]);
+                if($link){
+                    if(gd_live_meta($link['file']))send_json(['id'=>$link['file'],'contractLinks'=>dc_links()]);
+                    q('DELETE FROM google_drive_state WHERE k=?',[dc_key($deal->id)]);
+                }
             }
             $target=dc_destination($deal,$party,$target,$b->path??[]);
         }
@@ -251,7 +263,13 @@ function gd_handle_locked(string $path, string $method, array $me): void {
             $meta['mimeType']=DC_NATIVE;
             $key='contract-create:'.hash('sha256',$deal->id);
             $pending=gd_get($key);
-            if(!$file&&!empty($pending['file']))$file=['id'=>$pending['file']];
+            if(!$file&&!empty($pending['file'])){
+                if(gd_live_meta($pending['file']))$file=['id'=>$pending['file']];
+                else{q('DELETE FROM google_drive_state WHERE k=?',[$key]);$pending=[];}
+            }
+            if(!$file&&!empty($pending['session'])&&($pending['parent']??'')!==$target&&!gd_live_meta($pending['parent'])){
+                q('DELETE FROM google_drive_state WHERE k=?',[$key]);$pending=[];
+            }
             if(!$file){
                 $file=gd_upload_contract($key,$pending,$meta,$raw,$types[$ext],$source,$b->rows??[],$name);
                 $pending=gd_get($key);

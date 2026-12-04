@@ -16,9 +16,13 @@ function gd_http(string $url,string $method,?string $body,array $headers):array{
     $GLOBALS['folders'][$id]=$meta+['id'=>$id,'capabilities'=>['canAddChildren'=>true]];
     return ['id'=>$id];
 }
+function gd_live_meta(string $id):?array{
+    $f=$GLOBALS['folders'][$id]??null;
+    return !$f||!empty($f['trashed'])?null:$f+['mimeType'=>'application/vnd.google-apps.folder'];
+}
 function gd_folder(string $id):array{return $GLOBALS['folders'][$id];}
 function gd_api(string $path,array $args):array{
-    $found=[];foreach($GLOBALS['folders'] as $f)if(str_contains($args['q'],"'".$f['parents'][0]."' in parents")&&str_contains($args['q'],"name='".$f['name']."'"))$found[]=$f;
+    $found=[];foreach($GLOBALS['folders'] as $f)if(empty($f['trashed'])&&str_contains($args['q'],"'".$f['parents'][0]."' in parents")&&str_contains($args['q'],"name='".$f['name']."'"))$found[]=$f;
     return ['files'=>$found];
 }
 function bs_docs_api(string $file,array $batch):array{
@@ -72,6 +76,10 @@ $deal=(object)['id'=>'d2','archiveFolderName'=>'Поставщик (услуги
 $dest=dc_destination($deal,$business,'annual',['Поставщик (услуги)']);
 ok($folders[$dest]['parents']===['annual'],'business direct in year');
 ok(dc_child('annual','Поставщик (услуги)')===$dest,'existing custom folder reused');
+$folders[$dest]['trashed']=true;
+$replacement=dc_destination($deal,$business,'annual',['Поставщик (услуги)']);
+ok($replacement!==$dest,'trashed folder is replaced');
+ok(dc_destination($deal,$business,'annual',['Поставщик (услуги)'])===$replacement,'replacement reused');
 echo "Annual folder, organizations and numbered self-employed folders passed.\n";
 function bs_key(string $id):string{return 'budget:'.hash('sha256',$id);}
 function q(string $sql,array $args):void{
