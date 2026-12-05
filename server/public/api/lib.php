@@ -9,6 +9,7 @@ require_once __DIR__ . '/letters.php';
 require_once __DIR__ . '/google-drive.php';
 require_once __DIR__ . '/festival-diploma.php';
 require_once __DIR__ . '/document-payments.php';
+require_once __DIR__ . '/document-errors.php';
 
 const SESSION_DAYS = 30;
 const MAX_FILE = 10 * 1024 * 1024;
@@ -94,6 +95,10 @@ function migrate(PDO $pdo): void
         "workspace (id INT PRIMARY KEY, data $long, revision INT NOT NULL)",
         // Contract-generator cards (bank details, passports): kept apart from the workspace, admins only.
         "docs (id INT PRIMARY KEY, data $long, revision INT NOT NULL)",
+        "document_errors (id VARCHAR(36) PRIMARY KEY, kind VARCHAR(16) NOT NULL, category VARCHAR(16) NOT NULL,
+            field_name VARCHAR(120) NOT NULL, before_text TEXT NOT NULL, after_text TEXT NOT NULL, note TEXT NOT NULL,
+            deal_id VARCHAR(128) NOT NULL, template_key VARCHAR(64) NOT NULL, template_version VARCHAR(100) NOT NULL,
+            created_by VARCHAR(200) NOT NULL, created_at VARCHAR(40) NOT NULL, status VARCHAR(16) NOT NULL)",
         "problems (id VARCHAR(64) PRIMARY KEY, title VARCHAR(400) NOT NULL, detail TEXT, task_id VARCHAR(128), author VARCHAR(191) NOT NULL, status VARCHAR(20) NOT NULL, response TEXT, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL)",
         "problem_requests (problem_id VARCHAR(64) PRIMARY KEY, reason VARCHAR(30) NOT NULL, proposed_date VARCHAR(10), original_due VARCHAR(10), decision VARCHAR(20))",
         "problem_reads (problem_id VARCHAR(64) NOT NULL, email VARCHAR(191) NOT NULL, response_version VARCHAR(64) NOT NULL, PRIMARY KEY (problem_id,email))",
@@ -471,6 +476,8 @@ function handle_api(string $path, string $method, array $me): void
         flush_notes($notes);
         send_json(['revision' => $rev, 'data' => $data]);
     }
+
+    if ($path === '/api/docs/errors') handle_document_errors($method, $me);
 
     if ($path === '/api/docs/payment-check' && $method === 'POST') {
         require_admin($me);$body=read_json();$r=one('SELECT data,revision FROM docs WHERE id=1');
