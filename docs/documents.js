@@ -6,6 +6,7 @@ import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,s
 import * as G from './docgen.js?v=98';
 import * as PP from './payment-orders.js?v=98';
 import {renderTemplateManager,templateBytes} from './template-editor.js?v=98';
+import {openDocumentErrorForm,renderDocumentErrors} from './document-errors.js?v=98';
 import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=98';
 
 import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=98';
@@ -15,6 +16,7 @@ import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssu
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
+const release=new URL(import.meta.url).searchParams.get('v')||'локальная сборка';
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 const TYPE_HINT={services:'результат — само действие: ведущий, аренда, логистика, консультация',works:'результат — созданная вещь или итог работы: изготовление, ремонт, монтаж',supply:'готовый товар: цветы, наборы, сувениры, канцелярия'};
 const KIND_HINT={org:'ООО, НКО, общественная организация — ИНН из 10 цифр',ip:'индивидуальный предприниматель — ИНН из 12 цифр и ОГРНИП',npd:'самозанятый — договор, акт и чек из «Мой налог», без счёта и УПД',person:'физлицо без статуса ИП или СЗН — договор ГПХ, спецификация и акт'};
@@ -235,7 +237,7 @@ export function createDocumentsUI(ctx){
   }
   function route(){ctx.routeChanged?.();}
   function writeRoute(q){if(folderId)q.set('folder',folderId);if(folderYear)q.set('year',folderYear);if(folderOrg)q.set('docsOrg',folderOrg);if(tab!=='deals')q.set('docsTab',tab);if(editing){q.set(editing.kind,editing.id);if(editing.returnTo)q.set('returnTo',editing.returnTo);if(editing.step)q.set('step',editing.step);if(editing.view)q.set('docMode',editing.view);}}
-  function restoreRoute(q){folderId=q.get('folder')||'';folderYear=q.get('year')||'';folderOrg=q.get('docsOrg')||'';tab=['parties','templates'].includes(q.get('docsTab'))?q.get('docsTab'):'deals';editing=q.get('estimate')?{kind:'estimate',id:q.get('estimate'),view:q.get('docMode')==='register'?'register':'estimate'}:q.get('party')?{kind:'party',id:q.get('party'),returnTo:q.get('returnTo')||''}:q.get('deal')?{kind:'deal',id:q.get('deal'),step:Math.min(3,Math.max(1,+q.get('step')||1))}:null;}
+  function restoreRoute(q){folderId=q.get('folder')||'';folderYear=q.get('year')||'';folderOrg=q.get('docsOrg')||'';tab=['parties','templates','errors'].includes(q.get('docsTab'))?q.get('docsTab'):'deals';editing=q.get('estimate')?{kind:'estimate',id:q.get('estimate'),view:q.get('docMode')==='register'?'register':'estimate'}:q.get('party')?{kind:'party',id:q.get('party'),returnTo:q.get('returnTo')||''}:q.get('deal')?{kind:'deal',id:q.get('deal'),step:Math.min(3,Math.max(1,+q.get('step')||1))}:null;}
   function newDeal(task){
     const projectId=task?.projectId||(!['all','inbox'].includes(currentProject())?currentProject():'');
     const linkedFolder=data.folders.find(f=>f.workspaceProjectId===projectId&&projectId);
@@ -264,8 +266,9 @@ export function createDocumentsUI(ctx){
     if(editing?.kind==='party')return renderParty(main,editing.id);
     route();
     const projectName=tab==='deals'&&(data.folders.find(f=>f.id===folderId)?.name||(folderId==='unfiled'?'Без папки':''));
+    if(tab==='errors')return renderDocumentErrors(main,{toast:ctx.toast,back:()=>{tab='deals';render(main);}});
     if(tab==='templates')return renderTemplateManager(main,{data,toast:ctx.toast,back:()=>{tab='deals';render(main);},save:updateTemplates});
-    main.innerHTML=`<div class="main-scroll docs-page">${folderId&&tab==='deals'?'<nav class="return-bar" aria-label="Навигация по документам"><button type="button" class="btn return-link" data-folder="">К списку проектов</button></nav>':''}<div class="page-head"><div><div class="eyebrow">${projectName?'Документы проекта':'Договоры · счета · акты · УПД'}</div><h1>${esc(tab==='parties'?'Организации и контрагенты':projectName||'Документы')}</h1>${!['all','inbox'].includes(currentProject())?`<p>${esc(workspace().projects.find(p=>p.id===currentProject())?.name||'Проект')} · <button class="link" data-all-docs>Все документы</button></p>`:''}${tab==='deals'&&!projectName?'<p>Выберите проект, чтобы открыть его смету и договоры.</p>':''}</div><div class="docs-buttons"><button class="btn" data-open-drive>Google Диск</button><button class="btn" data-open-templates>Шаблоны</button><button class="btn primary" data-new-deal >Создать документы</button></div></div>${loadError?`<div class="docs-warn">${esc(loadError)}</div>`:''}<div class="docs-tabs" role="group" aria-label="Раздел документов"><button class="${tab==='deals'?'active':''}" aria-pressed="${tab==='deals'}" data-tab="deals">Проекты и документы</button><button class="${tab==='parties'?'active':''}" aria-pressed="${tab==='parties'}" data-tab="parties">Организации и контрагенты <span>${parties().length}</span></button></div>${tab==='deals'?folderList()+estimatesList()+dealsList():partiesList()}</div>`;
+    main.innerHTML=`<div class="main-scroll docs-page">${folderId&&tab==='deals'?'<nav class="return-bar" aria-label="Навигация по документам"><button type="button" class="btn return-link" data-folder="">К списку проектов</button></nav>':''}<div class="page-head"><div><div class="eyebrow">${projectName?'Документы проекта':'Договоры · счета · акты · УПД'}</div><h1>${esc(tab==='parties'?'Организации и контрагенты':projectName||'Документы')}</h1>${!['all','inbox'].includes(currentProject())?`<p>${esc(workspace().projects.find(p=>p.id===currentProject())?.name||'Проект')} · <button class="link" data-all-docs>Все документы</button></p>`:''}${tab==='deals'&&!projectName?'<p>Выберите проект, чтобы открыть его смету и договоры.</p>':''}</div><div class="docs-buttons"><button class="btn" data-open-drive>Google Диск</button><button class="btn" data-open-templates>Шаблоны</button><button type="button" class="btn" data-open-errors>Журнал ошибок</button><button class="btn primary" data-new-deal >Создать документы</button></div></div>${loadError?`<div class="docs-warn">${esc(loadError)}</div>`:''}<div class="docs-tabs" role="group" aria-label="Раздел документов"><button class="${tab==='deals'?'active':''}" aria-pressed="${tab==='deals'}" data-tab="deals">Проекты и документы</button><button class="${tab==='parties'?'active':''}" aria-pressed="${tab==='parties'}" data-tab="parties">Организации и контрагенты <span>${parties().length}</span></button></div>${tab==='deals'?folderList()+estimatesList()+dealsList():partiesList()}</div>`;
     main.querySelectorAll('[data-folder]').forEach(b=>b.onclick=()=>{folderId=b.dataset.folder;folderYear='';render(main)});
     main.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>{folderYear=b.dataset.year;render(main)});
     main.querySelectorAll('[data-doc-org]').forEach(b=>b.onclick=()=>{folderOrg=b.dataset.docOrg;folderId='';folderYear='';render(main)});
@@ -274,6 +277,7 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-all-docs]')?.addEventListener('click',()=>ctx.showAll?.());
     main.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render(main)});
     main.querySelector('[data-open-drive]')?.addEventListener('click',()=>openDriveManager({folders:data.folders,flush,toast:ctx.toast}));
+    main.querySelector('[data-open-errors]').onclick=()=>{tab='errors';render(main);};
     main.querySelector('[data-open-templates]')?.addEventListener('click',async()=>{try{await flush();tab='templates';render(main);}catch(e){ctx.toast(e.message);}});
     main.querySelector('[data-new-deal]')?.addEventListener('click',()=>{newDeal();render(main);});
     main.querySelector('[data-new-estimate]')?.addEventListener('click',()=>{newEstimate();render(main);});
@@ -468,7 +472,8 @@ export function createDocumentsUI(ctx){
           documents.map(doc=>`<section class="doc-export-row" aria-label="${esc(doc.title)}">
             <div><strong>${esc(doc.title)}</strong><small>${esc(documentFilename(doc.id,d,e,fileProject(d)))}</small></div>
             <div class="docs-buttons"><button type="button" class="btn" data-make="${doc.id}" data-destination="computer">Скачать на компьютер</button>
-            ${canUseDrive&&(doc.id!=='contract'||!linked)?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
+            ${canUseDrive&&(doc.id!=='contract'||!linked)?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}
+            <button type="button" class="link" data-report-document="${doc.id}">Записать правку</button></div>
             ${canUseDrive&&doc.id==='contract'?(linked?linkedControls:`<details class="drive-contract-controls"><summary>Привязать существующий Google Документ</summary><label class="field"><span>Ссылка на рабочий договор</span><input type="url" data-contract-url placeholder="https://docs.google.com/document/d/…"></label><button type="button" class="btn" data-link-contract>Привязать договор</button></details>`):''}
           </section>`).join('');
         if (hosted && !canUseDrive) {
@@ -522,6 +527,15 @@ export function createDocumentsUI(ctx){
         if(availability.party){editing={kind:'party',id:d[availability.party],returnTo:id};renderParty(main,editing.id);return;}
         editing.step=availability.step;renderDeal(main,id);
         const target=main.querySelector(availability.field==='type'?'[data-type]':`[data-f="${availability.field}"]`);target?.scrollIntoView({block:'center'});target?.focus();
+      });
+      output.querySelectorAll('[data-report-document]').forEach(button=>{
+        button.onclick=()=>{
+          const kind=button.dataset.reportDocument;
+          const template=kind==='payment'?'payment-'+PP.paymentVariant(e):kind==='upd'?'upd':G.templateName(kind,d,e);
+          const custom=!['payment','upd'].includes(kind)&&data.templates?.[template];
+          const templateVersion=custom?'Загружен '+custom.updatedAt:'Встроенный · выпуск '+release;
+          openDocumentErrorForm({kind,dealId:d.id,template,templateVersion},()=>ctx.toast('Правка записана в журнал'));
+        };
       });
       output.querySelectorAll('[data-destination]').forEach(button=>{
         button.onclick=async()=>{
