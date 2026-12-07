@@ -15,6 +15,15 @@ export function padDateDays(value) {
     .replace(new RegExp(`(^|[^\\d])(\\d)(?=\\s+(?:${months})(?:\\s|$|[.,]))`,'gi'),(_,before,day)=>before+'0'+day)
     .replace(new RegExp(`(^|\\s)(с\\s+)(\\d)(?=\\s+по\\s+\\d{1,2}\\s+(?:${months})(?:\\s|$|[.,]))`,'gi'),(_,before,from,day)=>before+from+'0'+day);
 }
+export function formatServicePeriod(value) {
+ const months=MONTHS.join('|');
+ const pattern=new RegExp('(^|\\s)(с\\s+)(\\d{1,2})(?:\\s+('+months+'))?(?:\\s+(\\d{4})\\s*(?:года|г\\.))?\\s+по\\s+(\\d{1,2})\\s+('+months+')\\s+(\\d{4})\\s*(?:года|г\\.)(?=$|[\\s,;.)])','gi');
+ return String(value||'').replace(pattern,(_,lead,from,a,m1,y1,b,m2,y2)=>{
+  m1=m1||m2;y1=y1||y2;
+  const left=Number(a)+(m1===m2&&y1===y2?'':' '+m1)+(y1===y2?'':' '+y1+'\u00a0года');
+  return lead+(Number(a)===Number(b)&&m1===m2&&y1===y2?Number(b)+' '+m2+' '+y2+'\u00a0года':'с '+left+' по '+Number(b)+' '+m2+' '+y2+'\u00a0года');
+ });
+}
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const digits = s => String(s ?? '').replace(/\D/g, '');
 export const money = n => (Math.round((+n || 0) * 100) / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');

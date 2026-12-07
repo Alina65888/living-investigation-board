@@ -1,6 +1,6 @@
 import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=99';
 import {projectCode,dealYear} from './document-library.js?v=99';
-import {serviceSubjectFromItems,longDate,partyShortTitle} from './docgen.js?v=99';
+import {serviceSubjectFromItems,longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=99';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -59,7 +59,7 @@ export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(
  // The contract date is explicitly bound to the start of this project.
  if(card.startDate||(Object.hasOwn(card,'startDate')&&old.startDate))setLinked(deal,'date',card.startDate||'',{force:true});
  if(card.endDate||(Object.hasOwn(card,'endDate')&&old.endDate))setLinked(deal,'deadline',card.endDate||'');
- if(card.startDate&&card.endDate)setLinked(deal,'period',`с ${longDate(card.startDate)} по ${longDate(card.endDate)}`);else if(old.startDate&&old.endDate)setLinked(deal,'period','');
+ if(card.startDate&&card.endDate)setLinked(deal,'period',formatServicePeriod(`с ${longDate(card.startDate)} по ${longDate(card.endDate)}`));else if(old.startDate&&old.endDate)setLinked(deal,'period','');
  if(card.customerId)setLinked(deal,'customerId',card.customerId);
  if(!deal.number){deal.number=nextContractNumber(deal,deals,folder);(deal.projectDefaults??={}).number=deal.number;}
  const subject=proposedSubject(deal,folder,year),oldFolderView={...oldFolder,name:old.name||oldFolder?.name,profiles:{[year]:old}};

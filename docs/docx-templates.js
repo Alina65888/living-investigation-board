@@ -85,10 +85,10 @@ function partyData(p, side, role, tail) {
 
 function dataFor(deal, customer, executor) {
   const t = G.DEAL_TYPES[deal.type], total = G.sumItems(deal.items),project=deal.projectInfo||{},projectReference=projectReferenceText(project);
-  const period = deal.period ? ' ' + G.padDateDays(deal.period) : '', reference = `Договору ${executor.kind==='person'&&deal.type==='services'?'возмездного оказания услуг':t.title} № ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/, ' года')}${projectReference}`;
+  const period = deal.period ? ' ' + G.formatServicePeriod(deal.period) : '', reference = `Договору ${executor.kind==='person'&&deal.type==='services'?'возмездного оказания услуг':t.title} № ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/, ' года')}${projectReference}`;
   const customerBy = deal.type === 'supply' ? 'Покупателем' : 'Заказчиком';
   const executorBy = deal.type === 'supply' ? 'Поставщиком' : deal.type === 'works' ? 'Подрядчиком' : 'Исполнителем';
-  const businessPeriod=G.padDateDays(deal.period||'').trim().replace(/^в период\s+/i,'').replace(/ г\.$/,' года');
+  const businessPeriod=G.formatServicePeriod(deal.period||'').trim().replace(/^в период\s+/i,'').replace(/ г\.$/,' года');
   const payment = `${t.cust} оплачивает Стоимость по Договору ${t.execDat} путем перечисления денежных средств на расчетный счет ${t.execGen} в размере 100% оплаты ${paymentTerms(deal.type,executor)}.`;
   const subject = deal.type === 'supply'
     ? `1.1. Поставщик обязуется поставить в течение срока действия Договора Товары по заданию Покупателя согласно Спецификации (Приложение № 1 к настоящему договору): ${deal.subject}${period}, а Покупатель в случае отсутствия мотивированных возражений обязуется принять и оплатить Товар.`
@@ -104,7 +104,7 @@ function dataFor(deal, customer, executor) {
     verbObject: `${t.verb} ${t.objAcc}`, objectQuality: deal.type === 'works' ? 'Работ, выполняемых' : 'Услуг, оказываемых',
     contractTitle: `${t.title} № ${deal.number}`,
     city: /^(г\.|с\.|пос\.|п\.|д\.)\s/.test(deal.city || '') ? deal.city : `г. ${deal.city || 'Казань'}`,
-    date: G.longDate(deal.date), subjectClause: G.padDateDays(subject), paymentClause: '3.2. ' + payment,
+    date: G.longDate(deal.date), subjectClause: G.formatServicePeriod(G.padDateDays(subject)), paymentClause: '3.2. ' + payment,
     businessSubject: G.padDateDays(deal.subject).trim()+(businessPeriod?' в период '+businessPeriod:''),
     priceLead: `3.1. Стоимость ${t.objGen.toLowerCase()} по настоящему договору составляет: `,
     amountWithWords: G.amountWithWords(total), vatLine: G.vatLine(total, executor),
@@ -112,12 +112,12 @@ function dataFor(deal, customer, executor) {
     itemGroup: deal.itemGroup || 'Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств',
     businessAppendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года').replace(/ (года|г\.)$/, '\u00a0$1')}`,
     contractNumber: deal.number, contractDateYear: G.longDate(deal.date).replace(/ г\.$/,' года'),
-    businessDeadline: deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : deal.period ? `${t.term}: ${G.padDateDays(deal.period)}` : '',
+    businessDeadline: deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : deal.period ? `${t.term}: ${G.formatServicePeriod(deal.period)}` : '',
     totalLabel: G.vatPayer(executor) ? 'ИТОГО с НДС:' : executor.kind === 'npd' ? 'ИТОГО:' : 'ИТОГО без НДС:', total: G.money(total),
     appendixPayment: `Порядок расчетов: оплата производится ${customerBy} путем перечисления денежных средств на расчетный счет ${t.execGen} в размере 100% оплаты в соответствии с п. 3.2 Договора.`,
     appendixTotal: `Общая стоимость настоящего Приложения составляет: ${G.amountWithWords(total)} ${G.vatLine(total, executor)}`,
-    deadline: deal.type==='services'&&deal.period ? `${t.term}: ${G.padDateDays(deal.period)}` : deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : '',
-    businessServiceDeadline: deal.deadline ? `Срок оказания услуг: ${G.longDate(deal.deadline)}` : deal.period ? `Срок оказания услуг: ${G.padDateDays(deal.period)}` : '',
+    deadline: deal.type==='services'&&deal.period ? `${t.term}: ${G.formatServicePeriod(deal.period)}` : deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : '',
+    businessServiceDeadline: deal.deadline ? `Срок оказания услуг: ${G.longDate(deal.deadline)}` : deal.period ? `Срок оказания услуг: ${G.formatServicePeriod(deal.period)}` : '',
     invoiceTitle: `Счет на оплату № ${deal.invoiceNumber || deal.number} от ${G.longDate(deal.invoiceDate || deal.date)}`,
     invoiceExecutor: `${G.partyTitle(executor)}, ИНН: ${digits(executor.inn)}`,
     invoiceCustomer: `${G.partyTitle(customer)}, ИНН: ${digits(customer.inn)}`,
@@ -181,7 +181,7 @@ export function contractIssue(deal, customer, executor) {
 }
 function approvedContractData(deal, customer, executor) {
   const values=dataFor(deal,customer,executor);
-  const servicePeriod=G.padDateDays(deal.period).trim().replace(/^в период\s+/i,'').replace(/ года\.?$/,' г.');
+  const servicePeriod=G.formatServicePeriod(deal.period).trim().replace(/^в период\s+/i,'');
   const period=servicePeriod?' в период '+servicePeriod.replace(/ г\.$/,' года'):'', reference=values.actContractReference;
   const amount=G.amountWithWords(G.sumItems(deal.items)).replace(/\u00a0/g,' ');
   const tax='НДС не облагается в связи с применением Исполнителем специального налогового режима «Налог на профессиональный доход» на основании Федерального закона от 27.11.2018 № 422-ФЗ.';
@@ -202,7 +202,7 @@ function approvedContractData(deal, customer, executor) {
 }
 
 function gphData(deal,customer,executor){
-  const period=G.padDateDays(deal.period).trim().replace(/^в период\s+/i,'');
+  const period=G.formatServicePeriod(deal.period).trim().replace(/^в период\s+/i,'');
   const female=(executor.gender||G.personGender(executor.fio))==='f';
   return {...dataFor(deal,customer,executor),gphPerson:(female?'Гражданка ':'Гражданин ')+executor.fio,
     gphPersonTail:', '+(female?'именуемая':'именуемый')+' в дальнейшем «Исполнитель», с одной стороны, и ',

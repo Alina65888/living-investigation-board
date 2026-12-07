@@ -60,7 +60,7 @@ export function paymentIssues(d,c,e,project={},deals=[],parties=[]){
  if(paymentPurpose(d,e,project).length>210)out.push('Сократите назначение платежа до 210 символов вместе со строками суммы и НДС.');
  if(text(d.paymentIncomeCode)&&!['1','2','3','4','5'].includes(text(d.paymentIncomeCode)))out.push('Проверьте код вида дохода.');
  if(text(d.paymentUin)&&!/^\d{1,25}$/.test(text(d.paymentUin)))out.push('Код УИН должен содержать до 25 цифр.');
- if(paymentNumberTaken(d,deals,parties))out.push('Этот номер ПП уже указан в другой сделке плательщика за тот же год.');
+
  for(const p of [c,e].filter(Boolean))for(const [key,max] of [['bank',120],['name',160],['fio',100]])if(text(p[key]).length>max)out.push('Сократите '+(key==='bank'?'название банка':'название стороны')+' для бланка ПП.');
  return [...new Set(out)];
 }

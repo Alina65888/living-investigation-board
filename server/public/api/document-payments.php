@@ -23,14 +23,10 @@ function validate_document_payments(object $data,?object $previous=null,?string 
     if($exportId!==null){
         if(!array_key_exists($exportId,$keys))fail(404,'Сделка не найдена. Обновите страницу.');
         if($keys[$exportId]===null)fail(422,'Укажите организацию, корректные номер и дату ПП.');
-        if(document_payment_collision($keys,$exportId))fail(422,'Номер ПП уже используется этой организацией в том же году. Выберите свободный номер.');
+
         return;
     }
-    $old=$previous?document_payment_keys($previous):[];
-    foreach($keys as $id=>$key){
-        // Existing duplicates remain editable so the user can fix them. They can never be exported.
-        if($key!==null&&($old[$id]??null)!==$key&&document_payment_collision($keys,(string)$id))fail(422,'Номер ПП уже используется этой организацией в том же году. Выберите свободный номер.');
-    }
+    // Duplicate numbers are advisory; the administrator chooses the number.
 }
 
 // Contract sequences belong to a project and calendar year, regardless of payee.

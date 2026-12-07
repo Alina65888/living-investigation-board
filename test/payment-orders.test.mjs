@@ -18,10 +18,10 @@ test('company and IP, invoice or act, partial payment and explicit VAT',()=>{
  assert.equal(P.paymentValues(x,customer,{...npd,kind:'ip'},project).F20,'КПП ');assert.match(P.paymentValues({...deal,paymentBasis:'act'},customer,npd,project).A29,/и акту от 19.10.2026/);
  assert.equal(P.paymentValues({...deal,paymentIncomeCode:'1',paymentUin:'0'},customer,npd,project).M24,'1');
 });
-test('missing, zero, negative, invalid date, malformed bank fields and duplicate numbers block export',()=>{
+test('missing, zero, negative, invalid date, malformed bank fields block export; duplicate numbers are advisory',()=>{
  for(const patch of [{paymentNumber:''},{paymentNumber:'0'},{paymentNumber:'1234567'},{paymentDate:'2026-02-30'},{paymentAmount:'0'},{paymentAmount:'-1'},{paymentAmount:'1.001'},{paymentAmount:'x'},{paymentPurpose:'А'.repeat(211)},{paymentBasis:'invoice'}])assert.throws(()=>P.paymentValues({...deal,...patch},customer,npd,project));
  for(const patch of [{account:''},{corr:''},{bik:'000'},{inn:'52546386689x'},{bank:''}])assert.throws(()=>P.paymentValues(deal,customer,{...npd,...patch},project));
- assert.ok(P.paymentIssues(deal,customer,npd,project,[{...deal,id:'other'}]).some(s=>s.includes('уже указан')));
+ assert.ok(!P.paymentIssues(deal,customer,npd,project,[{...deal,id:'other'}]).some(s=>s.includes('уже указан')));
  assert.equal(P.paymentIssues(deal,customer,npd,project,[deal]).length,0);
  assert.throws(()=>P.paymentValues(deal,customer,{...company,vatRate:undefined},project));
 });
@@ -42,7 +42,7 @@ test('payment uniqueness follows payer INN across duplicate cards and suggests a
  const alias={...customer,id:'alias',inn:'7707 083893'},parties=[customer,alias];
  const other={...deal,id:'other',customerId:'alias',paymentNumber:'000028'};
  assert.ok(P.paymentNumberTaken(deal,[other],parties));
- assert.ok(P.paymentIssues(deal,customer,npd,project,[other],parties).some(x=>x.includes('уже указан')));
+ assert.ok(!P.paymentIssues(deal,customer,npd,project,[other],parties).some(x=>x.includes('уже указан')));
  assert.equal(P.nextPaymentNumber(deal,[other],parties),'29');
  assert.equal(P.paymentNumberTaken(deal,[{...other,paymentDate:'2027-01-01'}],parties),false);
  assert.equal(P.paymentNumberTaken(deal,[other],[customer,{...alias,inn:company.inn}]),false);

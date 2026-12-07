@@ -11,7 +11,7 @@ test('contract numbering is separate per project/year, zero padded, skips existi
 });
 test('project date follows the card while manual service deadlines and existing numbers are preserved',()=>{
  const d={id:'new',folderId:'national',date:'2026-11-29',projectDefaults:{date:'2026-11-29'}};
- applyProjectDefaults(d,folder,[],2026);assert.equal(d.date,'2026-09-01');assert.equal(d.deadline,'2026-10-31');assert.match(d.period,/с 01 сентября 2026 г. по 31 октября 2026 г./);assert.equal(d.number,'01-26/НА');
+ applyProjectDefaults(d,folder,[],2026);assert.equal(d.date,'2026-09-01');assert.equal(d.deadline,'2026-10-31');assert.equal(d.period,'с 1 сентября по 31 октября 2026\u00a0года');assert.equal(d.number,'01-26/НА');
  d.number='особый-номер';d.deadline='2026-10-15';applyProjectDefaults(d,folder,[],2026);assert.equal(d.number,'особый-номер');assert.equal(d.deadline,'2026-10-15');
  const old={id:'old',folderId:'national',date:'2026-01-01',number:'старый',deadline:'2026-04-01'};applyProjectDefaults(old,folder,[],2026);assert.equal(old.date,'2026-09-01');assert.equal(old.number,'старый');
 });
