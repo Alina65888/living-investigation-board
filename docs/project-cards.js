@@ -41,7 +41,7 @@ function serviceSubject(deal,folder,year,deduplicate=true){
 export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
  return serviceSubject(deal,folder,year);
 }
-function proposedSubject(deal,folder,year,deduplicate=true){
+export function proposedSubject(deal,folder,year,deduplicate=true){
  if(deal.type==='services')return serviceSubject(deal,folder,year,deduplicate);
  const base=(deal.items||[]).map(i=>clean(i.name)).filter(Boolean).join(', ');
  return base&&folder?.name?base+' для проекта «'+folder.name+'»':base;
