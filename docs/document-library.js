@@ -29,8 +29,19 @@ export function projectCode(project={}) {
   return words.length===1?words[0].slice(0,3).toUpperCase():words.filter(w=>!['и','в','на','по','для'].includes(w.toLowerCase())).map(w=>w[0]).join('').slice(0,10).toUpperCase();
 }
 export function fillProjectCodes(folders){for(const f of folders)if(!String(f.code||'').trim())f.code=projectCode(f);return folders;}
-export const safeFilename=s=>String(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'');
-export function projectDocumentFilename(kind,project,year){return safeFilename(`${kind==='estimate'?'Смета':'Реестр'} ${year} (${projectCode(project)||'ПРОЕКТ'})`)+'.docx';}
+const cleanName=s=>String(s??'').normalize('NFC').replace(/\s+/g,' ').replace(/[\x00-\x1f\x7f]/g,'').trim().replace(/[. ]+$/,'');
+// Drive titles can contain a literal slash. Browsers turn it into "_" on local
+// download, so replace it with a visually similar slash only at that boundary.
+export const safeFilename=s=>cleanName(s).replace(/[\\/]/g,'∕').replace(/[:*?"<>|]/g,'_');
+export function projectDocumentFilename(kind,project,year,estimate={}){
+  const suffix=[projectCode(project)||'ПРОЕКТ',/^\d{4}$/.test(String(year))?String(year).slice(-2):cleanName(year)].filter(Boolean).join(' ');
+  if(kind==='estimate'&&estimate.driveFile&&cleanName(estimate.driveTitle)){
+    return cleanName(estimate.driveTitle).replace(/\.(?:docx?|pdf)$/i,'')+'.docx';
+  }
+  const sourceTitle=cleanName(estimate.sourceTitle).replace(/\.(?:docx?|pdf)$/i,'');
+  if(kind==='estimate'&&/^Смета(?:\s|$)/i.test(sourceTitle)&&sourceTitle.endsWith('('+suffix+')'))return sourceTitle+'.docx';
+  return cleanName(`${kind==='estimate'?'Смета':'Реестр'} (${suffix})`)+'.docx';
+}
 export const dealYear=d=>/^\d{4}/.exec(d.date||'')?.[0]||'Без даты';
 export function counterpartyName(p={}) {
   if(p.kind==='org')return p.shortName||p.name||'Контрагент не указан';
@@ -38,16 +49,29 @@ export function counterpartyName(p={}) {
   const name=[last,...names.map(n=>n[0]+'.')].filter(Boolean).join(' ');
   return (p.kind==='ip'?'ИП ':'')+(name||'Контрагент не указан');
 }
-// U+2215 keeps the printed number readable without a filesystem path separator.
-const numberLabel=n=>!n||/^(б[\/\s-]?н|без номера)$/i.test(String(n).trim())?'БН':'№ '+String(n).trim().replace(/^№\s*/,'').replace(/\//g,'∕');
+// Archive filenames and the compact PP register use the same short labels.
+// Legal names and the existing archive-folder bindings are kept separately.
+export function shortCounterpartyName(p={}) {
+  if(p.kind==='org'){
+    const name=cleanName(p.shortName)||cleanName(p.name);
+    const known=cleanName(p.name)+' '+name;
+    if(/молод[её]жная ассамблея народов татарстана/i.test(known))return 'МАНТ';
+    if(/центр культуры и диалога/i.test(known))return 'ЦКД';
+    const short=name.replace(/^(?:Общество с ограниченной ответственностью|Публичное акционерное общество|Непубличное акционерное общество|Акционерное общество|Автономная некоммерческая организация|ООО|ПАО|НАО|ЗАО|ОАО|АО|АНО|РМОО|МОО|РОО)(?:\s+|(?=[«"„“]))/i,'').replace(/^[«"„“](.*)[»"“”]$/u,'$1').trim();
+    return short||name||'Контрагент не указан';
+  }
+  const last=cleanName(p.fio).split(/\s+/)[0];
+  return last?(p.kind==='ip'?'ИП ':'')+last:'Контрагент не указан';
+}
+const numberLabel=n=>!cleanName(n)||/^(б[\/∕\s-]?н|без номера)$/i.test(cleanName(n))?'БН':'№ '+cleanName(n).replace(/^№\s*/,'').replace(/∕/g,'/');
 export function documentFilename(kind,d,p,project={}) {
-  const type={contract:'Договор',invoice:'Счет',act:'Акт',upd:'УПД',payment:'Платежное поручение'}[kind];
+  const type={contract:'Договор',invoice:'Счет',act:'Акт',upd:'УПД',payment:'ПП'}[kind];
   if(!type)throw new Error('Неизвестный документ');
   const date=kind==='payment'?d.paymentDate:kind==='invoice'?(d.invoiceDate||d.date):kind==='upd'?(d.updDate||d.actDate||d.deadline||d.date):kind==='act'?(d.actDate||d.deadline||d.date):d.date;
   const number=kind==='payment'?d.paymentNumber:kind==='act'?'':kind==='invoice'?(d.invoiceNumber||d.number):kind==='upd'?(d.updNumber||d.number):d.number;
   const code=String(d.projectCode||projectCode(project)||'').trim();
-  const label=[date?date.replace(/-/g,'.'):'Без даты',type,numberLabel(number),counterpartyName(p),code?'('+code+')':''].filter(Boolean).join(' ');
-  return label.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'')+(kind==='payment'?'.xls':kind==='upd'?'.xlsx':'.docx');
+  const label=[date?date.replace(/-/g,'.'):'Без даты',type,numberLabel(number),shortCounterpartyName(p),code?'('+code+')':''].filter(Boolean).join(' ');
+  return cleanName(label)+(kind==='payment'?'.xls':kind==='upd'?'.xlsx':'.docx');
 }
 
 export const projectReferenceText=project=>String(project?.name||'').trim()?` в рамках проекта «${String(project.name).trim()}»`:'';

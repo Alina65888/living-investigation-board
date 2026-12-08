@@ -52,6 +52,8 @@ async function setup(role='admin',width=1440){
       }else out={data:docs,revision:docRevision,driveBindings:bindings,contractLinks};
     }else if(path==='/api/google-drive/upload'){
       assert.equal(b.revision,docRevision);assert.equal(b.kind,'contract');
+      assert.match(b.name,/Договор № 1\/МТ Иванова \(МТ(?:26)?\)\.docx$/,'Drive receives the original slash and archive short name');
+      assert.doesNotMatch(b.name,/[∕_]/);
       assert.deepEqual(b.path,['СЗН','Иванова А. И.']);
       assert(b.paragraphs.some(p=>p.includes('Иванова'))&&b.rows.length===1);
       const id='SYNTHETIC_CONTRACT_1';
@@ -108,7 +110,7 @@ try{
   await r.locator('[data-it="name"]').fill('Мастер-класс');
   await r.locator('[data-it="price"]').fill('1000');
   await r.locator('[data-step="3"]').click();
-  const expected='2026.09.20 Договор № 1∕МТ Иванова А. И. (МТ).docx';
+  const expected='2026.09.20 Договор № 1/МТ Иванова (МТ).docx';
   await r.getByText(expected,{exact:true}).waitFor();
   await r.evaluate(()=>document.fonts.ready);
   for(const width of [320,390,820,1366]){
@@ -150,7 +152,7 @@ try{
   assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'filenames fit mobile');
   if(shotDir){await r.locator('[data-out]').scrollIntoViewIfNeeded();await r.screenshot({path:resolve(shotDir,'filenames-mobile.png'),fullPage:true});}
   const pending=r.waitForEvent('download');await r.locator('[data-make="contract"]').click();
-  const download=await pending;assert.equal(download.suggestedFilename(),expected);assert.equal(await download.failure(),null);
+  const download=await pending;assert.equal(download.suggestedFilename(),expected.replace('/','∕'));assert.equal(await download.failure(),null);
   await r.locator('[data-make-drive="contract"]').click();
   const docLink=r.getByRole('link',{name:'Открыть связанный договор'});
   await docLink.waitFor();

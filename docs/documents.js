@@ -1,19 +1,19 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=101';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=101';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=101';
+import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=102';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=102';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=102';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=101';
-import * as G from './docgen.js?v=101';
-import * as PP from './payment-orders.js?v=101';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=101';
-import {buildDocumentPreview} from './document-preview.js?v=101';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=101';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=101';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=102';
+import * as G from './docgen.js?v=102';
+import * as PP from './payment-orders.js?v=102';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=102';
+import {buildDocumentPreview} from './document-preview.js?v=102';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=102';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=102';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=101';
-import {seedPearlBudget} from './pearl-budget.js?v=101';
-import {renderProjectBudget} from './project-budget-ui.js?v=101';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=101';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=102';
+import {seedPearlBudget} from './pearl-budget.js?v=102';
+import {renderProjectBudget} from './project-budget-ui.js?v=102';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=102';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -24,13 +24,16 @@ const UNITS=['услуга','штука','комплект','набор','упа
 
 export function createDocumentsUI(ctx){
   let folderId='',folderYear='',folderOrg='';
-  let projectSave=null;
+  let projectSave=null,paymentRegisterOpen=false,disposePaymentRegister=()=>{};
   let data=null,tab='deals',editing=null,saveTimer=null,loadError='',loading=null,saving=Promise.resolve(),dirty=false,renderGeneration=0,pendingSaves=0,saveFailed=false;
   const workspace=()=>ctx.getState?.()||{projects:[],tasks:[],organizations:[]};
   const currentProject=()=>ctx.getProject?.()||'all';
   const visibleDeals=()=>deals().filter(d=>!['all','inbox'].includes(currentProject())?d.projectId===currentProject():true);
   const parties=()=>data.parties,deals=()=>data.deals,party=id=>data.parties.find(p=>p.id===id);
   const title=p=>p?G.partyTitle(p):'—';
+  const shortTitle=p=>p?shortCounterpartyName(p):'—';
+  const partyLabel=p=>'<span class="pp-party-label" title="'+esc(title(p))+'" aria-label="'+esc(title(p))+'">'+esc(shortTitle(p))+'</span>';
+  const paymentDeleteButton=(entry,scope)=>'<button type="button" class="pp-remove" data-'+scope+'-delete="'+esc(entry.id)+'" title="Удалить ПП" aria-label="Удалить ПП'+(entry.paymentNumber?' № '+esc(entry.paymentNumber):' без номера')+'"><span aria-hidden="true">×</span></button>';
   async function ensure(){if(data)return;if(!loading)loading=loadDocs().then(x=>{data=x||{};data.version=1;data.parties??=[];data.deals??=[];data.folders??=structuredClone(DEFAULT_FOLDERS);data.estimates??=[];data.subjectDictionary??=[];fillProjectCodes(data.folders);const seeded=seedPearlBudget(data);if(synchronizeProjectDocuments(data)||seeded)persist();}).catch(e=>{loadError=e.message;throw e;}).finally(()=>loading=null);await loading;}
   function saveState(text){document.querySelectorAll('[data-doc-save]').forEach(el=>el.textContent=text);}
   function persist(){dirty=true;saveState('Сохраняем…');clearTimeout(saveTimer);saveTimer=setTimeout(()=>flush().catch(e=>ctx.toast(e.message)),500);}
@@ -259,6 +262,7 @@ export function createDocumentsUI(ctx){
     }catch(e){if(target.isConnected)target.querySelector('p').textContent=e.message;}
   }
   async function render(main){
+    disposePaymentRegister();
     main.innerHTML='<div class="main-scroll"><div class="loading-state">Открываю документы…</div></div>';
     const generation=++renderGeneration;try{await ensure();}catch(e){main.innerHTML='<div class="main-scroll"><h1>Документы не загрузились</h1><p class="docs-warn"></p></div>';main.querySelector('p').textContent=e.message;return;}if(generation!==renderGeneration||!main.isConnected)return;
     if(editing?.kind==='estimate')return renderEstimate(main);
@@ -305,11 +309,12 @@ export function createDocumentsUI(ctx){
   // A PP is part of a deal, not the deal itself. Clear only its own fields.
   const hasPaymentRecord=x=>Boolean(x.paymentNumber||x.paymentDate);
   async function removePayment(main,id,afterSave){
-    const entry=data.deals.find(x=>x.id===id);if(!entry||!hasPaymentRecord(entry))return;
+    const entry=data.deals.find(x=>x.id===id);if(!entry||!hasPaymentRecord(entry)||main.querySelector('.main-scroll')?.inert)return;
     const label=entry.paymentNumber?' № '+entry.paymentNumber:' без номера';
     const project=fileProject(entry).name||'Без проекта';
     if(!confirm('Удалить ПП'+label+' от '+(entry.paymentDate?G.shortDate(entry.paymentDate):'неуказанной даты')+' («'+project+'», '+title(party(entry.executorId))+')? Номер, дата, сумма и остальные реквизиты ПП будут очищены. Договор, смета, отметка об оплате и ранее скачанные файлы сохранятся. Банковский платеж не отменяется.'))return;
     const pane=main.querySelector('.main-scroll');if(pane)pane.inert=true;
+    const paymentDialog=main.querySelector('[data-payment-register]');if(paymentDialog)paymentDialog.inert=true;
     saveState('Сохраняем…');
     try{
       await commitDocuments(target=>{
@@ -319,19 +324,19 @@ export function createDocumentsUI(ctx){
       });
       saveState('Сохранено');afterSave();ctx.toast('ПП удалено из реестра. Договор сохранен.');
     }catch(err){saveState('Не сохранено · '+err.message);ctx.toast(err.message);}
-    finally{if(pane)pane.inert=false;}
+    finally{if(pane)pane.inert=false;if(paymentDialog)paymentDialog.inert=false;}
   }
   function mountPaymentRegister(main){
     const root=main.querySelector('[data-full-payment-register]');if(!root)return;
     const records=()=>data.deals.filter(hasPaymentRecord);
     const options=(values)=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
     const payer=x=>title(party(x.customerId)),project=x=>fileProject(x).name||'Без проекта',amount=x=>x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):Number(String(x.paymentAmount).replace(',','.'))||0;
-    root.innerHTML='<div class="home-panel-head"><h2>Все платежные поручения</h2><button class="btn" data-export-pp>Скачать реестр (CSV для Excel)</button></div><div class="docs-grid"><label class="field"><span>Организация</span><select data-pp-org><option value="">Все организации</option>'+options(records().map(payer))+'</select></label><label class="field"><span>Год</span><select data-pp-year><option value="">Все годы</option>'+options(records().map(x=>String(x.paymentDate||'').slice(0,4)))+'</select></label><label class="field"><span>Проект</span><select data-pp-project><option value="">Все проекты</option>'+options(records().map(project))+'</select></label><label class="field"><span>Поиск</span><input data-pp-search placeholder="Номер, контрагент, проект"></label></div><p data-pp-total></p><p data-doc-save role="status"></p><div style="overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th>№ ПП</th><th>Дата</th><th>Проект</th><th>Плательщик</th><th>Получатель</th><th>Сумма, ₽</th><th>Договор</th><th>Действие</th></tr></thead><tbody data-pp-rows></tbody></table></div><p class="docs-note">Реестр отражает реквизиты ПП в карточках сделок, а не факт банковской оплаты.</p>';
+    root.innerHTML='<div class="home-panel-head"><h2>Все платежные поручения</h2><button class="btn" data-export-pp>Скачать реестр (CSV для Excel)</button></div><div class="docs-grid"><label class="field"><span>Организация</span><select data-pp-org><option value="">Все организации</option>'+options(records().map(payer))+'</select></label><label class="field"><span>Год</span><select data-pp-year><option value="">Все годы</option>'+options(records().map(x=>String(x.paymentDate||'').slice(0,4)))+'</select></label><label class="field"><span>Проект</span><select data-pp-project><option value="">Все проекты</option>'+options(records().map(project))+'</select></label><label class="field"><span>Поиск</span><input data-pp-search placeholder="Номер, контрагент, проект"></label></div><p data-pp-total></p><p data-doc-save role="status"></p><div class="pp-register-table-wrap"><table class="pp-register-table"><thead><tr><th>№ ПП</th><th>Дата</th><th>Проект</th><th>Плательщик</th><th>Получатель</th><th>Сумма, ₽</th><th>Договор</th><th aria-label="Удаление ПП"></th></tr></thead><tbody data-pp-rows></tbody></table></div><p class="docs-note">Реестр отражает реквизиты ПП в карточках сделок, а не факт банковской оплаты.</p>';
     const get=k=>root.querySelector('[data-pp-'+k+']').value;
-    const filtered=()=>records().filter(x=>(!get('org')||payer(x)===get('org'))&&(!get('year')||String(x.paymentDate||'').startsWith(get('year')))&&(!get('project')||project(x)===get('project'))&&[x.paymentNumber,payer(x),title(party(x.executorId)),project(x),x.number].join(' ').toLowerCase().includes(get('search').trim().toLowerCase())).sort((a,b)=>String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
+    const filtered=()=>records().filter(x=>(!get('org')||payer(x)===get('org'))&&(!get('year')||String(x.paymentDate||'').startsWith(get('year')))&&(!get('project')||project(x)===get('project'))&&[x.paymentNumber,payer(x),shortTitle(party(x.customerId)),title(party(x.executorId)),shortTitle(party(x.executorId)),project(x),x.number].join(' ').toLowerCase().includes(get('search').trim().toLowerCase())).sort((a,b)=>String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
     function draw(){
       const rows=filtered();root.querySelector('[data-pp-total]').textContent=rows.length+' ПП · '+G.money(rows.reduce((s,x)=>s+amount(x),0))+' ₽';
-      root.querySelector('[data-pp-rows]').innerHTML=rows.map(x=>'<tr><td><input aria-label="Номер ПП" data-pp-number="'+esc(x.id)+'" value="'+esc(x.paymentNumber||'')+'" inputmode="numeric" maxlength="6" style="width:70px"></td><td><input aria-label="Дата ПП" type="date" data-pp-date="'+esc(x.id)+'" value="'+esc(x.paymentDate||'')+'"></td><td>'+esc(project(x))+'</td><td>'+esc(payer(x))+'</td><td>'+esc(title(party(x.executorId)))+'</td><td>'+esc(G.money(amount(x)))+'</td><td><button class="link" data-pp-open="'+esc(x.id)+'">'+esc(x.number||'Открыть')+'</button></td><td><button type="button" class="btn danger" data-pp-delete="'+esc(x.id)+'" aria-label="Удалить ПП">Удалить</button></td></tr>').join('')||'<tr><td colspan="8">Нет платежных поручений по выбранным условиям.</td></tr>';
+      root.querySelector('[data-pp-rows]').innerHTML=rows.map(x=>'<tr><td><input aria-label="Номер ПП" data-pp-number="'+esc(x.id)+'" value="'+esc(x.paymentNumber||'')+'" inputmode="numeric" maxlength="6" class="pp-number-input"></td><td><input aria-label="Дата ПП" type="date" data-pp-date="'+esc(x.id)+'" value="'+esc(x.paymentDate||'')+'"></td><td>'+esc(project(x))+'</td><td>'+partyLabel(party(x.customerId))+'</td><td>'+partyLabel(party(x.executorId))+'</td><td class="pp-amount">'+esc(G.money(amount(x)))+'</td><td><button class="link" data-pp-open="'+esc(x.id)+'">'+esc(x.number||'Открыть')+'</button></td><td>'+paymentDeleteButton(x,'pp')+'</td></tr>').join('')||'<tr><td colspan="8">Нет платежных поручений по выбранным условиям.</td></tr>';
       root.querySelectorAll('[data-pp-number],[data-pp-date]').forEach(el=>el.onchange=async()=>{
         const x=data.deals.find(x=>x.id===(el.dataset.ppNumber||el.dataset.ppDate));if(!x)return;
         const key=el.dataset.ppNumber?'paymentNumber':'paymentDate',value=el.value;
@@ -445,6 +450,7 @@ export function createDocumentsUI(ctx){
 
   // ---------- party editor ----------
   function renderParty(main,id){
+    disposePaymentRegister();
     const p=party(id);if(!p){editing=null;return render(main)}
     const f=(key,label,o={})=>`<label class="field ${o.wide?'wide':''}"><span>${label}</span>${o.area?`<textarea data-k="${key}" rows="2" placeholder="${esc(o.ph||'')}">${esc(p[key]||'')}</textarea>`:`<input data-k="${key}" value="${esc(p[key]||'')}" placeholder="${esc(o.ph||'')}" ${o.type?`type="${o.type}"`:''} ${o.mode?`inputmode="${o.mode}"`:''}>`}${o.hint?`<small>${o.hint}</small>`:''}</label>`;
     const person=p.kind!=='org';
@@ -465,6 +471,7 @@ export function createDocumentsUI(ctx){
 
   // ---------- deal editor ----------
   function renderDeal(main,id){
+    disposePaymentRegister();
     const d=deals().find(x=>x.id===id);if(!d){editing=null;return render(main)}
     if(synchronizeProjectDocuments(data))persist();
     const own=parties().filter(p=>p.own),others=parties().filter(p=>!p.own);
@@ -483,10 +490,65 @@ export function createDocumentsUI(ctx){
     <section class="home-panel docs-form" data-doc-step="2"><h2>Спецификация</h2>${['supply-ip','services-business'].includes(G.templateName('contract',d,party(d.executorId)))?`<details><summary>Название раздела спецификации</summary><label class="field"><span>Раздел</span><textarea data-f="itemGroup" rows="2" placeholder="Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств">${esc(d.itemGroup||'')}</textarea><small>Если оставить пустым — название из эталонного образца.</small></label></details>`:''}<div class="docs-items" data-items></div><button class="btn" data-add-item>+ Позиция</button><p class="docs-total" data-total></p><div class="docs-subject-helper"><p><b>Автоматическая формулировка:</b> <span data-subject-preview></span></p><ul class="docs-subject-warnings" data-subject-warnings></ul><div class="docs-buttons"><button type="button" class="btn" data-use-subject>Подставить в предмет договора</button><button type="button" class="btn" data-freeze-subject>Сохранить текущий текст вручную</button></div><small>В автоматическом режиме предмет обновляется при изменении позиций и карточки проекта. Редактирование предмета включает ручной режим. Названия и описания в спецификации сохраняются.</small><details class="docs-subject-guide"><summary>Как заполнить предмет</summary><ol><li>В карточке проекта за нужный год заполните продолжение для ролей и цель услуг или закупки.</li><li>Добавьте позиции, единицы и количество. Проверьте автоматическую формулировку.</li><li>Редкую формулировку укажите под позицией. Кнопка «Запомнить» сохранит ее для такого же наименования и типа сделки. Сохраняйте только формулировку позиции, без проекта и периода.</li><li>Проверьте текст ниже. Ручной предмет и назначение платежа сохраняются до явного возврата к автоматическому заполнению.</li></ol></details><p><b>Текущее назначение платежа:</b></p><p class="docs-preview-text" data-subject-payment-preview></p><small data-subject-payment-note></small></div></section>
     <section class="home-panel docs-form" data-doc-step="2" data-document-preview-panel><h2>Как будет в документах</h2><p class="docs-note">Текст из выбранных шаблонов с текущими данными. Полное оформление проверьте в скачанном файле.</p><div data-document-preview aria-live="polite"></div></section>
     <details class="home-panel docs-form" data-doc-step="3"><summary>Даты и номера счёта, акта и УПД</summary><div class="docs-grid"><label class="field"><span>Номер счёта</span><input data-f="invoiceNumber" value="${esc(d.invoiceNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата счёта</span><input type="date" data-f="invoiceDate" value="${esc(d.invoiceDate||'')}"><small>если пусто — дата договора</small></label><label class="field"><span>Номер УПД</span><input data-f="updNumber" value="${esc(d.updNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата акта и УПД</span><input type="date" data-f="actDate" value="${esc(d.actDate||'')}"><small>если пусто — ${t.term.toLowerCase()}</small></label><label class="check-row"><input type="checkbox" data-paid ${d.paid?'checked':''}> Оплачено — в акте будет «оплатил в полном объёме»</label></div></details>
-    <details class="home-panel docs-form" data-doc-step="3" data-payment-panel><summary>Платежное поручение</summary><p class="docs-note" data-payment-kind></p><p data-payment-recommendation class="docs-note"></p><div data-payment-register style="overflow:auto"></div><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(d.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(d.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(d.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Если пусто — вся сумма сделки. Для аванса или частичной оплаты укажите сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||party(d.executorId)?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(d,party(d.executorId))===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(d.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(d.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(d.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p></details>
+    <details class="home-panel docs-form" data-doc-step="3" data-payment-panel><summary>Платежное поручение</summary><div class="payment-workspace" data-payment-workspace><div class="payment-editor" data-payment-editor><div class="payment-editor-tools"><button type="button" class="btn" data-toggle-payment-register aria-controls="deal-payment-register" aria-expanded="false">Реестр ПП</button></div><p class="docs-note" data-payment-kind></p><p data-payment-recommendation class="docs-note"></p><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(d.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(d.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(d.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Если пусто — вся сумма сделки. Для аванса или частичной оплаты укажите сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||party(d.executorId)?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(d,party(d.executorId))===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(d.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(d.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(d.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p></div><dialog class="payment-register-panel" id="deal-payment-register" data-payment-register aria-labelledby="payment-register-title"><div class="payment-register-head"><div><h3 id="payment-register-title">Реестр ПП <span data-reg-count></span></h3><p>Номер и дата сохраняются автоматически.</p><p data-doc-save role="status">Сохранено</p></div><button type="button" class="pp-panel-close" data-payment-register-close aria-label="Закрыть реестр ПП" title="Закрыть реестр ПП">×</button></div><label class="field payment-register-search"><span>Поиск в реестре</span><input data-reg-search type="search" placeholder="Номер, проект, контрагент"></label><div class="payment-register-rows" data-reg-rows></div><p class="payment-register-note">Полные названия сторон доступны при наведении на короткое название.</p></dialog></div></details>
     <section class="home-panel docs-check" data-doc-step="3"><h2>Проверка</h2><ul data-checks></ul></section>
     <section class="home-panel docs-out" data-doc-step="3"><h2>Файлы документов</h2><p class="docs-note">Договоры, счета, УПД и платежные поручения — по вашим образцам. Акт СЗН — по вашему отдельному образцу.</p><p class="docs-note" data-download-template></p><div class="docs-export-list" data-out></div></section><footer class="docs-footer ${step===3?'docs-footer-download':''}"><span data-step-hint></span><div><button class="btn" data-prev-step>Назад</button><button class="btn primary" data-next-step>Далее</button></div></footer></div>`;
     main.querySelectorAll('[data-doc-step]').forEach(el=>el.hidden=+el.dataset.docStep!==step);
+    const paymentPanel=main.querySelector('[data-payment-panel]'),paymentLayout=main.querySelector('[data-payment-workspace]');
+    const registerPanel=main.querySelector('[data-payment-register]'),registerRows=main.querySelector('[data-reg-rows]'),registerToggle=main.querySelector('[data-toggle-payment-register]'),documentPane=main.querySelector('.main-scroll');
+    const fitRegisterHeight=()=>{
+      if(!registerPanel.open||!registerPanel.classList.contains('is-docked'))return;
+      const bottom=Math.min(innerHeight,documentPane.getBoundingClientRect().bottom),top=registerPanel.getBoundingClientRect().top;
+      registerPanel.style.maxHeight=Math.max(240,Math.min(720,bottom-top-16))+'px';
+    };
+    const syncRegisterLayout=()=>{
+      if(!paymentPanel.isConnected)return;
+      const docked=paymentLayout.clientWidth>=780;
+      const visible=paymentRegisterOpen&&paymentPanel.open&&!paymentPanel.hidden;
+      paymentLayout.classList.toggle('has-register',visible&&docked);
+      registerToggle.setAttribute('aria-expanded',String(visible));
+      const modal=visible&&!docked;
+      if(registerPanel.open&&(!visible||registerPanel.matches(':modal')!==modal))registerPanel.close();
+      registerPanel.classList.toggle('is-docked',docked);
+      if(!docked)registerPanel.style.removeProperty('max-height');
+      registerPanel.setAttribute('aria-modal',String(modal));
+      if(visible&&!registerPanel.open){if(modal)registerPanel.showModal();else registerPanel.show();}
+      fitRegisterHeight();
+    };
+    const setRegisterOpen=open=>{
+      paymentRegisterOpen=open;syncRegisterLayout();
+      if(open&&registerPanel.classList.contains('is-docked')){paymentLayout.scrollIntoView({block:'start',behavior:'instant'});fitRegisterHeight();}
+      if(!open)registerToggle.focus({preventScroll:true});
+    };
+    registerToggle.onclick=()=>setRegisterOpen(!paymentRegisterOpen);
+    main.querySelector('[data-payment-register-close]').onclick=()=>setRegisterOpen(false);
+    registerPanel.oncancel=event=>{event.preventDefault();setRegisterOpen(false);};
+    paymentPanel.addEventListener('toggle',syncRegisterLayout);
+    const registerResize=new ResizeObserver(syncRegisterLayout);registerResize.observe(paymentLayout);
+    documentPane.addEventListener('scroll',fitRegisterHeight,{passive:true});
+    disposePaymentRegister=()=>{registerResize.disconnect();documentPane.removeEventListener('scroll',fitRegisterHeight);if(registerPanel.open)registerPanel.close();disposePaymentRegister=()=>{};};
+    const renderPaymentRegister=(force=false)=>{
+      const allRecords=data.deals.filter(hasPaymentRecord),search=main.querySelector('[data-reg-search]').value.trim().toLowerCase();
+      registerToggle.textContent='Реестр ПП ('+allRecords.length+')';
+      main.querySelector('[data-reg-count]').textContent='('+allRecords.length+')';
+      if(!force&&registerRows.contains(document.activeElement)&&document.activeElement.matches('input'))return;
+      const scrollTop=registerRows.scrollTop;
+      const records=allRecords.filter(x=>[x.paymentNumber,x.paymentDate,fileProject(x).name,projectCode(fileProject(x)),title(party(x.customerId)),shortTitle(party(x.customerId)),title(party(x.executorId)),shortTitle(party(x.executorId))].join(' ').toLowerCase().includes(search)).sort((a,b)=>(b.id===id)-(a.id===id)||String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
+      registerRows.innerHTML=records.map(x=>`<article class="payment-register-row${x.id===id?' is-current':''}" data-reg-row="${esc(x.id)}" ${x.id===id?'aria-current="true"':''}><div class="payment-register-row-head"><label class="field"><span>№ ПП</span><input aria-label="Номер ПП" data-reg-number="${esc(x.id)}" value="${esc(x.paymentNumber||'')}" inputmode="numeric" maxlength="6"></label><label class="field"><span>Дата</span><input aria-label="Дата ПП" type="date" data-reg-date="${esc(x.id)}" value="${esc(x.paymentDate||'')}"></label>${paymentDeleteButton(x,'reg')}</div><p class="payment-register-project">${esc(fileProject(x).name||'Без проекта')}</p><dl class="payment-register-parties"><dt>Плательщик</dt><dd>${partyLabel(party(x.customerId))}</dd><dt>Получатель</dt><dd>${partyLabel(party(x.executorId))}</dd></dl><div class="payment-register-row-foot"><span>${x.id===id?'Текущее ПП':''}</span><b>${esc(G.money(x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):x.paymentAmount))} ₽</b></div></article>`).join('')||'<p class="payment-register-empty">'+(search?'Нет платежных поручений по этому запросу.':'Нет платежных поручений.')+'</p>';
+      registerRows.scrollTop=scrollTop;
+      registerRows.querySelectorAll('[data-reg-delete]').forEach(button=>button.onclick=()=>removePayment(main,button.dataset.regDelete,()=>{
+        if(button.dataset.regDelete===id)main.querySelectorAll('[data-f^="payment"]').forEach(el=>{el.value=d[el.dataset.f]??(el.dataset.f==='paymentBasis'?PP.paymentBasis(d,party(d.executorId)):'');});
+        renderPaymentRegister(true);changed(false);queueMicrotask(()=>registerPanel.querySelector('[data-payment-register-close]').focus({preventScroll:true}));
+      }));
+      registerRows.querySelectorAll('input').forEach(el=>el.onchange=()=>{
+        const x=data.deals.find(x=>x.id===(el.dataset.regNumber||el.dataset.regDate));if(!x)return;
+        if(el.dataset.regNumber&&el.value!==''&&(!/^\d{1,6}$/.test(el.value)||Number(el.value)<1)){ctx.toast('Введите номер от 1 до 999999');el.value=x.paymentNumber||'';return;}
+        const key=el.dataset.regNumber?'paymentNumber':'paymentDate';x[key]=el.value;if(el.value)delete x.paymentRemoved;
+        if(x.id===d.id)main.querySelector('[data-f='+key+']').value=el.value;
+        persist();changed(false);
+      });
+    };
+    main.querySelector('[data-reg-search]').oninput=()=>renderPaymentRegister(true);
     const itemsEl=main.querySelector('[data-items]');
     const subjectReport=()=>composeSubject(d,fileProject(d),data.subjectDictionary);
     const remembered=it=>data.subjectDictionary.find(entry=>entry.key===dictionaryKey(it.name,d.type));
@@ -517,8 +579,8 @@ export function createDocumentsUI(ctx){
     const previewTarget=main.querySelector('[data-document-preview]');
     const scheduleDocumentPreview=()=>{
       clearTimeout(previewTimer);const request=++previewRequest;
-      if(step===1)return;
-      previewTarget.textContent='Готовим текст документов…';
+      if(step!==2)return;
+      if(!previewTarget.childElementCount)previewTarget.textContent='Готовим текст документов…';
       previewTimer=setTimeout(async()=>{
         if(!previewTarget.isConnected||request!==previewRequest)return;
         const snapshot=structuredClone({...d,projectInfo:fileProject(d)});
@@ -529,7 +591,7 @@ export function createDocumentsUI(ctx){
         }catch(error){if(previewTarget.isConnected&&request===previewRequest)previewTarget.textContent=error.message;}
       },250);
     };
-    main.querySelector('[data-document-preview-panel]').hidden=step===1;
+    main.querySelector('[data-document-preview-panel]').hidden=step!==2;
     const changed=(save=true)=>{
       applyProjectDefaults(d,sourceFolder(d),data.deals,projectDocumentYear(d),sourceFolder(d),data.subjectDictionary);
       for(const key of ['subject','date','deadline','period','customerId']){const el=main.querySelector('[data-f='+key+']');if(el&&el!==document.activeElement)el.value=d[key]||'';}
@@ -574,13 +636,7 @@ export function createDocumentsUI(ctx){
       const safePaymentRecommendation=x=>{try{return PP.nextPaymentNumber(x,data.deals,data.parties);}catch{return '—';}};
       const rec=main.querySelector('[data-payment-recommendation]');
       rec.textContent=d.customerId?'Рекомендуемый номер: '+safePaymentRecommendation(d)+(PP.paymentNumberTaken(d,data.deals,data.parties)?' · Внимание: номер уже используется. Можно оставить его.':''):'Выберите плательщика для рекомендации.';
-      const reg=main.querySelector('[data-payment-register]');
-      if(!reg.contains(document.activeElement)){
-        const records=data.deals.filter(hasPaymentRecord).sort((a,b)=>String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
-        reg.innerHTML='<details><summary>Реестр ПП ('+records.length+')</summary><table style="width:100%;font-size:12px"><thead><tr><th>Номер</th><th>Дата</th><th>Проект</th><th>Плательщик / получатель</th><th>Сумма</th><th>Действие</th></tr></thead><tbody>'+(records.map(x=>'<tr><td><input aria-label="Номер ПП" data-reg-number="'+esc(x.id)+'" value="'+esc(x.paymentNumber||'')+'" inputmode="numeric" maxlength="6" style="width:65px"></td><td><input aria-label="Дата ПП" type="date" data-reg-date="'+esc(x.id)+'" value="'+esc(x.paymentDate||'')+'"></td><td>'+esc(fileProject(x).name||'Без проекта')+'</td><td>'+esc(title(party(x.customerId))||'')+' / '+esc(title(party(x.executorId))||'')+'</td><td>'+esc(G.money(x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):x.paymentAmount))+'</td><td><button type="button" class="btn danger" data-reg-delete="'+esc(x.id)+'" aria-label="Удалить ПП">Удалить</button></td></tr>').join('')||'<tr><td colspan="6">Нет платежных поручений.</td></tr>')+'</tbody></table></details>';
-        reg.querySelectorAll('[data-reg-delete]').forEach(b=>b.onclick=()=>removePayment(main,b.dataset.regDelete,()=>{renderDeal(main,id);main.querySelector('[data-payment-panel]').open=true;main.querySelector('[data-payment-register] details]').open=true;}));
-        reg.querySelectorAll('input').forEach(el=>el.onchange=()=>{const x=data.deals.find(x=>x.id===(el.dataset.regNumber||el.dataset.regDate));if(!x)return;if(el.dataset.regNumber&&el.value!==''&&(!/^\d{1,6}$/.test(el.value)||Number(el.value)<1)){ctx.toast('Введите номер от 1 до 999999');el.value=x.paymentNumber||'';return;}const key=el.dataset.regNumber?'paymentNumber':'paymentDate';x[key]=el.value;if(el.value)delete x.paymentRemoved;if(x.id===d.id)main.querySelector('[data-f='+key+']').value=el.value;persist();changed(false);});
-      }
+      renderPaymentRegister();syncRegisterLayout();
       main.querySelector('[data-payment-preview]').textContent=PP.paymentPurpose(d,e,fileProject(d));
       main.querySelector('[data-payment-issues]').innerHTML=ppIssues.map(x=>'<li class="warn">'+esc(x)+'</li>').join('')||'<li class="ok">Платежное поручение готово к скачиванию.</li>';
       main.querySelector('[data-f=paymentPurpose]').placeholder=PP.paymentDescription(d,e,fileProject(d));
@@ -751,5 +807,5 @@ export function createDocumentsUI(ctx){
       rememberContractLinks(result.contractLinks);ctx.toast('Договор сохранён. Дальнейшие исправления появятся в этом же файле.');
     }else ctx.toast(await deliverDocument(destination,blob,file,d.folderId,year,archive));
   }
-  return {render,mountLinks,bindNewBoardProject,writeRoute,restoreRoute,flush,isPending:()=>dirty||pendingSaves>0,cancelRender(){renderGeneration++;},reset(){editing=null;tab='deals';folderId='';folderYear='';folderOrg='';}};
+  return {render,mountLinks,bindNewBoardProject,writeRoute,restoreRoute,flush,isPending:()=>dirty||pendingSaves>0,cancelRender(){renderGeneration++;disposePaymentRegister();},reset(){disposePaymentRegister();paymentRegisterOpen=false;editing=null;tab='deals';folderId='';folderYear='';folderOrg='';}};
 }

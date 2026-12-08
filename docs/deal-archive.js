@@ -1,6 +1,6 @@
-import {counterpartyName} from './document-library.js?v=101';
-import {contractDocx,templateName,unzipStored} from './docgen.js?v=101';
-import {projectDocumentYear,resolvedProject} from './project-cards.js?v=101';
+import {counterpartyName} from './document-library.js?v=102';
+import {contractDocx,templateName,unzipStored} from './docgen.js?v=102';
+import {projectDocumentYear,resolvedProject} from './project-cards.js?v=102';
 
 export function archivePath(deal,party,boundName){
   if(!party)return ['Без контрагента'];

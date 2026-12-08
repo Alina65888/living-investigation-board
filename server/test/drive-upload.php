@@ -18,7 +18,11 @@ function gd_request($url,$method,$body,$headers):array{
     if(is_int($step))fail($step,'connection interrupted');
     return $step;
 }
-$name='Договор 4∕СП.docx';$mime='application/word';$bytes="PK\x03\x04\r\n\x00binary";
+$name='Договор 4/СП.docx';$mime='application/word';$bytes="PK\x03\x04\r\n\x00binary";
+foreach(['docx','xlsx','xls'] as $ext)check(str_starts_with(gd_upload_type('2026.09.20 Документ № 01-26/МТ ИП Иванов (МТ).'.$ext),'application/'),'Drive accepts a literal slash in every document type');
+foreach(["bad\x00.docx","bad\n.docx",'bad\\name.docx','file.exe',str_repeat('a',601).'.docx'] as $bad){
+    try{gd_upload_type($bad);throw new Exception('expected invalid upload filename');}catch(Problem $e){check($e->getCode()===400,'filename validation');}
+}
 $meta=['name'=>'Договор 4/СП','parents'=>['annual'],'mimeType'=>'application/vnd.google-apps.document'];
 $session='https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=test';
 $file=['id'=>'confirmed-file-001'];

@@ -231,9 +231,8 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         if (!$binding) send_json(['skipped' => true]);
         $f = gd_inside_root($binding['folder']);
         if (empty($f['capabilities']['canAddChildren'])) fail(403, 'Нет права сохранять документы в папку проекта.');
-        $name = (string)($b->name ?? ''); $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-        $types = ['docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xls' => 'application/vnd.ms-excel'];
-        if (!isset($types[$ext]) || strlen($name) > 600 || preg_match('/[\x00-\x1f\/\\\\]/', $name)) fail(400, 'Недопустимое имя документа.');
+        $name = str_replace('∕','/',(string)($b->name ?? '')); $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        $type = gd_upload_type($name);
         $raw = base64_decode((string)($b->content ?? ''), true);
         if ($raw === false || strlen($raw) === 0 || strlen($raw) > 10 * 1024 * 1024) fail(413, 'Документ должен быть размером до 10 МБ.');
         $target=$binding['folder'];$native=false;$deal=null;
@@ -252,7 +251,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
                     if(($link['version']??'')!==($meta['version']??'')||!hash_equals($link['stamp'],dc_stamp($doc)))fail(409,'Договор изменён на Диске. Обновление оформления остановлено, чтобы сохранить ручные правки.');
                     $boundary='hq'.bin2hex(random_bytes(16));
                     $updated=gd_http('https://www.googleapis.com/upload/drive/v3/files/'.$link['file'].'?uploadType=multipart&supportsAllDrives=true&fields=id','PATCH',
-                        gd_multipart($boundary,['mimeType'=>DC_NATIVE],$types[$ext],$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
+                        gd_multipart($boundary,['mimeType'=>DC_NATIVE],$type,$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
                     if(($updated['id']??'')!==$link['file'])fail(502,'Google не подтвердил обновление исходного договора.');
                     $link['state']='blocked';$link['message']='Оформление отправлено. Проверяется новая версия.';gd_put(dc_key($deal->id),$link);
                     $meta=bs_source($link);$doc=dc_document($link['file']);
@@ -273,7 +272,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         $hits=gd_upload_matches($query);
         if(count($hits)>1)fail(409,'На Диске несколько файлов этой версии. Проверьте папку перед сохранением.');
         $file=$hits[0]??null;
-        $meta=['name'=>$native?str_replace('∕','/',substr($name,0,-5)):$name,'parents'=>[$target],'appProperties'=>[$prop=>$hash]];
+        $meta=['name'=>$native?substr($name,0,-5):$name,'parents'=>[$target],'appProperties'=>[$prop=>$hash]];
         if($native){
             $meta['mimeType']=DC_NATIVE;
             $key='contract-create:'.hash('sha256',$deal->id);
@@ -286,7 +285,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
                 q('DELETE FROM google_drive_state WHERE k=?',[$key]);$pending=[];
             }
             if(!$file){
-                $file=gd_upload_contract($key,$pending,$meta,$raw,$types[$ext],$source,$b->rows??[],$name);
+                $file=gd_upload_contract($key,$pending,$meta,$raw,$type,$source,$b->rows??[],$name);
                 $pending=gd_get($key);
             }
             $baseline=$pending['source']??$source;
@@ -299,7 +298,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         }elseif(!$file){
             $boundary='hq'.bin2hex(random_bytes(16));
             $file=gd_http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink','POST',
-                gd_multipart($boundary,$meta,$types[$ext],$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
+                gd_multipart($boundary,$meta,$type,$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
         }
         send_json($file);
     }

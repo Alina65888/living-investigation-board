@@ -70,7 +70,7 @@ try{
  await p.locator('[data-budget-download]').click();await p.getByText('Позиция 9: уточните расхождение цены и суммы в исходной смете.',{exact:true}).waitFor();
  await p.locator('[data-source-price="15280"]').click();
  assert.equal(await p.locator('[data-source-price]').count(),0);await p.locator('[data-budget-summary]').getByText('300 000,00 ₽',{exact:true}).first().waitFor();
- const pending=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const download=await pending;assert.equal(await download.failure(),null);assert.equal(download.suggestedFilename(),'Смета 2026 (ЖМ).docx');
+ const pending=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const download=await pending;assert.equal(await download.failure(),null);assert.equal(download.suggestedFilename(),'Смета Субсидия (ЖМ 26).docx');
  const {unzipStored}=await import('../docs/docgen.js');const bytes=await readFile(await download.path());const xml=new TextDecoder().decode(unzipStored(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))['word/document.xml']);
  assert.match(xml,/300 000,00/);assert.match(xml,/15 280,00/);assert.doesNotMatch(xml,/15 820,00/);assert.match(xml,/Баннер/);assert.match(xml,/Шаталов/);
  await p.reload();await p.locator('[data-budget-item]').first().waitFor();assert.equal(await p.locator('[data-budget-item]').count(),14);assert.equal(await p.locator('[data-source-price]').count(),0);assert.equal(mobile.docs().estimates.length,2);

@@ -26,7 +26,7 @@ test('missing, zero, negative, invalid date, malformed bank fields block export;
  assert.throws(()=>P.paymentValues(deal,customer,{...company,vatRate:undefined},project));
 });
 test('filenames use payment date and number, counterparty and short project code',()=>{
- assert.equal(documentFilename('payment',deal,npd,project),'2026.10.29 Платежное поручение № 28 Иванова А. П. (КНТ).xls');
+ assert.equal(documentFilename('payment',deal,npd,project),'2026.10.29 ПП № 28 Иванова (КНТ).xls');
 });
 test('BIFF formatting and print records are byte-preserved; SST has no hidden template/example data',async()=>{
  for(const e of [npd,company,{...npd,kind:'ip'}]){

@@ -1,6 +1,6 @@
 // Deterministic suggestions for contract subjects. Item names/descriptions are
 // source data; only the returned text changes. A legal deal type is never inferred.
-import {goodsSubjectForm,inflectAdjective,mapSubjectPhrases,supplyPaymentSubject} from './payment-subject.js?v=101';
+import {goodsSubjectForm,inflectAdjective,mapSubjectPhrases,supplyPaymentSubject} from './payment-subject.js?v=102';
 const clean=value=>String(value??'').trim();
 const lower=value=>clean(value).toLocaleLowerCase('ru');
 const normalized=value=>lower(value).normalize('NFC').replace(/\s+/gu,' ');

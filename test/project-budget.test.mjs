@@ -29,7 +29,7 @@ test('registry is scoped to folder, year and customer, keeps separate numbers an
 });
 test('project codes migrate only blanks and all filenames use short codes',()=>{
  const folders=[{id:'mant-pearl',name:'Жемчужина мира',code:''},{id:'mant-mt',code:'МОЙ'}];fillProjectCodes(folders);
- assert.equal(folders[0].code,'ЖМ');assert.equal(folders[1].code,'МОЙ');assert.equal(projectCode({name:'Новый проект'}),'НП');assert.equal(projectDocumentFilename('estimate',folders[0],2026),'Смета 2026 (ЖМ).docx');
+ assert.equal(folders[0].code,'ЖМ');assert.equal(folders[1].code,'МОЙ');assert.equal(projectCode({name:'Новый проект'}),'НП');assert.equal(projectDocumentFilename('estimate',folders[0],2026),'Смета (ЖМ 26).docx');
 });
 test('Word exports repeat sections and rows with escaped text, exact margins and no unresolved fields',async()=>{
  const e=estimate();const x=await xml(await estimateDocx(e,{},await buffer('estimate-competition')));

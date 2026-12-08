@@ -30,13 +30,14 @@ try{
     page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>dialog.accept());
     const me={name:'Администратор Тест',email:'qa@example.test',role:'admin',active:true};
     const item={id:'item-1',name:'Футболка белая',description:'Хлопок, модель QX-7',unit:'штука',qty:5,price:1000,estimateId:'estimate',estimateItemId:'source-1'};
-    const baseDeal={folderId:'f',customerId:'c',executorId:'e',type:'supply',number:'1',date:'2026-09-20',deadline:'2026-12-15',period:'с 20 сентября по 15 декабря 2026 года',city:'Казань',paid:false,items:[item]};
+    const baseDeal={folderId:'f',customerId:'c',executorId:'e',type:'supply',number:'1/ТЕСТ',date:'2026-09-20',deadline:'2026-12-15',period:'с 20 сентября по 15 декабря 2026 года',city:'Казань',paid:false,items:[item]};
     let revision=0,paymentChecks=0,rejectPaymentRemoval=false;
     let docs={version:1,parties:[{...customer,own:true,ogrn:'1027700132195',address:'г. Казань',signer:'Петрова Анна Ильинична',signerPosition:'председатель'},{...company,ogrn:'1027700132195',address:'г. Казань',signer:'Иванов Петр Сергеевич',signerPosition:'директор'}],
       folders:[{id:'f',organization:'ЦКД',name:'Тестовый проект',code:'ТЕСТ',profiles:{2026:{startDate:'2026-09-20',endDate:'2026-12-15',customerId:'c',contractName:'проекта «Тестовый проект» в 2026 году',purchaseContext:'для проекта «Тестовый проект» в 2026 году'},2025:{startDate:'2025-01-15',endDate:'2025-11-30',purchaseContext:'для проекта «Тестовый проект» в 2025 году'}}},{id:'csv',organization:'ЦКД',name:'=Тест CSV',code:'CSV'}],
       deals:[{...structuredClone(baseDeal),id:'auto',estimateId:'estimate',subject:'',subjectMode:'auto',subjectVersion:1,projectDefaults:{subject:'',date:'2026-09-20'},projectBinding:{folderId:'f',year:'2026'}},
         {...structuredClone(baseDeal),id:'legacy',folderId:'csv',subject:'Согласованная формулировка старого договора',paymentNumber:'29',paymentDate:'2026-10-29'},
-        {...structuredClone(baseDeal),id:'duplicate',subject:'Другой договор с тем же номером в том же проекте',subjectMode:'manual'}],
+        {...structuredClone(baseDeal),id:'duplicate',subject:'Другой договор с тем же номером в том же проекте',subjectMode:'manual'},
+        ...Array.from({length:18},(_,i)=>({...structuredClone(baseDeal),id:'archive-'+i,folderId:'csv',subject:'Архивная строка для сравнения',subjectMode:'manual',paymentNumber:String(100+i),paymentDate:'2026-10-01'}))],
       estimates:[{id:'estimate',folderId:'f',year:'2026',format:'competition',items:[{...item,id:'source-1',section:0,name:'Футболка белая',qty:12}]}],
       templates:{'supply-org':{data:custom}},subjectDictionary:[]};
     const oldSubject=docs.deals[1].subject;
@@ -92,6 +93,8 @@ try{
     await page.locator('[data-step="3"]').click();
     const pending=page.waitForEvent('download');await page.locator('[data-make="contract"]').click();const download=await pending;
     assert.equal(await download.failure(),null,'a duplicate contract number does not block DOCX');
+    assert.match(download.suggestedFilename(),/Договор № 1∕ТЕСТ .* \(ТЕСТ\)\.docx$/,'local download keeps a readable slash, never an underscore');
+    assert.ok(!download.suggestedFilename().includes('_'));
     const xml=new TextDecoder().decode(G.unzipStored(Uint8Array.from(await readFile(await download.path())).buffer)['word/document.xml']);
     const actual=[...xml.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)].map(m=>plain(m[0]));
     assert.ok(preview.length>0);for(const paragraph of preview)assert.ok(actual.some(text=>norm(text)===norm(paragraph)),'preview and downloaded DOCX paragraph agree');
@@ -104,14 +107,61 @@ try{
     await saved(()=>field('paymentDate').fill('2026-10-29'),x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-10-29');
     await page.locator('[data-back]').click();await page.locator('[data-tab="payments"]').click();
     assert.ok((await page.locator('[data-pp-rows]').textContent()).includes('Тестовый проект'));
+    const fullDelete=page.locator('[data-pp-delete=auto]');
+    assert.equal((await fullDelete.textContent()).trim(),'×','compact deletion icon');
+    assert.match(await fullDelete.getAttribute('aria-label'),/Удалить ПП/);
+    const fullDeleteBox=await fullDelete.boundingBox();assert.ok(fullDeleteBox.width<=44&&fullDeleteBox.height<=44,'compact but touchable deletion control');
+    const payerLabel=page.locator('[data-pp-rows] .pp-party-label').filter({hasText:'Плательщик'}).first();
+    assert.equal(await payerLabel.getAttribute('title'),customer.name,'full payer name remains available');
+    assert.ok((await payerLabel.textContent()).length<customer.name.length,'payer is abbreviated in the table');
+    await page.locator('[data-pp-search]').fill(customer.name);
+    assert.equal(await page.locator('[data-pp-number=auto]').count(),1,'full legal name remains searchable');
+    await page.locator('[data-pp-search]').fill('');
     await saved(async()=>{await page.locator('[data-pp-number=auto]').fill('30');await page.locator('[data-pp-number=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentNumber==='30');
     await saved(async()=>{await page.locator('[data-pp-date=auto]').fill('2026-11-02');await page.locator('[data-pp-date=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-02');
-    assert.equal(getDeal('auto').number,'1');assert.equal(getDeal('auto').date,'2026-09-20');
+    assert.equal(getDeal('auto').number,baseDeal.number);assert.equal(getDeal('auto').date,'2026-09-20');
     const csvPending=page.waitForEvent('download');await page.locator('[data-export-pp]').click();const csv=await csvPending;
     const csvText=await readFile(await csv.path(),'utf8');assert.ok(csvText.includes('"\'=Тест CSV"'));assert.ok(!csvText.includes('function folderList'));
     await page.locator('[data-pp-open=auto]').click();
     assert.equal(await field('paymentNumber').inputValue(),'30');assert.equal(await field('paymentDate').inputValue(),'2026-11-02');
-    await page.locator('[data-payment-panel] summary').first().click();
+    await page.locator('[data-payment-panel]').evaluate(el=>el.open=true);
+    await page.locator('[data-toggle-payment-register]').click();
+    assert.equal(await page.locator('[data-document-preview-panel]').isVisible(),false,'subject preview stays on step 2 and cannot push the payment editor down');
+    const inlineRegister=page.locator('[data-payment-register]'),currentRow=page.locator('[data-reg-row=auto]');
+    assert.ok(await inlineRegister.isVisible());assert.equal(await currentRow.getAttribute('aria-current'),'true');
+    assert.equal((await currentRow.locator('[data-reg-delete]').textContent()).trim(),'×');
+    assert.match(await currentRow.locator('[data-reg-delete]').getAttribute('aria-label'),/Удалить ПП/);
+    assert.equal(await currentRow.locator('.pp-party-label').first().getAttribute('title'),customer.name);
+    assert.ok(await currentRow.locator('.pp-party-label').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=14),'readable counterparty label');
+    assert.ok(await inlineRegister.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'registry has no horizontal overflow');
+    const registryRows=page.locator('[data-reg-rows]');
+    assert.ok(await registryRows.evaluate(el=>el.scrollHeight>el.clientHeight&&['auto','scroll'].includes(getComputedStyle(el).overflowY)),'long registry scrolls independently of the PP editor');
+    const captureRegistry=async size=>{
+      if(process.env.SUBJECT_OUTPUT){await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-payment-panel]')).opacity==='1');await mkdir(process.env.SUBJECT_OUTPUT,{recursive:true});await page.screenshot({path:resolve(process.env.SUBJECT_OUTPUT,'payment-registry-'+size+'.png'),fullPage:true});}
+    };
+    const assertBesideEditor=async()=>{
+      const editor=await page.locator('[data-payment-editor]').boundingBox(),registry=await inlineRegister.boundingBox();
+      assert.ok(registry.x>=editor.x+editor.width-2,'registry opens beside the PP editor');
+      assert.ok(registry.y<editor.y+editor.height&&registry.y+registry.height>editor.y,'editor and registry can be compared without scrolling to another section');
+      const editorNumber=await field('paymentNumber').boundingBox(),registerNumber=await page.locator('[data-reg-number=auto]').boundingBox();
+      for(const fieldBox of [editorNumber,registerNumber])assert.ok(fieldBox.y>=0&&fieldBox.y+fieldBox.height<=960,'both PP numbers remain in the viewport: '+JSON.stringify({editorNumber,registerNumber}));
+    };
+    if(width>1000){
+      await captureRegistry(width);await assertBesideEditor();
+      await page.setViewportSize({width:1280,height:960});await field('paymentNumber').scrollIntoViewIfNeeded();await assertBesideEditor();await captureRegistry(1280);
+      await page.setViewportSize({width,height:960});
+    }else await captureRegistry(width);
+    await saved(async()=>{await page.locator('[data-reg-number=auto]').fill('31');await page.locator('[data-reg-number=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentNumber==='31');
+    await saved(async()=>{await page.locator('[data-reg-date=auto]').fill('2026-11-03');await page.locator('[data-reg-date=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-03');
+    assert.equal(await field('paymentNumber').inputValue(),'31');assert.equal(await field('paymentDate').inputValue(),'2026-11-03');
+    assert.equal(getDeal('auto').number,baseDeal.number);assert.equal(getDeal('auto').date,'2026-09-20');
+    assert.ok(await inlineRegister.isVisible(),'editing keeps the registry open');
+    await page.locator('[data-payment-register-close]').click();
+    await saved(()=>field('paymentNumber').fill('30'),x=>x.deals.find(d=>d.id==='auto').paymentNumber==='30');
+    await saved(()=>field('paymentDate').fill('2026-11-02'),x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-02');
+    await page.locator('[data-toggle-payment-register]').click();
+    assert.equal(await page.locator('[data-reg-number=auto]').inputValue(),'30');assert.equal(await page.locator('[data-reg-date=auto]').inputValue(),'2026-11-02');
+    await page.locator('[data-payment-register-close]').click();
     const xlsPending=page.waitForEvent('download');await page.locator('[data-make=payment]').click();const xls=await xlsPending;
     assert.equal(await xls.failure(),null);assert.ok(paymentChecks>0);assert.match(xls.suggestedFilename(),/2026.11.02.*30/);
     assert.ok((await readFile(await xls.path())).includes(Buffer.from('Оплата по согласованному назначению','utf16le')));
@@ -147,11 +197,13 @@ try{
     assert.equal(await field('paymentNumber').inputValue(),'');assert.equal(await field('paymentDate').inputValue(),'');
     await saved(()=>page.locator('[data-next-payment-number]').click(),x=>!!x.deals.find(d=>d.id==='auto').paymentNumber);
     assert.ok(getDeal('auto').paymentDate);assert.ok(!getDeal('auto').paymentRemoved);
-    await page.locator('[data-payment-register] details > summary').click();
+    await page.locator('[data-toggle-payment-register]').click();
     await saved(()=>page.locator('[data-reg-delete=auto]').click(),x=>x.deals.find(d=>d.id==='auto').paymentRemoved===true);
     await page.waitForFunction(()=>document.querySelector('[data-f=paymentDate]').value==='');
     assert.equal(await page.locator('[data-reg-delete=auto]').count(),0);
-    assert.equal(getDeal('auto').number,'1');
+    assert.ok(await page.locator('[data-payment-register]').isVisible(),'deletion keeps the comparison registry open');
+    await page.locator('[data-payment-register-close]').click();
+    assert.equal(getDeal('auto').number,baseDeal.number);
     // Reuse a remembered form in a new deal. Unknown rows are kept and flagged.
     await page.locator('[data-back]').click();await page.locator('[data-tab=deals]').click();await page.locator('[data-new-deal]').click();
     await field('executorId').selectOption('e');await page.locator('[data-step="2"]').click();await page.locator('[data-type=supply]').click();

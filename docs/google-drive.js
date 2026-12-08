@@ -1,4 +1,5 @@
-import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=101';
+import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=102';
+import {safeFilename} from './document-library.js?v=102';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export async function driveApi(path,body){
@@ -21,14 +22,15 @@ export async function deliverDocument(destination, blob, name, project, year, ar
   if (destination === 'computer') {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = name;
+    const localName = safeFilename(name);
+    link.download = localName;
     document.body.append(link);
     link.click();
     setTimeout(() => {
       URL.revokeObjectURL(link.href);
       link.remove();
     }, 2000);
-    return 'Скачивание началось: ' + name;
+    return 'Скачивание началось: ' + localName;
   }
   if (destination !== 'drive') throw new Error('Выберите, куда сохранить документ.');
   const result = await saveToDrive(blob, name, project, year, archive);

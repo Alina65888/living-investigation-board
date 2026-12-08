@@ -59,3 +59,110 @@
   max-inline-size: 100%;
   white-space: normal;
 }
+
+/* Compact actions and readable names in both payment registers. */
+.pp-remove,
+.pp-panel-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #6b6b72);
+  font-size: 23px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pp-remove:hover { color: #a41f32; background: #fff1f2; border-color: #e7bac1 }
+.pp-panel-close:hover { color: var(--text); background: var(--panel2) }
+.pp-remove:focus-visible { outline: 2px solid #ac3045 !important; outline-offset: 2px }
+.pp-party-label { font-size: 14px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere }
+.pp-register-table-wrap { max-width: 100%; overflow: auto }
+.pp-register-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.4 }
+.pp-register-table th { text-align: left; font-weight: 600; color: var(--muted); white-space: nowrap }
+.pp-register-table :is(th,td) { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle }
+.pp-register-table input { box-sizing: border-box; padding: 8px; border: 1px solid var(--line2); border-radius: 9px; color: var(--text); background: #fff; font-size: 14px }
+.pp-register-table input[type=date] { width: 145px }
+.pp-number-input { width: 76px }
+.pp-amount { white-space: nowrap; font-variant-numeric: tabular-nums }
+
+/* The register shares the editor's visible space and scrolls independently. */
+.payment-workspace { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 20px; margin-top: 16px }
+.payment-workspace.has-register { grid-template-columns: minmax(0,1.05fr) minmax(330px,.95fr) }
+.payment-editor { min-width: 0 }
+.payment-editor-tools { display: flex; justify-content: flex-end; margin-bottom: 12px }
+.payment-editor-tools .btn { flex: none; font-size: 14px }
+.payment-editor > .docs-note { margin: 0 0 12px }
+.payment-editor > details { margin-top: 16px }
+.payment-editor > h3 { margin-top: 22px }
+.payment-register-panel {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 12px 12px 12px auto;
+  width: min(460px,calc(100vw - 24px));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+  margin: auto 0;
+  padding: 16px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 18px;
+  box-shadow: var(--shadow-up);
+  overflow: hidden;
+}
+.payment-register-panel[open] { display: flex; flex-direction: column; gap: 12px }
+.payment-register-panel:not([open]) { display: none }
+.payment-register-panel.is-docked {
+  position: sticky;
+  inset: auto;
+  top: 64px;
+  width: auto;
+  min-width: 0;
+  max-height: min(720px,calc(100dvh - 190px));
+  margin: 0;
+  background: #fafaf7;
+  box-shadow: none;
+}
+.payment-register-panel::backdrop { background: rgba(24,24,27,.32) }
+.payment-register-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between }
+.payment-register-head > div { min-width: 0 }
+.payment-register-head h3 { margin: 0 0 5px; font-size: 18px; line-height: 1.3 }
+.payment-register-head h3 span { color: var(--muted); font-weight: 400 }
+.payment-register-head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4 }
+.payment-register-search { display: flex; flex-direction: column; gap: 5px; margin: 0 }
+.payment-register-search > span { color: var(--muted); font-size: 12px }
+.payment-register-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 10px; font-size: 14px; color: var(--text) }
+.payment-register-rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 2px; scrollbar-gutter: stable }
+.payment-register-row { flex: none; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel) }
+.payment-register-row.is-current { border-color: var(--acc-line); box-shadow: inset 3px 0 0 var(--acc); background: color-mix(in srgb,var(--acc-soft) 35%,#fff) }
+.payment-register-row-head { display: grid; grid-template-columns: minmax(64px,.65fr) minmax(130px,1.35fr) 32px; align-items: end; gap: 8px }
+.payment-register-row-head .field { display: flex; flex-direction: column; min-width: 0; margin: 0; gap: 4px }
+.payment-register-row-head .field > span { font-size: 12px; color: var(--muted) }
+.payment-register-row-head input { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 6px 8px; font-size: 14px; color: var(--text) }
+.payment-register-row-head .pp-remove { align-self: end; margin-bottom: 2px }
+.payment-register-project { margin: 12px 0 9px; color: var(--text); font-size: 14px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere }
+.payment-register-parties { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 10px; margin: 0 }
+.payment-register-parties dt { font-size: 12px; color: var(--muted); line-height: 1.6 }
+.payment-register-parties dd { min-width: 0; margin: 0 }
+.payment-register-row-foot { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-top: 10px }
+.payment-register-row-foot > span { color: var(--muted); font-size: 12px }
+.payment-register-row-foot > b { margin-left: auto; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.payment-register-note { flex: none; margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted) }
+.payment-register-empty { margin: 8px; font-size: 14px; line-height: 1.5; color: var(--muted) }
+@media (max-width:760px) {
+  .pp-remove,.pp-panel-close { width: 36px; height: 36px; min-width: 36px; min-height: 36px }
+  .payment-register-panel { padding: 14px }
+  .payment-register-row-head { grid-template-columns: minmax(56px,.6fr) minmax(130px,1.4fr) 36px; gap: 6px }
+  .payment-register-row { padding: 10px }
+  .payment-register-row-head input,.payment-register-search input,.pp-register-table input { font-size: 16px }
+  .payment-register-row-head .pp-remove { margin-bottom: 0 }
+}

@@ -112,7 +112,7 @@ try{
  await p.locator('[data-budget-it=description]').fill('Координация работы команды и исполнителей');
  await p.locator('[data-budget-it=unit]').fill('месяц');await p.locator('[data-budget-it=qty]').fill('2');await p.locator('[data-budget-it=price]').fill('10000');
  await p.locator('[data-budget-select]').check();
- const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const estimate=await dl;assert.equal(estimate.suggestedFilename(),'Смета 2026 (МТ).docx');assert.equal(await estimate.failure(),null);
+ const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const estimate=await dl;assert.equal(estimate.suggestedFilename(),'Смета (МТ 26).docx');assert.equal(await estimate.failure(),null);
  assert.deepEqual(driveCalls,[],'a local download must not even query Drive status');
  await p.locator('[data-budget-drive]').click();
  await p.locator('[data-budget-error]').filter({hasText:'не привязана папка'}).waitFor();
@@ -145,7 +145,7 @@ try{
  assert.equal(driveCalls.length,requestsBeforeLocal,'a local deal document must not contact Drive');
  await p.locator('[data-source-estimate]').click();await p.locator('[data-budget-view=register]').click();
  await p.getByText('Договор № 1/ЖМ от 01.03.2026',{exact:true}).waitFor();
- const reg=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const registry=await reg;assert.equal(registry.suggestedFilename(),'Реестр 2026 (МТ).docx');assert.equal(await registry.failure(),null);
+ const reg=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const registry=await reg;assert.equal(registry.suggestedFilename(),'Реестр (МТ 26).docx');assert.equal(await registry.failure(),null);
  assert.equal(driveCalls.length,requestsBeforeLocal,'a local register must not contact Drive');
  await saveOnDrive(p.locator('[data-budget-drive]'));
  assert.equal(uploads.at(-1),registry.suggestedFilename());

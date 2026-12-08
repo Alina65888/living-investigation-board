@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+function gd_upload_type(string $name): string {
+    $ext=strtolower(pathinfo($name,PATHINFO_EXTENSION));
+    $types=['docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xls'=>'application/vnd.ms-excel'];
+    // This is a Drive metadata title, never a local filesystem path. A literal
+    // slash in a contract number is valid here and must survive the upload.
+    if(!isset($types[$ext])||strlen($name)>600||preg_match('/[\x00-\x1f\x7f\\\\]/',$name))fail(400,'Недопустимое имя документа.');
+    return $types[$ext];
+}
+
 function gd_multipart(string $boundary,array $meta,string $type,string $bytes): string {
     return implode("\r\n",['--'.$boundary,'Content-Type: application/json; charset=UTF-8','',json_encode($meta,JSON_FLAGS),
         '--'.$boundary,'Content-Type: '.$type,'',$bytes,'--'.$boundary.'--','']);

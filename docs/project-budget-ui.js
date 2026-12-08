@@ -1,13 +1,13 @@
-import {mountBudgetDrive} from './budget-drive.js?v=101';
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=101';
-import {hosted} from './workspace-store.js?v=101';
-import {deliverDocument} from './google-drive.js?v=101';
-import * as G from './docgen.js?v=101';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=101';
-import {estimateDocx,registryDocx} from './project-docx.js?v=101';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=101';
-import {importBudgetDocx} from './project-budget-import.js?v=101';
-import {resolveSourcePrice} from './pearl-budget.js?v=101';
+import {mountBudgetDrive} from './budget-drive.js?v=102';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=102';
+import {hosted} from './workspace-store.js?v=102';
+import {deliverDocument} from './google-drive.js?v=102';
+import * as G from './docgen.js?v=102';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=102';
+import {estimateDocx,registryDocx} from './project-docx.js?v=102';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=102';
+import {importBudgetDocx} from './project-budget-import.js?v=102';
+import {resolveSourcePrice} from './pearl-budget.js?v=102';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
@@ -177,7 +177,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
     const year=e.year;
     if (!/^\d{4}$/.test(String(year))) throw new Error('Укажите год проекта.');
     const isRegister=view==='register';
-    const name=projectDocumentFilename(isRegister?'register':'estimate',folder,year);
+    const name=projectDocumentFilename(isRegister?'register':'estimate',folder,year,e);
     const blob=isRegister
       ? await registryDocx(e,data.deals,data.parties,customer())
       : await estimateDocx({...estimateWithProjectCard(e,folder),officialName:e.officialName,externalCustomer:e.externalCustomer},customer());
