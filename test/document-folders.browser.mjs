@@ -113,6 +113,13 @@ try{
   await r.evaluate(()=>document.fonts.ready);
   for(const width of [320,390,820,1366]){
     await r.setViewportSize({width,height:960});
+    // Resizing can place the last pointer position over Delete. Measure the
+    // normal state deliberately, after its color transition has settled.
+    await r.mouse.move(0,0);
+    await r.waitForFunction(()=>{
+      const button=document.querySelector('.docs-page > .page-head [data-del]');
+      return button&&!button.matches(':hover')&&getComputedStyle(button).color==='rgb(164, 31, 50)';
+    });
     const layout=await r.locator('.docs-page > .page-head').evaluate(header=>{
       const bounds=header.getBoundingClientRect();
       const measure=button=>{
