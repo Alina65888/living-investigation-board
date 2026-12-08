@@ -23,9 +23,9 @@ echo "PASS payment numbers: payer INN, duplicate cards, leading zeroes, years, l
 $a=(object)['id'=>'a','folderId'=>'na','date'=>'2026-11-29','number'=>'01-26/НА'];
 $b=(object)['id'=>'b','folderId'=>'na','date'=>'2026-09-01','number'=>'1-26/на'];
 $c=(object)['deals'=>[$a,$b]];
-blocked(fn()=>validate_document_contracts($c),422);
+validate_document_contracts($c);
 validate_document_contracts($c,$c);
 $b->number='02-26/НА';validate_document_contracts($c);
 $b->number='01-26/НА';$b->folderId='voices';validate_document_contracts($c);
 $b->folderId='na';$b->date='2027-01-01';validate_document_contracts($c);
-echo "PASS contract numbers: project/year, case and zero normalization, existing data repair\n";
+echo "PASS contract numbers: duplicates allowed, existing data repair\n";

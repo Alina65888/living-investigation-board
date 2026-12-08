@@ -8,7 +8,7 @@ import * as PP from './payment-orders.js?v=99';
 import {renderTemplateManager,templateBytes} from './template-editor.js?v=99';
 import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes} from './document-library.js?v=99';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,contractNumberTaken,projectServiceSubject} from './project-cards.js?v=99';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,projectServiceSubject} from './project-cards.js?v=99';
 import {seedPearlBudget} from './pearl-budget.js?v=99';
 import {renderProjectBudget} from './project-budget-ui.js?v=99';
 import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=99';
@@ -544,7 +544,7 @@ export function createDocumentsUI(ctx){
               ctx.toast('Заполните реквизиты платежного поручения.');
               return;
             }
-            if (contractNumberTaken(d,data.deals)) throw Error('Такой номер договора уже существует в этом проекте за выбранный год.');
+
             const deal=structuredClone(d), customer=structuredClone(c), executor=structuredClone(e);
             await flush();
             await make(kind,deal,customer,executor,w,button.dataset.destination);

@@ -42,6 +42,5 @@ function document_contract_keys(object $data): array {
     return $keys;
 }
 function validate_document_contracts(object $data,?object $previous=null): void {
-    $keys=document_contract_keys($data);$old=$previous?document_contract_keys($previous):[];
-    foreach($keys as $id=>$key)if($key!==null&&($old[$id]??null)!==$key&&document_payment_collision($keys,(string)$id))fail(422,'Номер договора уже используется в этом проекте за выбранный год. Выберите свободный номер.');
+    // Contract numbering is chosen by the administrator; duplicates are allowed.
 }
