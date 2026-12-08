@@ -78,3 +78,50 @@ test('generated payment retains the parenthetical description of goods',async()=
  const file=await P.paymentOrderXls(d,customer,company,{},template('business'));
  assert.ok(Buffer.from(await file.arrayBuffer()).includes(Buffer.from('за поставку подарочного фонда (книги и ручки)','utf16le')));
 });
+
+test('recognized service/actions and quantity-aware goods match their actual XLS payment text',async()=>{
+ for(const row of [
+  {type:'services',subject:'логистические услуги',expected:'за логистические услуги'},
+  {type:'services',subject:'аренда оборудования',expected:'за аренду оборудования'},
+  {type:'supply',subject:'изготовление мобильного стенда',expected:'за изготовление мобильного стенда'},
+  {type:'supply',subject:'футболки белые',items:[{name:'Футболка белая',qty:5,unit:'шт.',price:1000}],expected:'за поставку футболок белых'},
+ ])for(const e of [company,npd]){
+  const {expected,...patch}=row,d={...deal,...patch},before=structuredClone(d),purpose=P.paymentDescription(d,e,{});
+  assert.ok(purpose.endsWith(expected),purpose);assert.equal(P.paymentValues(d,customer,e,{}).A29.split('\n')[0],purpose);
+  const bytes=Buffer.from(await (await P.paymentOrderXls(d,customer,e,{},template(P.paymentVariant(e)))).arrayBuffer());
+  assert.ok(bytes.includes(Buffer.from(purpose,'utf16le')));assert.deepEqual(d,before);
+ }
+});
+test('payment starts from the saved subject and preserves explicit manual number and payment wording',()=>{
+ const d={...deal,type:'supply',subjectMode:'manual',subject:'белая футболка',items:[{name:'Белая футболка',qty:10,unit:'шт.',price:1000}]};
+ assert.match(P.paymentDescription(d,company,{}),/за поставку белой футболки$/);
+ assert.match(P.paymentDescription({...d,subject:'подарочный набор'},company,{}),/за поставку подарочного набора$/);
+ assert.match(P.paymentDescription({...d,subject:'футболки',items:[{...d.items[0],name:'Футболка'}]},company,{}),/за поставку футболки$/);
+ assert.match(P.paymentDescription({...d,subjectMode:'auto',items:[{...d.items[0],contractName:'белая футболка'}]},company,{}),/за поставку белой футболки$/);
+ const manual='Частичная оплата по согласованному приложению';
+ assert.equal(P.paymentPurpose({...d,paymentPurpose:manual},company,{}).split('\n')[0],manual);
+});
+test('a long official scope stays complete and asks for an explicit shorter payment purpose',()=>{
+ const subject='руководителя проведения просветительских мероприятий и привлечения молодежных сообществ к изучению и развитию истории, культуры и нематериального наследия Республики Татарстан, их популяризации посредством проведения историко-этнологических и краеведческих конференций студентов, молодых ученых и школьников-краеведов в 2026 году';
+ const d={...deal,subject};
+ assert.ok(P.paymentDescription(d,npd,{}).endsWith('за услуги '+subject));
+ assert.ok(P.paymentIssues(d,customer,npd,{}).some(message=>message.includes('210 символов')));
+ assert.throws(()=>P.paymentValues(d,customer,npd,{}),/210/);
+ const short={...d,paymentPurpose:'Оплата самозанятому по договору № 1/К за услуги руководителя конференций'};
+ assert.equal(P.paymentIssues(short,customer,npd,{}).length,0);assert.equal(P.paymentValues(short,customer,npd,{}).A29.split('\n')[0],short.paymentPurpose);
+ assert.equal(d.subject,subject);
+});
+
+test('review: manual and legacy semicolons retain qualifications; explicit auto groups are formatted separately',()=>{
+ for(const subjectMode of [undefined,'manual','auto'])for(const [type,subject,expected] of [
+  ['supply','поставка футболок; согласно спецификации № 1','за поставку футболок; согласно спецификации № 1'],
+  ['services','оказание услуг фотографа; без обработки изображений','за услуги фотографа; без обработки изображений'],
+  ['services','аренда оборудования; доставка включена','за аренду оборудования; доставка включена'],
+ ]){
+  const d={...deal,type,subject,subjectMode};assert.ok(P.paymentDescription(d,company,{}).endsWith(expected));assert.equal(d.subject,subject);
+ }
+ const d={...deal,subject:'аренда оборудования; доставка оборудования'};
+ assert.match(P.paymentDescription(d,company,{}),/за аренду оборудования; доставка оборудования$/);
+ assert.match(P.paymentDescription({...d,subjectMode:'manual'},company,{}),/за аренду оборудования; доставка оборудования$/);
+ assert.match(P.paymentDescription({...d,subjectMode:'auto'},company,{}),/за аренду оборудования; доставку оборудования$/);
+});

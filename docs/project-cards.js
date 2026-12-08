@@ -1,6 +1,7 @@
-import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=99';
-import {projectCode,dealYear} from './document-library.js?v=99';
-import {serviceSubjectFromItems,longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=99';
+import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=100';
+import {projectCode,dealYear} from './document-library.js?v=100';
+import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=100';
+import {composeSubject} from './subject-grammar.js?v=100';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -24,55 +25,62 @@ export function contractNumberTaken(deal,deals){
  return deals.some(d=>d.id!==deal.id&&d.folderId===deal.folderId&&dealYear(d)===dealYear(deal)&&key(d.number)===key(deal.number));
 }
 export const projectDocumentYear=deal=>deal.projectBinding?.folderId&&deal.projectBinding.folderId===deal.folderId?deal.projectBinding.year:dealYear(deal);
-function serviceSubject(deal,folder,year,deduplicate=true){
- const base=serviceSubjectFromItems(deal.items||[]),name=contractProjectName(projectCard(folder,year));
- if(!base)return '';
- const title=clean(folder?.name),projectName=name||title;
- if(!projectName||base.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru')))return base;
- // A role and the annual card can both end/start with «проекта».
- // Join the common project phrase once without changing specification names.
- if(deduplicate&&(!name||/^проекта(?:\s|$)/iu.test(name))){
-  const forms=(deal.items||[]).map(item=>serviceSubjectFromItems([item])).filter(Boolean);
-  const roles=forms.map(form=>form.replace(/\s+проекта[.\s]*$/iu,''));
-  if(roles.some((role,i)=>role!==forms[i]))return roles.join(', ')+' '+(name||'проекта «'+title+'»');
+// These functions only propose text. Reading an older deal does not adopt a new
+// grammatical rule, even when its old value resembles a generated description.
+export function proposedSubject(deal,folder,year=projectDocumentYear(deal),dictionary=[]){
+ return composeSubject(deal,resolvedProject(folder,year),dictionary).text;
+}
+export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal),dictionary=[]){
+ return proposedSubject({...deal,type:'services'},folder,year,dictionary);
+}
+export function enableAutomaticSubject(deal,folder,year=projectDocumentYear(deal),dictionary=[]){
+ const result=composeSubject(deal,resolvedProject(folder,year),dictionary);
+ deal.subjectMode='auto';deal.subjectVersion=1;deal.subject=result.text;
+ (deal.projectDefaults??={}).subject=result.text;
+ delete (deal.projectOverrides??={}).subject;
+ return result;
+}
+function synchronizeSubject(deal,folder,year,dictionary){
+ // The mode is an explicit opt-in on a new deal or via the rebuild button.
+ // A legacy subject, including an empty field, is never silently migrated.
+ if(deal.subjectMode!=='auto'||deal.subjectVersion!==1)return;
+ const previous=deal.projectDefaults||{};
+ if(deal.projectOverrides?.subject||(Object.hasOwn(previous,'subject')&&deal.subject!==previous.subject)){
+  deal.subjectMode='manual';(deal.projectOverrides??={}).subject=true;return;
  }
- return name?base+' '+name:base+' в рамках проекта «'+title+'»';
+ const value=proposedSubject(deal,folder,year,dictionary);
+ deal.subject=value;(deal.projectDefaults??={}).subject=value;
 }
-export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
- return serviceSubject(deal,folder,year);
-}
-export function proposedSubject(deal,folder,year=projectDocumentYear(deal),deduplicate=true){
- if(deal.type==='services')return serviceSubject(deal,folder,year,deduplicate);
- const base=(deal.items||[]).map(i=>clean(i.contractName)||clean(i.name)).filter(Boolean).join(', ');
- const context=clean(projectCard(folder,year).purchaseContext);
- return base&&folder?.name&&!base.toLocaleLowerCase('ru').includes(folder.name.toLocaleLowerCase('ru'))?base+' '+(context||'для проекта «'+folder.name+'»'):base;
-}
-function setLinked(record,key,value,{force=false,oldValue}={}){
- const previous=record.projectDefaults||={},overrides=record.projectOverrides||={};
- if(!force&&(overrides[key]||(Object.hasOwn(previous,key)&&record[key]!==previous[key]&&record[key]!==oldValue))){overrides[key]=true;return;}
+function setLinked(record,key,value,{force=false,oldValue,preserveExisting=true}={}){
  if(value===undefined)return;
+ const previous=record.projectDefaults||{},overrides=record.projectOverrides||{};
+ const tracked=Object.hasOwn(previous,key);
+ if(!force&&(overrides[key]||(tracked&&record[key]!==previous[key]&&record[key]!==oldValue))){
+  (record.projectOverrides??={})[key]=true;return;
+ }
+ // An untracked existing date/text may belong to a signed or manually edited
+ // document. Only empty fields or known defaults can acquire a project value.
+ if(!force&&preserveExisting&&!tracked&&clean(record[key])&&record[key]!==oldValue)return;
  record[key]=value;(record.projectDefaults??={})[key]=value;
- if(force)delete overrides[key];
+ if(force)delete (record.projectOverrides??={})[key];
 }
-export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(deal),oldFolder=folder){
+export function resetProjectField(deal,key,folder,year=projectDocumentYear(deal)){
+ const card=resolvedProject(folder,year);
+ const values={date:card.startDate,deadline:card.endDate,customerId:card.customerId,
+  period:card.startDate&&card.endDate?formatServicePeriod(`с ${longDate(card.startDate)} по ${longDate(card.endDate)}`):undefined};
+ if(!Object.hasOwn(values,key)||values[key]===undefined)return false;
+ setLinked(deal,key,values[key],{force:true});return true;
+}
+export function applyProjectDefaults(deal,folder,deals,year=projectDocumentYear(deal),oldFolder=folder,dictionary=[]){
+ synchronizeSubject(deal,folder,year,dictionary);
  if(!folder)return deal;
  const card=resolvedProject(folder,year),old=deal.projectInfo||resolvedProject(oldFolder,year);
- // The contract date is explicitly bound to the start of this project.
- if(card.startDate||(Object.hasOwn(card,'startDate')&&old.startDate))setLinked(deal,'date',card.startDate||'',{force:true});
+ // Date is a linked default, with the same manual override rule as the period.
+ if(card.startDate||(Object.hasOwn(card,'startDate')&&old.startDate))setLinked(deal,'date',card.startDate||'');
  if(card.endDate||(Object.hasOwn(card,'endDate')&&old.endDate))setLinked(deal,'deadline',card.endDate||'');
  if(card.startDate&&card.endDate)setLinked(deal,'period',formatServicePeriod(`с ${longDate(card.startDate)} по ${longDate(card.endDate)}`));else if(old.startDate&&old.endDate)setLinked(deal,'period','');
  if(card.customerId)setLinked(deal,'customerId',card.customerId);
  if(!deal.number){deal.number=nextContractNumber(deal,deals,folder);(deal.projectDefaults??={}).number=deal.number;}
- const subject=proposedSubject(deal,folder,year),oldFolderView={...oldFolder,name:old.name||oldFolder?.name,profiles:{[year]:old}};
- const oldSubject=proposedSubject(deal,oldFolderView,year),bare=(deal.items||[]).map(i=>clean(i.name)).filter(Boolean).join(', ');
- const legacySubject=proposedSubject(deal,oldFolderView,year,false);
- if(!deal.projectOverrides?.subject&&subject&&(!deal.subject||deal.subject===deal.projectDefaults?.subject||deal.subject===oldSubject||deal.subject===legacySubject||deal.subject===bare)){
-  setLinked(deal,'subject',subject,{oldValue:deal.subject===legacySubject?legacySubject:oldSubject});
- }
- // Update only an exact project phrase inside a customized description; keep its own wording.
- else if(deal.subject){
-  for(const key of ['contractName','name'])if(old[key]&&card[key]&&old[key]!==card[key])deal.subject=deal.subject.split(old[key]).join(card[key]);
- }
  deal.projectBinding={folderId:folder.id,year:String(year)};deal.projectInfo=card;
  return deal;
 }
@@ -93,7 +101,6 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
  for(const [key,prefix] of [['subtitle','на реализацию проекта'],['registryTitle','по проекту']]){
   const value=`${prefix} «${card.name}» в ${estimate.year} году`,oldValue=`${prefix} «${old.name}» в ${estimate.year} году`;
   if(!estimate[key]||estimate[key]===oldValue||Object.hasOwn(estimate.projectDefaults||{},key))setLinked(estimate,key,value,{oldValue});
-  if(estimate[key]!==value&&old.name&&card.name&&old.name!==card.name)estimate[key]=estimate[key].split(old.name).join(card.name);
  }
  estimate.projectInfo=card;
  return estimate;
@@ -101,8 +108,8 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
 export function synchronizeProjectDocuments(data,previousFolders=data.folders){
  const before=JSON.stringify([data.deals,data.estimates]);
  for(const deal of data.deals||[]){
-  const folder=data.folders?.find(f=>f.id===deal.folderId);if(!folder)continue;
-  applyProjectDefaults(deal,folder,data.deals,projectDocumentYear(deal),previousFolders?.find(f=>f.id===folder.id)||folder);
+  const folder=data.folders?.find(f=>f.id===deal.folderId);
+  applyProjectDefaults(deal,folder,data.deals,projectDocumentYear(deal),previousFolders?.find(f=>f.id===folder?.id)||folder,data.subjectDictionary||[]);
  }
  for(const e of data.estimates||[]){const f=data.folders?.find(f=>f.id===e.folderId);if(f)applyEstimateProjectDefaults(e,f,previousFolders?.find(x=>x.id===f.id)||f);}
  return before!==JSON.stringify([data.deals,data.estimates]);
@@ -132,7 +139,7 @@ export function projectCardFields(folder,year,parties=[],inherited={}){
    ${field('agreementNumber','Номер соглашения')}${field('agreementDate','Дата соглашения','date')}`) +
  group('Формулировки для документов',`
    <label class="field wide"><span>Наименование по программе или соглашению</span><textarea name="officialName" rows="2" placeholder="Оказание услуг по организации и проведению…">${esc(card.officialName||'')}</textarea></label>
-   <label class="field wide"><span>Название проекта для текста договора</span><textarea name="contractName" rows="2">${esc(card.contractName||'')}</textarea><small>В родительном падеже, например «межвузовского фестиваля „День иностранного студента“».</small></label><label class="field wide"><span>Цель закупки для поставок и работ</span><textarea name="purchaseContext" rows="2" placeholder="для организации мероприятия…">${esc(card.purchaseContext||'')}</textarea><small>Необязательно. Если пусто, используется краткое название проекта.</small></label>`) +
+   <label class="field wide"><span>Продолжение для ролей в договоре</span><textarea name="contractName" rows="2">${esc(card.contractName||'')}</textarea><small>После роли: «руководителя проекта организации передвижной фотовыставки…». Укажите «организации передвижной фотовыставки…» или другое продолжение в родительном падеже. Не добавляйте «оказание услуг».</small></label><label class="field wide"><span>Цель услуг, поставок и работ</span><textarea name="purchaseContext" rows="2" placeholder="для организации мероприятия…">${esc(card.purchaseContext||'')}</textarea><small>Например, «для организации передвижной фотовыставки…». Используется после названия услуги, действия или товара. Если пусто, подставляется краткое название проекта. Формулировки и сроки действуют для выбранного года; ручной предмет сохраняется.</small></label>`) +
  group('Подпись в смете',`
    <label class="card-check"><input type="checkbox" name="signerEnabled" aria-controls="card-signer" ${card.signerEnabled?'checked':''}>Печатать должность и подпись</label>
    <div id="card-signer" class="docs-grid card-signer" ${card.signerEnabled?'':'hidden'}>${field('signerPosition','Должность подписанта')}${field('signerName','Инициалы и фамилия')}

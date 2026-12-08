@@ -1,0 +1,76 @@
+name: Document checks
+
+on:
+  push:
+    branches: [main, subject-grammar-rework]
+    paths: ['docs/**', 'test/**', 'server/**', 'scripts/**', '.github/workflows/document-checks.yml']
+  pull_request:
+    paths: ['docs/**', 'test/**', 'server/**', 'scripts/**', '.github/workflows/document-checks.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript and actual Office template tests
+        run: npm test
+      - name: PHP syntax and server regression tests
+        run: |
+          for file in server/public/api/*.php; do php -l "$file"; done
+          for file in server/test/*.php; do php "$file"; done
+      - name: Build both deployment bundles
+        run: |
+          npm run build
+          node server/build.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - name: subject
+            files: subject-automation
+          - name: documents
+            files: contract-download npd-templates payment-orders
+          - name: projects
+            files: project-budget document-folders project-budget-import history-budget pearl-budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser test runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/document-browser" --no-package-lock --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/document-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Exercise local app with synthetic data
+        env:
+          SUITE_FILES: ${{ matrix.suite.files }}
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/document-browser/node_modules/playwright"
+          export SUBJECT_OUTPUT="$RUNNER_TEMP/document-qa/subject"
+          export JOURNEY_SCREENSHOTS="$RUNNER_TEMP/document-qa/screenshots"
+          export PP_OUTPUT="$RUNNER_TEMP/document-qa/payment"
+          failed=0
+          for suite in $SUITE_FILES; do
+            node "test/$suite.browser.mjs" || failed=1
+          done
+          exit "$failed"
+      - name: Keep synthetic screenshots and downloads
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-qa-${{ matrix.suite.name }}
+          path: ${{ runner.temp }}/document-qa/
+          retention-days: 7
+          if-no-files-found: ignore

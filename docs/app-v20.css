@@ -583,3 +583,8 @@ li.ok{background:#eaf2e6;color:#2f6239;font-weight:700}
   [data-mobile-layout="cards"] .budget-item-heading { display: block }
   [data-mobile-layout="cards"] .budget-item-remove { position: absolute; top: 10px; right: 12px }
 }
+
+/* Subject controls and the actual generated document text. */
+.docs-page{scroll-padding-bottom:180px}.docs-page input,.docs-page textarea{scroll-margin-bottom:140px}
+.docs-item-form>label{font-weight:600}.docs-item-actions{grid-column:2;display:flex;flex-wrap:wrap;gap:8px 18px}.docs-item-actions .link{font:inherit;font-size:13px;text-align:left}.docs-subject-warnings{color:#80521c;padding-left:22px;line-height:1.55}.docs-subject-guide{margin-top:16px}.docs-subject-guide li{margin:8px 0}.docs-preview-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}.docs-text-preview{border-top:1px solid var(--line);padding:16px 0}.docs-text-preview h3{margin:0 0 10px}.docs-preview-full{max-height:430px;overflow:auto;padding:8px 16px;border:1px solid var(--line);border-radius:8px;margin-top:12px;background:var(--paper,#fff)}.docs-subject-helper .docs-buttons{flex-wrap:wrap}.docs-subject-helper .btn{white-space:normal}.docs-item input:disabled{opacity:.65}
+@media(max-width:760px){.docs-item-actions{grid-column:1}.docs-preview-full{padding:8px;max-height:360px}.docs-subject-helper .docs-buttons{display:grid}.docs-subject-helper .btn{width:100%}}

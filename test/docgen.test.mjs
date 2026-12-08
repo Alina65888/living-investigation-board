@@ -64,7 +64,7 @@ test('act heading is continuous; all appendices include от and both signature 
           assert.ok(!paragraphs.includes('Акт'));
         }else{
           const appendix=document.slice(document.indexOf('Приложение')).replace(/<[^>]*>/g,'');
-          assert.match(appendix,/№\s*7\s+от\s+28 апреля 2026 (?:года|г\.)/,executor.kind+' '+type);
+          assert.match(appendix,/№\s*7\s+от\s+28 апреля 2026\s(?:года|г\.)/,executor.kind+' '+type);
         }
         for(const party of [ngo,executor]){
           const signature=G.initials(party.kind==='org'?party.signer:party.fio);
@@ -236,7 +236,7 @@ test('IP and organisations can provide services as well as goods, with matching 
     assert.match(plain,/3.4. На сумму предоплаты или аванса проценты/);
     assert.match(plain,/3.5. В случае несвоевременного исполнения/);
     assert.doesNotMatch(plain,/6.4. Разногласия|поставляемого|Срок оказания поставки/);
-    assert.match(plain,/с 01 по 20 мая 2026 года/);
+    assert.match(plain,/с 1 по 20 мая 2026\u00a0года/);
     assert.match(plain,/Срок оказания услуг: 20 мая 2026 г./);
     assert.match(G.contractTemplateInfo(d,e).payment,/15 рабочих дней.*Акта об исполнении обязательств и\/или УПД/);
     assert.match(plain,executor.kind==='ip'?/ОГРНИП/:/ИНН \/ КПП/);
@@ -292,7 +292,7 @@ test('September references calculate clause 3.1, separate requisites, and remove
     const output=await word('contract',d,customer,executor),xml=text(output['word/document.xml']),plain=xml.replace(/<[^>]*>/g,'');
     assert.match(plain,/3.1. Стоимость (поставляемых товаров|оказываемых услуг) по настоящему договору составляет: 3[ \u00a0]000/);
     assert.match(plain,/Раздел по смете/);assert.match(plain,/РМОО «Краткое название»/);
-    assert.match(plain,/01 марта 2026/);assert.match(plain,/в период с 01 по 09 марта 2026 года/);
+    assert.match(plain,/01 марта 2026/);assert.match(plain,/в период с 1 по 9 марта 2026\u00a0года/);
     assert.doesNotMatch(plain,/года в период в период|г\. в период|Срок оказания поставки/);
     if(executor.kind==='ip')assert.doesNotMatch(plain,/данную услугу/);
     const rows=[...xml.matchAll(/<w:tr[\s>][\s\S]*?<\/w:tr>/g)].map(m=>m[0]);
@@ -309,7 +309,7 @@ test('September references calculate clause 3.1, separate requisites, and remove
   }
 });
 
-test('single-digit days are padded in headings and free-text periods, without changing quantities', async()=>{
+test('headings keep padded dates while document periods use compact dates without changing quantities', async()=>{
   assert.equal(G.longDate('2026-03-01'),'01 марта 2026 г.');
   assert.equal(G.longDate('2026-03-09'),'09 марта 2026 г.');
   assert.equal(G.longDate('2026-03-20'),'20 марта 2026 г.');
@@ -317,7 +317,7 @@ test('single-digit days are padded in headings and free-text periods, without ch
   const d={...deal,type:'services',date:'2026-03-01',actDate:'2026-03-09',subject:'руководителя проекта',period:'с 1 по 9 марта 2026 г.'};
   for(const kind of ['contract','act']){
     const doc=text((await word(kind,d,ngo,npd))['word/document.xml']);
-    assert.match(doc,/01 марта 2026/);assert.match(doc,/с 01 по 09 марта 2026/);
+    assert.match(doc,/01 марта 2026/);assert.match(doc,/с 1 по 9 марта 2026\u00a0года/);
   }
 });
 

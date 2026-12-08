@@ -69,3 +69,33 @@ test('empty sections disappear, numbering is consecutive and two signatures shar
  const single=await xml(await estimateDocx({...e,secondSignerEnabled:false},{},await buffer('estimate-competition')));assert.doesNotMatch(single,/Второй подписант/);
  const hidden=await xml(await estimateDocx({...e,signerEnabled:false},{},await buffer('estimate-competition')));assert.doesNotMatch(hidden,/Первый подписант|Второй подписант/);
 });
+
+test('estimate refresh preserves manually corrected wording by stable source ids after renaming and reordering',()=>{
+ const e=estimate();e.items[0].contractName='руководителя проекта';
+ e.items.push({...e.items[0],id:'i2',name:'Фотограф',contractName:'фотографа'});
+ const items=itemsForDeal(e,['i','i2']);items[0].contractName='координатора программы';items[0].paymentName='сопровождение программы';
+ e.items.reverse();e.items.find(i=>i.id==='i').name='Руководитель программы';e.items.find(i=>i.id==='i').contractName='руководителя программы';e.items.find(i=>i.id==='i').price=30;
+ const sourceBefore=structuredClone(e),updated=refreshEstimateItems({items},e);
+ assert.equal(updated[0].estimateItemId,'i');assert.equal(updated[0].name,'Руководитель программы');assert.equal(updated[0].price,30);
+ assert.equal(updated[0].contractName,'координатора программы');assert.equal(updated[0].paymentName,'сопровождение программы');assert.equal(updated[0].estimateOverrides.contractName,true);
+ assert.equal(updated[1].estimateItemId,'i2');assert.equal(updated[1].contractName,'фотографа');assert.deepEqual(e,sourceBefore);
+ assert.equal(refreshEstimateItems({items:updated},e)[0].contractName,'координатора программы','later refreshes still protect the correction');
+});
+
+test('estimate refresh updates untouched source wording and preserves explicitly cleared wording',()=>{
+ const e=estimate();e.items[0].contractName='руководителя проекта';const original=itemsForDeal(e,['i']);
+ e.items[0].contractName='руководителя программы';const automatic=refreshEstimateItems({items:original},e);
+ assert.equal(automatic[0].contractName,'руководителя программы');assert.equal(automatic[0].estimateDefaults.contractName,'руководителя программы');
+ automatic[0].contractName='';const manual=refreshEstimateItems({items:automatic},e);assert.equal(manual[0].contractName,'');assert.equal(manual[0].estimateOverrides.contractName,true);
+ const initiallyBlank=itemsForDeal({...e,items:[{...e.items[0],contractName:''}]},['i']);initiallyBlank[0].estimateOverrides={contractName:true};
+ assert.equal(refreshEstimateItems({items:initiallyBlank},e)[0].contractName,'','an explicit blank is not the absence of an override');
+});
+
+test('legacy copied wording without provenance is preserved, missing source rows are never deleted',()=>{
+ const e=estimate();e.items[0].contractName='руководителя программы';
+ const old={id:'legacy',estimateId:e.id,estimateItemId:'i',name:'Старое имя',contractName:'согласованная формулировка',qty:1,price:7};
+ const removed={...old,id:'missing',estimateItemId:'removed',contractName:'для удаленной строки'};
+ const updated=refreshEstimateItems({items:[old,removed]},e);
+ assert.equal(updated[0].contractName,old.contractName);assert.equal(updated[0].name,e.items[0].name);assert.deepEqual(updated[1],removed);
+ assert.throws(()=>refreshEstimateItems({items:[removed]},e),/больше не найдены/);
+});

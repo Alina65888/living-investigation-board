@@ -52,7 +52,7 @@ async function setup(role='admin',width=1440){
       }else out={data:docs,revision:docRevision,driveBindings:bindings,contractLinks};
     }else if(path==='/api/google-drive/upload'){
       assert.equal(b.revision,docRevision);assert.equal(b.kind,'contract');
-      assert.deepEqual(b.path,['СЗН','№ 1/МТ Иванова А. И.']);
+      assert.deepEqual(b.path,['СЗН','Иванова А. И.']);
       assert(b.paragraphs.some(p=>p.includes('Иванова'))&&b.rows.length===1);
       const id='SYNTHETIC_CONTRACT_1';
       contractLinks=[{deal:b.deal,file:id,state:'ready'}];out={id,contractLinks};
@@ -171,8 +171,16 @@ try{
   await r.locator('[data-folder-edit]').click();
   assert.match(await r.locator('[name=driveFolder]').inputValue(),/ORIGINAL_FOLDER_2026$/);
   await r.locator('[name="code"]').fill('МТ26');
+  await r.locator('[name="name"]').fill('Многоликий Татарстан — проверка');
+  await r.locator('[name="startDate"]').fill('2026-09-01');
+  await r.locator('[name="endDate"]').fill('2026-11-30');
+  await r.locator('[name="contractName"]').fill('обновленной фотовыставки');
   await r.locator('[data-folder-form] [type=submit]').click();
   await r.locator('[data-deal]').click();
+  await r.locator('[data-step="2"]').click();
+  assert.equal(await r.locator('[data-f="date"]').inputValue(),'2026-09-20','manual date is not overwritten by newly filled project dates');
+  assert.equal(await r.locator('[data-f="deadline"]').inputValue(),'2026-10-31');
+  assert.equal(await r.locator('[data-f="subject"]').inputValue(),'Проведение мастер-класса в рамках межвузовского фестиваля «Жемчужина мира»','manual wording remains verbatim after renaming the project');
   await r.locator('[data-step="3"]').click();
   await r.getByText(expected.replace('(МТ)','(МТ26)'),{exact:true}).waitFor();
   await r.locator('[data-step="1"]').click();

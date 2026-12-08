@@ -1,18 +1,48 @@
-# Subject generation rework
+# Предмет договора: правила реализации и проверки
 
-## Compatibility
-Existing deal.subject and paymentPurpose remain authoritative when manually edited. No database migration or bulk rewrite. Template placeholders retain their existing semantics. New grammatical variants must be opt-in until validated.
+## Совместимость и сохранность
 
-## Context matrix
-- Business supply: subject after colon identifies goods; payment uses genitive after «за поставку».
-- Business services: subject after colon identifies services; payment must avoid repeating «услуги».
-- NPD and GPH: role in genitive after «оказать услугу:»; retain existing project context.
-- Specification, invoice, UPD: original item names, descriptions, units and quantities.
-- Acts: existing contract reference and performance period; no invented delivery or acceptance facts.
-- Unknown/mixed goods and services: retain original text and request review; do not infer legal contract type.
+Новые сделки: `subjectMode: "auto"`, `subjectVersion: 1`. Существующие предметы не мигрируют. Явное включение автоматического режима записывает предмет и его снимок в `projectDefaults.subject`. Ручная правка устанавливает `projectOverrides.subject` и ручной режим. Несовпадение со снимком обнаруживается даже без флага. Замены фрагментов названия проекта внутри ручного текста нет.
 
-## Reference cases
-Historical contracts: Многоликий Татарстан (role of project manager, logistics, exhibition stand), Тотальный диктант (coordinator, printed products and design), День Победы (flowers and gift sets, logistics and equipment rental), ИЭС (project manager under GPH). Historical errors are not normative.
+Дата, срок, период и организация следуют карточке только для пустого либо доказанно связанного значения. Ручные значения сохраняются; возврат выполняет `resetProjectField`. Редактирование даты не меняет `projectBinding.year`.
 
-## Release gate
-Unit tests, actual DOCX template output inspection, custom templates, payment XLS, manual overrides, estimate refresh, annual project profiles, uniform cache version, deployment confirmation. Production data must not be used for destructive tests.
+Словарь `subjectDictionary` хранится в существующем объекте документов с тем же контролем ревизий. Ключ — нормализованное исходное название и тип сделки. Запись только явной кнопкой; содержимое не обучается на произвольном тексте. Ручная форма позиции имеет приоритет над словарем, словарь — над встроенными правилами.
+
+Обновление из сметы сопоставляет `estimateId` и `estimateItemId`. `estimateDefaults` и `estimateOverrides` защищают ручные формы, включая явное очищение. Удаленная исходная строка не удаляет строку договора. Сама смета не меняется.
+
+## Контексты документов
+
+| Контекст | Правило |
+| --- | --- |
+| НПД и ГПХ | Роль в родительном после «оказать услугу:»; годовое продолжение для ролей |
+| Коммерческие услуги | Готовая услуга, действие либо роль в фактическом пункте 1.1; цель из годовой карточки |
+| Поставка | Товары с числом по предметной единице; действие в исторической поставке сохраняется с подсказкой проверить тип |
+| ПП | Роли: «за услуги руководителя»; услуга: «за логистические услуги»; действие: «за аренду»; товары: «за поставку футболок» |
+| Спецификация, счет, УПД | Исходные строки, количество, единицы и цены; используются только предусмотренные шаблоном поля |
+| Акт | Ссылка на договор, проект и предусмотренный период; факт оплаты только из `paid` |
+| Неизвестный или смешанный предмет | Сохранить текст и показать подсказку; не терять позицию и не угадывать юридический тип |
+
+`document-preview.js` получает фактические DOCX через существующие генераторы и активные пользовательские шаблоны, затем извлекает абзацы. Снимок входных данных и счетчик запроса защищают от устаревшего асинхронного результата. Предпросмотр не сохраняет файл на Диск и не меняет данные сделки.
+
+## Эталонные случаи
+
+Формулировки сверены с историческими договорами проектов «Многоликий Татарстан» (руководитель, логистика, выставочный стенд), «Тотальный диктант» (координатор, полиграфия), мероприятий ко Дню Победы (цветы/подарочные наборы, логистика/аренда) и ИЭС (длинный предмет ГПХ). Исторические опечатки и остаточные слова услуг в поставках не являются правилами. В репозитории только обезличенные формулировки и синтетические реквизиты.
+
+## Воспроизводимые проверки
+
+```sh
+npm test
+npm run build
+node server/build.mjs
+node test/subject-automation.browser.mjs
+node test/project-budget.browser.mjs
+node test/document-folders.browser.mjs
+node test/contract-download.browser.mjs
+node test/npd-templates.browser.mjs
+node test/payment-orders.browser.mjs
+node scripts/subject-qa.mjs /tmp/subject-qa
+```
+
+Браузерные сценарии используют локальный сайт и подмененные API с синтетическими данными. Фактические DOCX/XLS скачиваются и проверяются. `Document checks` выполняет unit/PHP/build и браузерные сценарии в изолированных заданиях; `Deploy to hosting` также проверяет unit-тесты до загрузки.
+
+Для визуальной проверки QA-скрипт создает 18 Word-файлов: 7 договоров (включая длинный предмет и карточку прошлого года), 7 актов и 4 счета. Реальные документы, рабочие аккаунты и банковские операции в проверках не участвуют. Обновление версии всех импортов выполняется `node scripts/bump-version.mjs`.

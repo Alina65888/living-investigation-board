@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check document generation and project defaults
+        run: npm test
       - name: Check PHP syntax
         run: for f in server/public/api/*.php; do php -l "$f"; done
       - name: Check one-time role migration

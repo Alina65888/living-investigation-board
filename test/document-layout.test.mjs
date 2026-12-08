@@ -56,7 +56,12 @@ test('old cell-padding signature rows gain a real blank line on each side',()=>{
  const xml='<w:tbl><w:tr>'+cell('customer')+cell('executor')+'</w:tr></w:tbl>';
  const fixed=compactDocumentLayout(normalizeTemplateLayout(xml));
  assert.doesNotMatch(fixed,/w:top w:w="240"/);
- assert.equal((fixed.match(/<\/w:pPr><w:r><w:br\/><\/w:r><w:r><w:t\b/g)||[]).length,2);
+ const cells=[...fixed.matchAll(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g)].map(m=>m[0]);
+ assert.equal(cells.length,2);
+ for(const cell of cells){
+  const firstText=cell.search(/<w:t\b/);
+  assert.equal((cell.slice(0,firstText).match(/<w:r><w:br\/><\/w:r>/g)||[]).length,1,'each cell has one writing line before its first text run, including styled signature rules');
+ }
  assert.equal(compactDocumentLayout(normalizeTemplateLayout(fixed)),fixed);
  const filled=fixed.replace('{{customerSignature}}','А. И. Петрова').replace('{{executorSignature}}','П. С. Иванов');
  assert.equal((compactDocumentLayout(filled).match(/<w:br\/>/g)||[]).length,2,'compacting after filling preserves the writing lines');

@@ -138,7 +138,7 @@ try{
  if(shotDir)await p.screenshot({path:resolve(shotDir,'templates-mobile.png')});
  await p.locator('[data-back]').click();await p.locator('[data-deal=contract-test]').click();await p.locator('[data-step="3"]').click();
  const actual=await readDownload(p,()=>p.locator('[data-make=contract]').click()),actualText=decode(G.unzipStored(actual)['word/document.xml']);
- assert.match(actualText,/ДОГОВОР ОБНОВЛЕН/);assert.match(actualText,/координатора проекта/);assert.match(actualText,/Руководитель проекта/);assert.match(actualText,/с 01 по 09 марта/);
+ assert.match(actualText,/ДОГОВОР ОБНОВЛЕН/);assert.match(actualText,/координатора проекта/);assert.match(actualText,/Руководитель проекта/);assert.match(actualText,/с 1 по 9 марта 2026\sгода/);
  const actualAct=await readDownload(p,()=>p.locator('[data-make=act]').click());assert.match(decode(G.unzipStored(actualAct)['word/document.xml']),/Акт также подтверждает/);
  assert.deepEqual(a.errors,[]);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'mobile page must not overflow');

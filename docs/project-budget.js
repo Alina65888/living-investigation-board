@@ -1,6 +1,6 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=99';
-import {dealYear} from './document-library.js?v=99';
+import * as G from './docgen.js?v=100';
+import {dealYear} from './document-library.js?v=100';
 export const BUDGET_FORMATS={
  grant:{title:'Грант',heading:'Бюджет',numbers:['1.1','1.2','1.3','2','3','4','5','6','7','8','9'],sections:['Оплата труда штатных работников, включая НДФЛ','Выплаты физическим лицам за оказание ими услуг (выполнение работ) по гражданско-правовым договорам','Страховые взносы','Командировочные расходы, а также аналогичные расходы по гражданско-правовым договорам','Офисные расходы (аренда нежилого помещения, коммунальные услуги, услуги связи, услуги банков, электронный документооборот, почтовые услуги, компьютерное оборудование и программное обеспечение (включая справочные информационные системы, бухгалтерское программное обеспечение), канцтовары и расходные материалы)','Приобретение, аренда специализированного оборудования, инвентаря и сопутствующие расходы','Разработка и поддержка сайтов, информационных систем и иные аналогичные расходы','Оплата юридических, информационных, консультационных услуг и иные аналогичные расходы','Расходы на проведение мероприятий','Издательские, полиграфические и сопутствующие расходы','Прочие прямые расходы']},
  forum:{title:'Форум — 6 разделов',heading:'Смета расходов',sections:['Изготовление раздаточной и полиграфической продукции','Фото- и видеосъемка мероприятия','Оплата труда привлеченных специалистов','Услуги по обеспечению проведения мероприятия','Призы','Трансфер']},
@@ -57,15 +57,28 @@ export function itemsForDeal(e,ids){
  const selected=(e.items||[]).filter(i=>ids.includes(i.id));
  if(!selected.length)throw new Error('Выберите позиции сметы.');
  const issues=budgetIssues({...e,items:selected});if(issues.length)throw new Error(issues.join('\n'));
- return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:estimateItemName(i.name),description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:estimateItemName(i.contractName)}));
+ return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:estimateItemName(i.name),description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName),estimateDefaults:{contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName)}}));
 }
 export function refreshEstimateItems(deal,estimate){
  let changed=0;
  const items=(deal.items||[]).map(old=>{
   if(old.estimateId!==estimate.id)return old;
   const source=estimate.items.find(i=>i.id===old.estimateItemId);if(!source)return old;
-  const {name,description='',unit,qty,price,contractName=''}=source;changed++;
-  return {...old,name:estimateItemName(name),description,unit,qty:+qty,price:+price,contractName:estimateItemName(contractName)};
+  const {name,description='',unit,qty,price}=source;changed++;
+  const item={...old,name:estimateItemName(name),description,unit,qty:+qty,price:+price,
+   estimateDefaults:{...old.estimateDefaults},estimateOverrides:{...old.estimateOverrides}};
+  // Source identity is the stable estimate/item pair, not the current title.
+  // Refresh changes the explicitly requested specification values, while wording
+  // edited in the deal remains its own even if the source is renamed or removed.
+  for(const key of ['contractName','paymentName']){
+   const next=estimateItemName(source[key]),previous=old.estimateDefaults||{};
+   const manual=old.estimateOverrides?.[key]||(Object.hasOwn(previous,key)
+    ?String(old[key]??'')!==String(previous[key]??''):Boolean(String(old[key]??'').trim()));
+   if(manual)item.estimateOverrides[key]=true;
+   else item[key]=next;
+   item.estimateDefaults[key]=next;
+  }
+  return item;
  });
  if(!changed)throw new Error('Связанные позиции больше не найдены в смете.');
  return items;

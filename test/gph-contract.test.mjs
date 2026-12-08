@@ -20,7 +20,7 @@ test('договор, реквизиты, обе позиции, сумма и �
   const rate=basis==='monthly'?'13':'',buf=await (await G.contractDocx({...d,gphPayment:basis,gphTaxRate:rate},c,e,template)).arrayBuffer();
   const x=xml(buf),t=visible(x);
   for(const [k,v] of Object.entries(original))if(k!=='word/document.xml')assert.deepEqual(G.unzipStored(buf)[k],v,k);
-  assert.ok(t.includes('Договор возмездного оказания услуг № 2/Т'));assert.match(t,/Гражданка Иванова Анна Петровна, именуемая/);assert.ok(t.includes('02 марта 2026'));assert.ok(t.includes('с 02 по 09 марта'));assert.ok(t.includes('000-000-000 00'));assert.ok(t.includes(c.shortName));assert.ok(t.includes(e.passport));
+  assert.ok(t.includes('Договор возмездного оказания услуг № 2/Т'));assert.match(t,/Гражданка Иванова Анна Петровна, именуемая/);assert.ok(t.includes('02 марта 2026'));assert.ok(t.includes('с 2 по 9 марта 2026\u00a0года'));assert.ok(t.includes('000-000-000 00'));assert.ok(t.includes(c.shortName));assert.ok(t.includes(e.passport));
   assert.ok(t.includes('руководителя образовательного проекта'));assert.ok(t.includes('Руководитель проекта'));assert.ok(t.includes('Координатор'));assert.ok(t.replace(/\u00a0/g,' ').includes('25 000'));assert.equal(t.split(term).length-1,2);assert.equal(t.split('Сумма указана с учетом НДФЛ'+(rate?' (13%)':'')+'.').length-1,2);
   assert.doesNotMatch(t,/\{\{|профессиональный доход|УПД/);
   if(basis==='monthly'&&process.env.GPH_QA)writeFileSync(process.env.GPH_QA,Buffer.from(buf));

@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=99';
+import {projectReferenceText} from './document-library.js?v=100';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -148,19 +148,8 @@ export const partyShortTitle = p => p.kind === 'org'
   ? String(p.shortName||'').trim() || String(p.name||'').replace(/^Региональная\s+молодежная\s+общественная\s+организация\s+/i,'РМОО ').replace(/^Региональная\s+молодёжная\s+общественная\s+организация\s+/i,'РМОО ')
   : partyTitle(p);
 
-// Suggestions are intentionally limited to recognised roles/actions. Unknown
-// wording is left for the user instead of being declined by a blanket suffix rule.
-const SERVICE_FORMS = {тренер:'тренера',руководитель:'руководителя',координатор:'координатора',куратор:'куратора',администратор:'администратора',организатор:'организатора',ведущий:'ведущего',ведущая:'ведущей',фотограф:'фотографа',видеограф:'видеографа',оператор:'оператора',дизайнер:'дизайнера',редактор:'редактора',корректор:'корректора',переводчик:'переводчика',модератор:'модератора',режиссер:'режиссера',режиссёр:'режиссера',звукорежиссер:'звукорежиссера',звукорежиссёр:'звукорежиссера',аренда:'аренды',организация:'организации',проведение:'проведения',изготовление:'изготовления',разработка:'разработки',оформление:'оформления',сопровождение:'сопровождения',доставка:'доставки',монтаж:'монтажа',печать:'печати'};
-export function serviceForm(name) {
-  const value = String(name || '').trim();
-  const match = value.match(/^([а-яё]+)([\s\S]*)$/i);
-  const first = match && SERVICE_FORMS[match[1].toLowerCase()];
-  if (!first) return '';
-  const rest = match[2].replace(/^(\s+и\s+)([а-яё]+)(?=\s|$)/i, (original, join, word) =>
-    SERVICE_FORMS[word.toLowerCase()] ? join + SERVICE_FORMS[word.toLowerCase()] : original);
-  return first + rest;
-}
-export const serviceSubjectFromItems = items => items.map(it=>String(it.contractName||'').trim()||serviceForm(it.name)).filter(Boolean).join(', ');
+// Shared compatibility suggestions; automatic composition lives in subject-grammar.
+export {serviceForm,serviceSubjectFromItems} from './subject-grammar.js?v=100';
 export const vatPayer = p => (p.kind === 'org' || p.kind === 'ip') && !!p.vat;
 export const vatRate = p => vatPayer(p) ? (+p.vatRate || 20) : 0;
 export function vatAmount(total, p) { const r = vatRate(p); return r ? Math.round(total * r / (100 + r) * 100) / 100 : 0; }
@@ -263,7 +252,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=99';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=100';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------
