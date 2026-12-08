@@ -37,7 +37,7 @@ const adjective=w=>/(?:ый|ой|ий|ая|яя|ое|ее|ые|ие|ого|ег�
 const pluralAdjective=w=>/(?:ые|ие)$/.test(w);
 function genitiveAdjective(word,plural){
  const w=lower(word);
- if(plural)return w.replace(/ые$/,'ых').replace(/ие$/,'их');
+ if(plural){if(/(?:ие|ий|яя|ее)$/.test(w)||/[гкхжчшщ](?:ая|ое|ой|ый)$/.test(w))return w.replace(/(?:ие|ий|яя|ее|ая|ое|ой|ый)$/,'их');return w.replace(/(?:ые|ый|ой|ая|ое)$/,'ых');}
  return w.replace(/(?:ый|ой)$/,'ого').replace(/ий$/,/[гкх]ий$/.test(w)?'ого':'его')
   .replace(/ая$/,/[жчшщ]ая$/.test(w)&&!/(?:большая|чужая)$/.test(w)?'ей':'ой').replace(/яя$/,'ей').replace(/ое$/,'ого').replace(/ее$/,'его');
 }
@@ -51,7 +51,9 @@ function declinePhrase(phrase,items,preferGenitive){
  for(let i=1;i<=head;i++)if(phrase.slice(words[i-1].index+words[i-1][0].length,words[i].index).trim())return phrase;
  const w=lower(token[0]),forms=GOODS.find(f=>f.includes(w));if(!forms)return phrase;
  const fromItem=!preferGenitive&&(items||[]).some(it=>{const name=lower(it.name);const value=lower(phrase);return name&&(value===name||value.startsWith(name+' '));});
- const plural= w===forms[2]&&(words.slice(0,head).some(t=>pluralAdjective(lower(t[0])))||(forms[0]!==forms[2]&&(w!==forms[1]||fromItem)));
+ const matching=(items||[]).filter(it=>{const name=lower(it.name);const value=lower(phrase);return name&&(value===name||value.startsWith(name+' '));});
+ const countPlural=!preferGenitive&&w===forms[0]&&forms[3]&&matching.length===1&&Number(matching[0].qty)>1&&(!matching[0].unit||/^(?:шт\.?|штук[аи]?|компл\.?|комплект(?:а|ов)?)$/iu.test(String(matching[0].unit).trim()));
+ const plural= countPlural||w===forms[2]&&(words.slice(0,head).some(t=>pluralAdjective(lower(t[0])))||(forms[0]!==forms[2]&&(w!==forms[1]||fromItem)));
  if(w!==forms[0]&&!plural)return phrase;
  const replacement=plural?forms[3]:forms[1];
  const edits=[{start:token.index,end:token.index+token[0].length,value:replacement}];

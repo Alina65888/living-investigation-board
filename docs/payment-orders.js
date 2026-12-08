@@ -15,8 +15,9 @@ export function paymentDescription(d,e,project={}){
  const prefix=d.type==='supply'?/^(?:за\s+)?(?:поставка|поставку)(?:\s+|$)/iu:d.type==='works'?/^(?:за\s+)?(?:выполнение\s+работ|работы)(?:\s+|$)/iu:/^(?:за\s+)?(?:оказание\s+услуг|услуги|услуг)(?:\s+|$)/iu;
  const hadPrefix=prefix.test(subject);subject=subject.replace(prefix,'');
  if(d.type==='supply')subject=supplyPaymentSubject(subject,d.items,hadPrefix);
+ const serviceAlreadyNamed=d.type==='services'&&/^[а-яё]+(?:\s+[а-яё]+){0,3}\s+услуги(?:\s|$)/iu.test(subject);
  const projectName=text(project.name),suffix=projectName&&!subject.toLocaleLowerCase('ru').includes(projectName.toLocaleLowerCase('ru'))?' в проекте '+projectName:'';
- return `Оплата${e?.kind==='npd'?' самозанятому':''} по ${ref} за ${kind}${subject?' '+subject:''}${suffix}`;
+ return `Оплата${e?.kind==='npd'?' самозанятому':''} по ${ref} за ${serviceAlreadyNamed?subject:kind+(subject?' '+subject:'')}${suffix}`;
 }
 export function paymentPayerKey(customerId,parties=[]){
  const inn=digits(parties.find(p=>p.id===customerId)?.inn);return /^(?:\d{10}|\d{12})$/.test(inn)?'inn:'+inn:'id:'+customerId;

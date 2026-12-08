@@ -38,10 +38,16 @@ test('plural source names decline without re-declining existing genitives or gue
 test('all payee types get the correct supply case while manually entered payment purpose stays intact',()=>{
  const d={...deal,type:'supply',subject:'футболка с нанесением',items:[{name:'Футболка с нанесением',qty:10,price:1000}]};
  for(const payee of [company,{...npd,kind:'ip'},npd]){
-  assert.match(paymentDescription(d,payee,{}),/ за поставку футболки с нанесением$/);
+  assert.match(paymentDescription(d,payee,{}),/ за поставку футболок с нанесением$/);
   assert.match(paymentDescription({...d,subject:'поставка футболки с нанесением'},payee,{}),/ за поставку футболки с нанесением$/);
  }
  const manual='Аванс за поставку по спецификации № 2';
  assert.equal(paymentPurpose({...d,paymentPurpose:manual},company,{}).split('\n')[0],manual);
  assert.equal(d.subject,'футболка с нанесением');assert.equal(d.items[0].name,'Футболка с нанесением');
+});
+
+test('quantity-aware supply and service payment wording',()=>{
+ assert.equal(supplyPaymentSubject('Брендированная футболка',[{name:'Брендированная футболка',qty:5,unit:'шт.'}]),'брендированных футболок');
+ assert.equal(supplyPaymentSubject('Питьевая вода',[{name:'Питьевая вода',qty:50,unit:'л'}]),'питьевой воды');
+ assert.match(paymentDescription({...deal,type:'services',subject:'логистические услуги'},company,{}),/за логистические услуги$/);
 });
