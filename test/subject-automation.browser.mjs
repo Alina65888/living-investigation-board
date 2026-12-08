@@ -31,7 +31,7 @@ try{
     const me={name:'Администратор Тест',email:'qa@example.test',role:'admin',active:true};
     const item={id:'item-1',name:'Футболка белая',description:'Хлопок, модель QX-7',unit:'штука',qty:5,price:1000,estimateId:'estimate',estimateItemId:'source-1'};
     const baseDeal={folderId:'f',customerId:'c',executorId:'e',type:'supply',number:'1',date:'2026-09-20',deadline:'2026-12-15',period:'с 20 сентября по 15 декабря 2026 года',city:'Казань',paid:false,items:[item]};
-    let revision=0,paymentChecks=0;
+    let revision=0,paymentChecks=0,rejectPaymentRemoval=false;
     let docs={version:1,parties:[{...customer,own:true,ogrn:'1027700132195',address:'г. Казань',signer:'Петрова Анна Ильинична',signerPosition:'председатель'},{...company,ogrn:'1027700132195',address:'г. Казань',signer:'Иванов Петр Сергеевич',signerPosition:'директор'}],
       folders:[{id:'f',organization:'ЦКД',name:'Тестовый проект',code:'ТЕСТ',profiles:{2026:{startDate:'2026-09-20',endDate:'2026-12-15',customerId:'c',contractName:'проекта «Тестовый проект» в 2026 году',purchaseContext:'для проекта «Тестовый проект» в 2026 году'},2025:{startDate:'2025-01-15',endDate:'2025-11-30',purchaseContext:'для проекта «Тестовый проект» в 2025 году'}}},{id:'csv',organization:'ЦКД',name:'=Тест CSV',code:'CSV'}],
       deals:[{...structuredClone(baseDeal),id:'auto',estimateId:'estimate',subject:'',subjectMode:'auto',subjectVersion:1,projectDefaults:{subject:'',date:'2026-09-20'},projectBinding:{folderId:'f',year:'2026'}},
@@ -46,7 +46,7 @@ try{
       if(path==='/api/me')out={team:true,me,setup:false};
       else if(path==='/api/workspace')out={data:workspace,revision:1,me,team:[me]};
       else if(path==='/api/docs'){
-        if(body){assert.equal(body.revision,revision,'serial compare-and-swap revision');docs=structuredClone(body.data);out={revision:++revision};}
+        if(body){assert.equal(body.revision,revision,'serial compare-and-swap revision');if(rejectPaymentRemoval&&body.data.deals.some(d=>d.paymentRemoved)){rejectPaymentRemoval=false;await route.fulfill({status:422,json:{error:'Контрольный отказ сохранения'}});return;}docs=structuredClone(body.data);out={revision:++revision};}
         else out={data:docs,revision};
       }else if(path==='/api/docs/payment-check'){assert.equal(body.revision,revision);paymentChecks++;out={ok:true};}
       else if(path==='/api/google-drive/status')out={connected:false,configured:false,bindings:[]};
@@ -118,6 +118,40 @@ try{
     assert.equal(getDeal('auto').paid,false);
     await page.locator('[data-step="2"]').click();assert.match(await page.locator('[data-subject-payment-preview]').textContent(),/Оплата по согласованному назначению/);
 
+    // Deleting a PP is a committed change to PP fields only, never the deal.
+    await page.locator('[data-back]').click();await page.locator('[data-tab=payments]').click();
+    const beforeDelete=structuredClone(getDeal('auto')),otherBefore=structuredClone(getDeal('legacy')),estimatesBefore=structuredClone(docs.estimates);
+    page.removeAllListeners('dialog');page.once('dialog',dialog=>dialog.dismiss());
+    await page.locator('[data-pp-delete=auto]').click();
+    assert.equal(await page.locator('[data-pp-delete=auto]').count(),1);
+    assert.deepEqual(getDeal('auto'),beforeDelete);
+    page.on('dialog',dialog=>dialog.accept());
+    rejectPaymentRemoval=true;
+    const rejected=page.waitForResponse(r=>r.url().endsWith('/api/docs')&&r.status()===422);
+    await page.locator('[data-pp-delete=auto]').click();await rejected;
+    await page.waitForFunction(()=>!document.querySelector('.main-scroll').inert);
+    assert.equal(await page.locator('[data-pp-delete=auto]').count(),1);
+    assert.deepEqual(getDeal('auto'),beforeDelete);
+    await saved(()=>page.locator('[data-pp-delete=auto]').click(),x=>x.deals.find(d=>d.id==='auto').paymentRemoved===true);
+    await page.locator('[data-pp-delete=auto]').waitFor({state:'detached'});
+    for(const key of ['paymentNumber','paymentDate','paymentAmount','paymentBasis','paymentPurpose','paymentIncomeCode','paymentUin'])assert.equal(getDeal('auto')[key],undefined,key);
+    const unchanged=structuredClone(getDeal('auto'));delete unchanged.paymentRemoved;
+    for(const key of Object.keys(beforeDelete))if(key.startsWith('payment'))delete beforeDelete[key];
+    assert.deepEqual(unchanged,beforeDelete,'no contract or financial-status field changed');
+    assert.deepEqual(getDeal('legacy'),otherBefore);assert.deepEqual(docs.estimates,estimatesBefore);
+    const csvAfterPending=page.waitForEvent('download');await page.locator('[data-export-pp]').click();const csvAfter=await csvAfterPending;
+    assert.ok(!(await readFile(await csvAfter.path(),'utf8')).includes('Тестовый проект'));
+    await page.reload();await page.locator('[data-pp-rows]').waitFor();assert.equal(await page.locator('[data-pp-delete=auto]').count(),0);
+    await page.locator('[data-tab=deals]').click();await page.locator('[data-deal=auto]').click();await page.locator('[data-step="3"]').click();
+    await page.locator('[data-payment-panel] summary').first().click();
+    assert.equal(await field('paymentNumber').inputValue(),'');assert.equal(await field('paymentDate').inputValue(),'');
+    await saved(()=>page.locator('[data-next-payment-number]').click(),x=>!!x.deals.find(d=>d.id==='auto').paymentNumber);
+    assert.ok(getDeal('auto').paymentDate);assert.ok(!getDeal('auto').paymentRemoved);
+    await page.locator('[data-payment-register] details > summary').click();
+    await saved(()=>page.locator('[data-reg-delete=auto]').click(),x=>x.deals.find(d=>d.id==='auto').paymentRemoved===true);
+    await page.waitForFunction(()=>document.querySelector('[data-f=paymentDate]').value==='');
+    assert.equal(await page.locator('[data-reg-delete=auto]').count(),0);
+    assert.equal(getDeal('auto').number,'1');
     // Reuse a remembered form in a new deal. Unknown rows are kept and flagged.
     await page.locator('[data-back]').click();await page.locator('[data-tab=deals]').click();await page.locator('[data-new-deal]').click();
     await field('executorId').selectOption('e');await page.locator('[data-step="2"]').click();await page.locator('[data-type=supply]').click();
