@@ -41,10 +41,11 @@ function serviceSubject(deal,folder,year,deduplicate=true){
 export function projectServiceSubject(deal,folder,year=projectDocumentYear(deal)){
  return serviceSubject(deal,folder,year);
 }
-export function proposedSubject(deal,folder,year,deduplicate=true){
+export function proposedSubject(deal,folder,year=projectDocumentYear(deal),deduplicate=true){
  if(deal.type==='services')return serviceSubject(deal,folder,year,deduplicate);
- const base=(deal.items||[]).map(i=>clean(i.name)).filter(Boolean).join(', ');
- return base&&folder?.name?base+' для проекта «'+folder.name+'»':base;
+ const base=(deal.items||[]).map(i=>clean(i.contractName)||clean(i.name)).filter(Boolean).join(', ');
+ const context=clean(projectCard(folder,year).purchaseContext);
+ return base&&folder?.name&&!base.toLocaleLowerCase('ru').includes(folder.name.toLocaleLowerCase('ru'))?base+' '+(context||'для проекта «'+folder.name+'»'):base;
 }
 function setLinked(record,key,value,{force=false,oldValue}={}){
  const previous=record.projectDefaults||={},overrides=record.projectOverrides||={};
@@ -131,7 +132,7 @@ export function projectCardFields(folder,year,parties=[],inherited={}){
    ${field('agreementNumber','Номер соглашения')}${field('agreementDate','Дата соглашения','date')}`) +
  group('Формулировки для документов',`
    <label class="field wide"><span>Наименование по программе или соглашению</span><textarea name="officialName" rows="2" placeholder="Оказание услуг по организации и проведению…">${esc(card.officialName||'')}</textarea></label>
-   <label class="field wide"><span>Название проекта для текста договора</span><textarea name="contractName" rows="2">${esc(card.contractName||'')}</textarea><small>В родительном падеже, например «межвузовского фестиваля „День иностранного студента“».</small></label>`) +
+   <label class="field wide"><span>Название проекта для текста договора</span><textarea name="contractName" rows="2">${esc(card.contractName||'')}</textarea><small>В родительном падеже, например «межвузовского фестиваля „День иностранного студента“».</small></label><label class="field wide"><span>Цель закупки для поставок и работ</span><textarea name="purchaseContext" rows="2" placeholder="для организации мероприятия…">${esc(card.purchaseContext||'')}</textarea><small>Необязательно. Если пусто, используется краткое название проекта.</small></label>`) +
  group('Подпись в смете',`
    <label class="card-check"><input type="checkbox" name="signerEnabled" aria-controls="card-signer" ${card.signerEnabled?'checked':''}>Печатать должность и подпись</label>
    <div id="card-signer" class="docs-grid card-signer" ${card.signerEnabled?'':'hidden'}>${field('signerPosition','Должность подписанта')}${field('signerName','Инициалы и фамилия')}
@@ -144,5 +145,5 @@ export function readProjectCard(form){
  const startDate=get('startDate'),endDate=get('endDate'),amount=get('amount');
  if(startDate&&endDate&&endDate<startDate)throw Error('Окончание реализации не может быть раньше начала.');
  if(amount!==''&&(!Number.isFinite(Number(amount))||Number(amount)<0))throw Error('Укажите сумму проекта от нуля.');
- return {year,card:{customerId:get('customerId'),agreementNumber:get('agreementNumber'),agreementDate:get('agreementDate'),officialName:get('officialName'),contractName:contractProjectName({contractName:get('contractName')}),externalCustomer:get('externalCustomer'),fundingType:get('fundingType')==='subsidy'?'subsidy':'grant',amount:amount===''?'':Number(amount),startDate,endDate,signerEnabled:form.has('signerEnabled'),signerPosition:get('signerPosition'),signerName:get('signerName'),secondSignerEnabled:form.has('secondSignerEnabled'),secondSignerPosition:get('secondSignerPosition'),secondSignerName:get('secondSignerName')}};
+ return {year,card:{customerId:get('customerId'),agreementNumber:get('agreementNumber'),agreementDate:get('agreementDate'),officialName:get('officialName'),purchaseContext:get('purchaseContext'),contractName:contractProjectName({contractName:get('contractName')}),externalCustomer:get('externalCustomer'),fundingType:get('fundingType')==='subsidy'?'subsidy':'grant',amount:amount===''?'':Number(amount),startDate,endDate,signerEnabled:form.has('signerEnabled'),signerPosition:get('signerPosition'),signerName:get('signerName'),secondSignerEnabled:form.has('secondSignerEnabled'),secondSignerPosition:get('secondSignerPosition'),secondSignerName:get('secondSignerName')}};
 }
