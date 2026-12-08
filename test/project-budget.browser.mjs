@@ -48,7 +48,7 @@ async function setup(role='admin',width=1440){
       if(b){(threads[b.id]??=[]).push({body:b.text,author:me.email,created_at:new Date().toISOString()});out={ok:true};}else out=threads[u.searchParams.get('id')]||[];
     }else if(path==='/api/task-files'){out=files[u.searchParams.get('taskId')]||[];}
     else if(path==='/api/problems'){if(b){b.id?Object.assign(problems.find(p=>p.id===b.id),b):problems.push({...b,id:'question-'+problems.length,task_id:b.taskId,author:me.email,status:'open',created_at:new Date().toISOString()});out={ok:true};}else out=problems;}
-    else if(path==='/api/google-drive/status')out={connected:false,configured:false,bindings:[]};
+    else if(path==='/api/google-drive/status'){assert.equal(req.method(),'GET','document status is read-only');out={connected:false,configured:false,bindings:[],generatedFiles:[]};}
     else if(path==='/api/notifications')out=[];
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});
@@ -67,6 +67,7 @@ try{
   const req=route.request(),path=new URL(req.url()).pathname;
   driveCalls.push(path);
   if (path.endsWith('/status')) {
+   assert.equal(req.method(),'GET','status reads must never become Drive writes');
    await route.fulfill({json:{connected:true,bindings:bound?[{project:'mant-mt',year:'2026'}]:[]}});
    return;
   }
@@ -90,7 +91,8 @@ try{
   await p.waitForFunction(()=>[...document.querySelectorAll('[data-destination="drive"]')].every(b=>!b.disabled));
   assert.equal(downloads.length,n,'a Drive save must not download a local copy');
  }
- await p.locator('[data-view="docs"]').click();
+ const initialDriveStatus=p.waitForResponse(response=>response.url().endsWith('/api/google-drive/status')&&response.ok());
+ await p.locator('[data-view="docs"]').click();await initialDriveStatus;
  await p.locator('[data-folder="mant-mt"]').click();await p.locator('[data-new-estimate]').click();
  assert.equal(await p.locator('[data-budget-format]').inputValue(),'competition');
  const signatureToggle=p.locator('[data-budget-sign-enabled]');
@@ -112,8 +114,9 @@ try{
  await p.locator('[data-budget-it=description]').fill('Координация работы команды и исполнителей');
  await p.locator('[data-budget-it=unit]').fill('месяц');await p.locator('[data-budget-it=qty]').fill('2');await p.locator('[data-budget-it=price]').fill('10000');
  await p.locator('[data-budget-select]').check();
+ const requestsBeforeEstimate=[...driveCalls];assert.ok(requestsBeforeEstimate.every(path=>path==='/api/google-drive/status'),'initial mounting reads status only');assert.deepEqual(uploads,[]);
  const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const estimate=await dl;assert.equal(estimate.suggestedFilename(),'Смета (МТ 26).docx');assert.equal(await estimate.failure(),null);
- assert.deepEqual(driveCalls,[],'a local download must not even query Drive status');
+ assert.deepEqual(driveCalls,requestsBeforeEstimate,'the local download itself must not add any Drive request, including status reads');
  await p.locator('[data-budget-drive]').click();
  await p.locator('[data-budget-error]').filter({hasText:'не привязана папка'}).waitFor();
  assert.deepEqual(uploads,[]);assert.equal(downloads.length,1);
@@ -169,12 +172,12 @@ try{
  if(shotDir){await grantDownload.saveAs(resolve(shotDir,'grant.docx'));await f.screenshot({path:resolve(shotDir,'grant-mobile.png'),fullPage:true});}
  await f.locator('[data-budget-select]').check();await f.locator('[data-budget-create]').click();await f.locator('[data-f=executorId]').selectOption('exec');await f.locator('[data-step="2"]').click();
  assert.equal(await f.locator('[data-f=number]').inputValue(),'01-26/НА');assert.equal(await f.locator('[data-f=date]').inputValue(),'2026-09-01');assert.equal(await f.locator('[data-f=deadline]').inputValue(),'2026-10-31');assert.equal(await f.locator('[data-f=subject]').inputValue(),'руководителя проекта межвузовского фестиваля «Тест»');
- await f.locator('[data-copy]').click();assert.equal(await f.locator('[data-f=number]').inputValue(),'02-26/НА');await f.locator('[data-f=subject]').fill('Ручной текст договора');await f.locator('[data-f=date]').fill('2026-09-08');await f.locator('[data-step="3"]').click();await f.locator('[data-payment-panel]').evaluate(el=>el.open=true);await f.locator('[data-f=paymentDate]').fill('2026-11-01');await f.locator('[data-back]').click();await f.locator('[data-folder-edit]').click();assert.equal(await f.locator('[name=signerEnabled]').isChecked(),false);assert.equal(await f.locator('[name=externalCustomer]').inputValue(),'Фонд для проверки');
+ await f.locator('[data-copy]').click();assert.equal(await f.locator('[data-f=number]').inputValue(),'02-26/НА');await f.locator('[data-f=subject]').fill('Ручной текст договора');await f.locator('[data-f=date]').fill('2026-09-08');await f.locator('[data-step="3"]').click();await f.locator('[data-payment-panel]').evaluate(el=>el.open=true);assert.equal(await f.locator('[data-payment-fields]').isVisible(),false,'a copied contract has no PP until explicit creation');await f.locator('[data-create-payment]').click();await f.locator('[data-f=paymentDate]').waitFor();await f.locator('[data-f=paymentDate]').fill('2026-11-01');await f.locator('[data-back]').click();await f.locator('[data-folder-edit]').click();assert.equal(await f.locator('[name=signerEnabled]').isChecked(),false);assert.equal(await f.locator('[name=externalCustomer]').inputValue(),'Фонд для проверки');
  assert.ok(await f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'card fits mobile');await f.getByRole('button',{name:'Сохранить карточку',exact:true}).click();
  await f.waitForTimeout(650);await f.reload();await f.locator('[data-folder-edit]').click();assert.equal(await f.locator('[name=amount]').inputValue(),'120000');
  await f.locator('[name=name]').fill('Обновленный проект');await f.locator('[name=startDate]').fill('2026-09-05');await f.locator('[name=endDate]').fill('2026-11-30');await f.locator('[name=contractName]').fill('обновленного фестиваля «Тест»');await f.locator('[name=officialName]').fill('Оказание услуг по обновленному проекту');await f.locator('[name=externalCustomer]').fill('Новый фонд');await f.locator('[name=agreementNumber]').fill('С-2');await f.getByRole('button',{name:'Сохранить карточку',exact:true}).click();
  await f.waitForTimeout(650);const linked=flow.docs().deals.find(d=>d.number==='01-26/НА'),custom=flow.docs().deals.find(d=>d.number==='02-26/НА');
- assert.equal(linked.date,'2026-09-05');assert.equal(linked.deadline,'2026-11-30');assert.equal(linked.subject,'руководителя проекта обновленного фестиваля «Тест»');assert.equal(custom.subject,'Ручной текст договора');assert.equal(custom.paymentDate,'2026-11-01');assert.equal(custom.date,'2026-09-08','manual contract date survives a project-card edit');assert.equal(custom.projectOverrides.date,true);
+ assert.equal(linked.date,'2026-09-05');assert.equal(linked.deadline,'2026-11-30');assert.equal(linked.subject,'руководителя проекта обновленного фестиваля «Тест»');assert.equal(custom.subject,'Ручной текст договора');assert.equal(flow.docs().paymentOrders.find(payment=>payment.dealId===custom.id).paymentDate,'2026-11-01','chosen PP date survives a project-card edit');assert.equal(custom.paymentDate,undefined,'PP date is stored independently from the contract');assert.equal(custom.date,'2026-09-08','manual contract date survives a project-card edit');assert.equal(custom.projectOverrides.date,true);
  await f.reload();
  const linkedRow=f.locator('[data-deal="'+linked.id+'"]');
  await linkedRow.waitFor({state:'attached'});

@@ -59,6 +59,7 @@ async function setup(role='admin',width=1440,kind='ip',type='supply'){
       if(b){(threads[b.id]??=[]).push({body:b.text,author:me.email,created_at:new Date().toISOString()});out={ok:true};}else out=threads[u.searchParams.get('id')]||[];
     }else if(path==='/api/task-files'){out=files[u.searchParams.get('taskId')]||[];}
     else if(path==='/api/problems'){if(b){b.id?Object.assign(problems.find(p=>p.id===b.id),b):problems.push({...b,id:'question-'+problems.length,task_id:b.taskId,author:me.email,status:'open',created_at:new Date().toISOString()});out={ok:true};}else out=problems;}
+    else if(path==='/api/google-drive/status'){assert.equal(req.method(),'GET','document status is read-only');out={connected:false,configured:false,bindings:[],generatedFiles:[]};}
     else if(path==='/api/notifications')out=[];
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});

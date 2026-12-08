@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       full_upload:
-        description: 'Загрузить все файлы заново (если на сайте видна заглушка хостинга или старая версия)'
+        description: 'Повторно загрузить файлы приложения, сохранив базу, вложения и настройки'
         type: boolean
         default: false
 
@@ -33,20 +33,10 @@ jobs:
         run: npm test
       - name: Check PHP syntax
         run: for f in server/public/api/*.php; do php -l "$f"; done
-      - name: Check one-time role migration
-        run: php server/test/role-migrations.php
-      - name: Check task deletion and stale saves
-        run: php server/test/task-deletion.php
-      - name: Check document payment numbers
-        run: php server/test/document-payments.php
-      - name: Check letter layouts and rendering
-        run: php server/test/letters.php
-      - name: Check Google Drive security guards
-        run: php server/test/google-drive.php
-      - name: Check two-way budget sync
-        run: php server/test/budget-sync.php
-      - name: Check festival diploma
-        run: php server/test/festival-diploma.php
+      - name: Check server data safety and document regressions
+        run: for file in server/test/*.php; do php "$file"; done
+      - name: Check shared team API on an isolated database
+        run: node scripts/test-team-api.mjs
       - name: Build the site folder
         run: node server/build.mjs
       - name: Attach the site folder for manual upload
@@ -93,7 +83,23 @@ jobs:
           local-dir: server/dist/site/
           protocol: ftps
           security: loose
-          dangerous-clean-slate: ${{ inputs.full_upload == true }}
+          # A new state file forces a full transfer without deleting remote data.
+          state-name: ${{ inputs.full_upload == true && format('.ftp-deploy-full-{0}.json', github.run_id) || '.ftp-deploy-sync-state.json' }}
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/config.php
+            **/google-drive.local.php
+            **/living-hq-data/**
+            **/data/**
+            **/files/**
+            **/uploads/**
+            **/backups/**
+            **/*.sqlite
+            **/*.sqlite-*
+            **/*.db
       - name: Upload to hosting (FTP, if FTPS is not available)
         if: env.FTP_SERVER != '' && steps.ftps.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -104,7 +110,23 @@ jobs:
           server-dir: ${{ steps.ftp.outputs.dir }}
           local-dir: server/dist/site/
           protocol: ftp
-          dangerous-clean-slate: ${{ inputs.full_upload == true }}
+          # A new state file forces a full transfer without deleting remote data.
+          state-name: ${{ inputs.full_upload == true && format('.ftp-deploy-full-{0}.json', github.run_id) || '.ftp-deploy-sync-state.json' }}
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/config.php
+            **/google-drive.local.php
+            **/living-hq-data/**
+            **/data/**
+            **/files/**
+            **/uploads/**
+            **/backups/**
+            **/*.sqlite
+            **/*.sqlite-*
+            **/*.db
       - name: Notice
         if: env.FTP_SERVER == ''
         run: echo "::notice::FTP secrets are not set — download the 'site-for-hosting' artifact and upload it to the site folder manually."

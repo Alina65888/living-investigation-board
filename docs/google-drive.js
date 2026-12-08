@@ -1,11 +1,27 @@
-import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=102';
-import {safeFilename} from './document-library.js?v=102';
+import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=103';
+import {safeFilename} from './document-library.js?v=103';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let generatedFiles=[];
+export const generatedFileLinks=()=>generatedFiles.map(file=>({...file}));
 export async function driveApi(path,body){
  const response=await fetch(apiUrl('/api/google-drive/'+path),{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json','X-HQ-Drive':'1'},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await response.json().catch(()=>({error:'Сервер Google Диска недоступен. Проверьте публикацию обновления.'}));
- if(!response.ok||data.error)throw new Error(data.error||'Не удалось выполнить запрос.');return data;
+ if(!response.ok||data.error){const error=new Error(data.error||'Не удалось выполнить запрос.');Object.assign(error,{status:response.status,code:data.code,conflict:data.conflict});throw error;}
+ if(Array.isArray(data.generatedFiles))generatedFiles=data.generatedFiles;
+ return data;
+}
+export function resolveDriveFileConflict(conflict,message){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.className='drive-manager';dialog.style.cssText='box-sizing:border-box;max-width:620px;width:calc(100% - 32px);max-height:85vh;overflow:auto;overflow-wrap:anywhere;border:1px solid #ddd;border-radius:20px;padding:24px';
+  dialog.setAttribute('aria-labelledby','drive-file-conflict-title');
+  const file=String(conflict.file||'');const url=/^[A-Za-z0-9_-]{10,200}$/.test(file)?'https://drive.google.com/file/d/'+file+'/view':'';
+  dialog.innerHTML=`<header class="window-heading"><h2 id="drive-file-conflict-title">Сверьте файл на Google Диске</h2><button type="button" class="window-close" data-choice="cancel" aria-label="Закрыть окно">×</button></header><p>${esc(message)}</p><p><strong>${esc(conflict.name||'Существующий файл')}</strong>${url?` · <a href="${esc(url)}" target="_blank" rel="noopener">Открыть файл ↗</a>`:''}</p><p>Отдельная копия сохранит прежний файл без изменений.${conflict.canReplace?' При обновлении файла его ссылка сохранится, а предыдущая редакция останется в истории версий Google Диска.':''}</p><div class="docs-buttons"><button type="button" class="btn" data-choice="cancel">Отмена</button><button type="button" class="btn primary" data-choice="copy">Сохранить отдельную копию</button>${conflict.canReplace?'<button type="button" class="btn" data-choice="replace">Обновить этот файл</button>':''}</div>`;
+  let choice=null;
+  dialog.querySelectorAll('[data-choice]').forEach(button=>button.onclick=()=>{choice=button.dataset.choice==='cancel'?null:button.dataset.choice;dialog.close();});
+  dialog.addEventListener('close',()=>{dialog.remove();resolve(choice);},{once:true});
+  document.body.append(dialog);dialog.showModal();
+ });
 }
 export async function saveToDrive(blob,name,project,year,archive){
  if(!hosted||!project)return {skipped:true};
@@ -15,7 +31,24 @@ export async function saveToDrive(blob,name,project,year,archive){
  if(!status.connected)throw new Error('Google Диск отключён. Подключите его в разделе «Документы».');
  if(blob.size>10*1024*1024)throw new Error('Для Google Диска документ должен быть до 10 МБ.');
  const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(new Error('Не удалось прочитать файл.'));r.readAsDataURL(blob);});
- return driveApi('upload',{project,year:String(year),name,content,...archive});
+ const request={project,year:String(year),name,content,...archive};
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const result=await driveApi('upload',request);
+   if(result.id&&result.kind&&result.kind!=='contract'){
+    const same=file=>['kind','documentId','project','year','party'].every(key=>file[key]===result[key]);
+    generatedFiles=[...generatedFiles.filter(file=>!same(file)),{...result,file:result.id}];
+   }
+   if(result.id&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('document-drive-saved',{detail:{project,year:String(year),kind:archive?.kind,documentId:archive?.documentId||archive?.deal,file:result.id,name,...result}}));
+   return result;
+  }catch(error){
+   if(error.code!=='drive_file_changed'||!error.conflict||typeof document==='undefined')throw error;
+   if(attempt===3)throw new Error('Файл на Диске продолжает меняться. Дождитесь окончания редактирования и повторите сохранение.');
+   const action=await resolveDriveFileConflict(error.conflict,error.message);
+   if(!action)throw new Error('Сохранение отменено. Файл на Google Диске не изменен.');
+   request.resolveConflict={file:error.conflict.file,version:error.conflict.version,action};
+  }
+ }
 }
 // Route each generated file to the one destination selected by the administrator.
 export async function deliverDocument(destination, blob, name, project, year, archive) {
@@ -38,7 +71,7 @@ export async function deliverDocument(destination, blob, name, project, year, ar
     throw new Error('Для этого проекта за ' + year + ' год не привязана папка. Укажите ссылку в поле «Папка Google Диска» в карточке проекта.');
   }
   if (!result.id) throw new Error('Google Диск не подтвердил сохранение файла.');
-  return 'Файл сохранён на Google Диске: ' + name;
+  return (result.unchanged?'Эта редакция уже сохранена на Google Диске: ':result.updated?'Файл обновлен на Google Диске: ':'Файл сохранен на Google Диске: ') + (result.name||name);
 }
 
 export function openDriveManager({folders,flush,toast}){

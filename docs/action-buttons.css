@@ -166,3 +166,9 @@
   .payment-register-row-head input,.payment-register-search input,.pp-register-table input { font-size: 16px }
   .payment-register-row-head .pp-remove { margin-bottom: 0 }
 }
+
+.payment-record-fields{border:0;padding:0;margin:0;min-width:0}
+.payment-record-fields[hidden]{display:none}
+.payment-select{margin:12px 0}
+.payment-select select{max-width:100%;width:100%}
+.document-recovery .docs-buttons{flex-wrap:wrap}

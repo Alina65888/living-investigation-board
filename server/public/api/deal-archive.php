@@ -7,7 +7,7 @@ function dc_links(): array {
     $out=[];
     foreach(all("SELECT data FROM google_drive_state WHERE k LIKE 'contract:%'") as $row){
         $l=json_decode($row['data'],true);
-        $out[]=['deal'=>$l['deal'],'file'=>$l['file'],'state'=>$l['state'],'archiveName'=>$l['archiveName']??'','message'=>$l['message']??''];
+        $out[]=['deal'=>$l['deal'],'party'=>$l['party']??'','file'=>$l['file'],'state'=>$l['state'],'archiveName'=>$l['archiveName']??'','message'=>$l['message']??''];
     }
     return $out;
 }
@@ -137,24 +137,56 @@ function dc_inputs(?object $docs,string $id): array {
     if(!$d)return [];
     return [$d,dc_find($docs->folders??[],(string)($d->folderId??'')),dc_find($docs->parties??[],(string)($d->customerId??'')),dc_find($docs->parties??[],(string)($d->executorId??'')),$docs->templates??null];
 }
-// Runs in the documents CAS transaction under the Drive lock. Remove local links only.
+// A soft-deleted document keeps the identity of its Drive originals and any
+// in-flight native creation reservation. Only a legacy hard deletion detaches it.
+function dc_in_trash(?object $docs,string $kind,string $id): bool {
+    foreach($docs->documentTrash??[] as $entry)if(is_object($entry)&&($entry->kind??'')===$kind&&($entry->entityId??'')===$id)return true;
+    return false;
+}
+function dc_pause_for_trash(string $key,bool $restored=false): void {
+    $link=gd_get($key);if(!$link)return;
+    if(str_starts_with($key,'contract:')) {
+        $link['state']='blocked';unset($link['pending'],$link['pendingRows']);
+        $link['message']=$restored?'Договор восстановлен из корзины. Сверьте оригинал на Google Диске и привяжите его заново.':'Договор находится в корзине. Синхронизация с Google Диском приостановлена.';
+    } else {
+        $link['restorePaused']=true;
+        $link['error']=$restored?'Смета восстановлена из корзины. Сверьте оригинал на Google Диске и привяжите его заново.':'Смета находится в корзине. Синхронизация с Google Диском приостановлена.';
+    }
+    if($restored)unset($link['trashPaused']);else $link['trashPaused']=true;
+    gd_put($key,$link);
+}
+// Runs in the same documents CAS transaction under the shared Drive lock.
 function dc_forget_deleted(?object $before,object $next): void {
     $keys=[];
     $deals=array_column($next->deals??[],null,'id');
     foreach($before->deals??[] as $d)if(is_array($next->deals??null)&&!isset($deals[$d->id])){
+        if(dc_in_trash($next,'deal',$d->id)){dc_pause_for_trash(dc_key($d->id));continue;}
         $keys[]=dc_key($d->id);
         $keys[]='contract-create:'.hash('sha256',$d->id);
         $folder=gd_get('binding:'.hash('sha256',($d->folderId??'').':'.dc_year($d)))['folder']??'';
         if($folder!=='')$keys[]='deal-folder:'.hash('sha256',$folder.':'.$d->id);
     }
     $estimates=array_column($next->estimates??[],null,'id');
-    foreach($before->estimates??[] as $e)if(is_array($next->estimates??null)&&!isset($estimates[$e->id]))$keys[]=bs_key($e->id);
+    foreach($before->estimates??[] as $e)if(is_array($next->estimates??null)&&!isset($estimates[$e->id])){
+        if(dc_in_trash($next,'estimate',$e->id)){dc_pause_for_trash(bs_key($e->id));continue;}
+        $keys[]=bs_key($e->id);
+    }
+    // Restoring records does not resume a pending write from before deletion.
+    // Keep the original file/folder IDs until the user checks and rebinds them.
+    foreach($before->documentTrash??[] as $entry) {
+        if(!is_object($entry)||!is_string($entry->entityId??null))continue;
+        $id=$entry->entityId;
+        if(($entry->kind??'')==='deal'&&isset($deals[$id])&&!dc_in_trash($next,'deal',$id))dc_pause_for_trash(dc_key($id),true);
+        if(($entry->kind??'')==='estimate'&&isset($estimates[$id])&&!dc_in_trash($next,'estimate',$id))dc_pause_for_trash(bs_key($id),true);
+    }
     foreach($keys as $key)q('DELETE FROM google_drive_state WHERE k=?',[$key]);
 }
 function dc_stage(?object $before,object $next,?object $updates): array {
     $jobs=[];
     foreach(all("SELECT k,data FROM google_drive_state WHERE k LIKE 'contract:%'") as $r){
         $l=json_decode($r['data'],true);$id=$l['deal'];$entry=$updates->{$id}??null;$d=dc_find($next->deals??[],$id);
+        if(dc_in_trash($next,'deal',$id)){dc_pause_for_trash($r['k']);continue;}
+        if(!empty($l['trashPaused'])&&$d){dc_pause_for_trash($r['k'],true);continue;}
         if(!$d||($d->folderId??'')!==$l['project']||dc_year($d)!==$l['year']||($d->executorId??'')!==$l['party']){
             $l['state']='blocked';$l['message']='Изменился проект, год или контрагент. Проверьте привязку оригинала.';unset($l['pending']);
         }elseif($l['state']==='blocked'){continue;}

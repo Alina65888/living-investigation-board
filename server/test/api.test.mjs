@@ -10,6 +10,7 @@ const ADMIN = { name: 'Алина Руководитель', email: 'boss@exampl
 function client() {
   let jar = '';
   const call = async (path, body, { raw = false, form } = {}) => {
+    if(path==='/api/workspace'&&body)body={syncProtocol:2,...body};
     const r = await fetch(BASE + path, {
       method: body || form ? 'POST' : 'GET',
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(jar ? { Cookie: jar } : {}) },
@@ -72,6 +73,15 @@ test('admin saves the workspace; people are linked by name', async () => {
   assert.deepEqual(t1.assigneeEmails, ['anna@example.com']);
   const notes = (await anna('/api/notifications')).data;
   assert.ok(notes.some(n => n.message.includes('Вам назначена задача «Макеты»')));
+});
+
+
+test('cached administrator protocol cannot overwrite a new workspace revision', async () => {
+  const current=(await boss('/api/workspace')).data;
+  const rejected=await boss('/api/workspace',{action:'sync',syncProtocol:1,revision:current.revision,data:{...current.data,projects:[]}});
+  assert.equal(rejected.status,409);
+  const after=(await boss('/api/workspace')).data;
+  assert.equal(after.revision,current.revision);assert.deepEqual(after.data.projects,current.data.projects);
 });
 
 test('member changes only what is allowed on own tasks', async () => {
@@ -233,6 +243,22 @@ test('documents storage is for administrators only and refuses stale writes', as
   assert.equal((await boss('/api/docs')).data.data.parties[0].fio, 'Тест');
   assert.equal((await anna('/api/docs')).status, 403, 'members never see passports and bank details');
   assert.equal((await stranger('/api/docs')).status, 401);
+});
+
+test('new payment schema rejects cached document clients before and after migration', async () => {
+  const current=(await boss('/api/docs')).data;
+  const data={...current.data,paymentSchemaVersion:2,paymentOrders:[]};
+  const oldIncoming=await boss('/api/docs',{data,revision:current.revision});
+  assert.equal(oldIncoming.status,409,'incoming schema2 requires the new document protocol');
+  assert.equal((await boss('/api/docs')).data.revision,current.revision,'rejected incoming schema cannot write');
+  const migrated=await boss('/api/docs',{data,revision:current.revision,documentProtocol:2,mutationId:'api-protocol-migration-001'});
+  assert.equal(migrated.status,200);
+  const unknownFieldsKept=await boss('/api/docs',{data:{...data,deals:[{id:'cached-deal',paymentDate:'2026-12-09',paymentNumber:'5'}]},revision:migrated.data.revision});
+  assert.equal(unknownFieldsKept.status,409,'old client preserving unknown schema fields is still rejected');
+  const downgrade=await boss('/api/docs',{data:current.data,revision:migrated.data.revision});
+  assert.equal(downgrade.status,409,'stored schema2 requires protocol2 even for an incoming old schema');
+  const after=(await boss('/api/docs')).data;
+  assert.equal(after.revision,migrated.data.revision);assert.deepEqual(after.data.deals,[]);
 });
 
 test('quick assignment preserves helpers; explicit contributor changes still apply', async () => {

@@ -9,6 +9,9 @@ require_once __DIR__ . '/letters.php';
 require_once __DIR__ . '/google-drive.php';
 require_once __DIR__ . '/festival-diploma.php';
 require_once __DIR__ . '/document-payments.php';
+require_once __DIR__ . '/workspace-merge.php';
+require_once __DIR__ . '/site-backup.php';
+require_once __DIR__ . '/document-mutations.php';
 
 const SESSION_DAYS = 30;
 const MAX_FILE = 10 * 1024 * 1024;
@@ -54,11 +57,13 @@ function cfg(): array
     static $cfg;
     if ($cfg === null) {
         $file = __DIR__ . '/config.php';
-        $cfg = (is_file($file) ? require $file : []) + ['admin_email' => '', 'db' => ['driver' => 'sqlite'], 'data_dir' => ''];
+        $fallback = __DIR__ . '/config.deploy.php';
+        $cfg = (is_file($file) ? require $file : (is_file($fallback) ? require $fallback : [])) + ['admin_email' => '', 'db' => ['driver' => 'sqlite'], 'data_dir' => ''];
     }
     return $cfg;
 }
-// Data lives outside the site folder when possible (~/www/living-hq-data next to ~/www/<domain>).
+// Preserve existing installations at their original path. Deploys explicitly
+// exclude runtime data; a configured external data_dir is recommended for new sites.
 function data_dir(): string
 {
     static $dir;
@@ -92,6 +97,8 @@ function migrate(PDO $pdo): void
         "sessions (id VARCHAR(64) PRIMARY KEY, email VARCHAR(191) NOT NULL, expires_at BIGINT NOT NULL)",
         "login_attempts (k VARCHAR(191) PRIMARY KEY, cnt INT NOT NULL, reset_at BIGINT NOT NULL)",
         "workspace (id INT PRIMARY KEY, data $long, revision INT NOT NULL)",
+        "workspace_revisions (revision INT PRIMARY KEY, data $long, created_at VARCHAR(40) NOT NULL)",
+        "document_mutations (k VARCHAR(64) PRIMARY KEY, digest VARCHAR(64) NOT NULL, revision INT NOT NULL, created_at VARCHAR(40) NOT NULL)",
         // Contract-generator cards (bank details, passports): kept apart from the workspace, admins only.
         "docs (id INT PRIMARY KEY, data $long, revision INT NOT NULL)",
         "problems (id VARCHAR(64) PRIMARY KEY, title VARCHAR(400) NOT NULL, detail TEXT, task_id VARCHAR(128), author VARCHAR(191) NOT NULL, status VARCHAR(20) NOT NULL, response TEXT, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL)",
@@ -276,11 +283,14 @@ function mutate(callable $fn): array
         $r = one('SELECT data, revision FROM workspace WHERE id = 1' . (is_mysql() ? ' FOR UPDATE' : ''));
         $data = $r['data'] !== null ? json_decode($r['data']) : null;
         $rev = (int)$r['revision'];
+        ws_record_revision($rev,$r['data']);
         $out = $fn($data, $rev, $rev + 1);
         if ($out === null) { is_mysql() ? $pdo->commit() : $pdo->exec('COMMIT'); return [$data, $rev]; }
         $body = json_encode($out, JSON_FLAGS);
         if (strlen($body) > 20 * 1024 * 1024) fail(413, 'Рабочее пространство слишком большое');
+        if(site_backup_has_removals($data,$out,['projects','tasks','stages','milestones','organizations','archive','events']))site_backup_snapshot('before-workspace-delete',true,true);
         q('UPDATE workspace SET data = ?, revision = ? WHERE id = 1', [$body, $rev + 1]);
+        ws_record_revision($rev+1,$body);
         is_mysql() ? $pdo->commit() : $pdo->exec('COMMIT');
         return [$out, $rev + 1];
     } catch (Throwable $e) {
@@ -297,49 +307,36 @@ function ensure_shape(mixed $d): object
 }
 function by_id(array $list): array { $m = []; foreach ($list as $x) if (is_object($x) && isset($x->id)) $m[(string)$x->id] = $x; return $m; }
 
-function merge_admin(?object $server, object $incoming, int $base, int $current, int $next, array $team, array &$notes, array $me): object
+function merge_admin(?object $server, object $incoming, int $base, int $current, int $next, array $team, array &$notes, array $me, mixed $baseline = false): object
 {
-    $hadArchive = is_array(prop($incoming, 'archive'));
-    $hadEvents = is_array(prop($incoming, 'events'));
-    $inc = ensure_shape($incoming);
-    $srv = ensure_shape($server);
-    $srvById = by_id($srv->tasks);
-    // Keep deletions through stale saves from another tab or teammate. A fresh
-    // administrator save may explicitly restore the task (the Undo button).
-    $deleted = (array)prop($srv, '_deletedTasks', new stdClass());
-    $inc->tasks = array_values(array_filter($inc->tasks, fn($t) => !isset($deleted[(string)prop($t,'id','')]) || $base >= (int)$deleted[(string)$t->id]));
-    if (!$hadEvents) $inc->events = $srv->events; // an older page without calendar events keeps them
-    if ($base === $current) {
-        if (!$hadArchive) $inc->archive = $srv->archive;
-    } else {
-        $archivedLater = [];
-        foreach ($srv->archive as $a) if ((int)prop($a, '_rev', 0) > $base) $archivedLater[(string)$a->id] = true;
-        $tasks = [];
-        foreach ($inc->tasks as $t) {
-            if (isset($archivedLater[(string)$t->id])) continue;
-            $s = $srvById[(string)$t->id] ?? null;
-            if ($s && (int)prop($s, '_rev', 0) > $base) {
-                $t = clone $t;
-                foreach (PROTECTED_FIELDS as $k) { if (property_exists($s, $k)) $t->$k = $s->$k; else unset($t->$k); }
-                $t->_rev = $s->_rev;
-            }
-            $tasks[] = $t;
+    $incoming=json_decode(json_encode($incoming,JSON_FLAGS));
+    $srv=ensure_shape(json_decode(json_encode($server,JSON_FLAGS)));
+    // Older pages do not know these optional collections; omission is not deletion.
+    foreach(['archive','events'] as $key)if(!is_array(prop($incoming,$key)))$incoming->$key=$srv->$key;
+    $inc=ensure_shape($incoming);
+    if($base!==$current) {
+        if($base<0||$base>$current||$baseline===false)fail(409,'Общая база изменилась. Сначала сохраните свои правки и обновите страницу.');
+        $inc=ws_merge_value(ensure_shape($baseline),$inc,$srv);
+        $knownProjects=by_id($srv->projects)+by_id($baseline->projects??[]);$keptProjects=by_id($inc->projects);
+        foreach(['tasks','stages','milestones','events'] as $collection)foreach($inc->$collection as $row) {
+            $project=(string)prop($row,'projectId','');
+            if(isset($knownProjects[$project])&&!isset($keptProjects[$project]))ws_merge_conflict('projects.'.$project);
         }
-        $have = by_id($tasks);
-        foreach ($srv->tasks as $s) if (!isset($have[(string)$s->id]) && (int)prop($s, '_createdRev', 0) > $base) $tasks[] = $s;
-        $inc->tasks = $tasks;
-        $inc->archive = $srv->archive;
     }
-    $present = by_id($inc->tasks);
-    foreach($srv->tasks as $t)if(!isset($present[(string)$t->id]))$deleted[(string)$t->id]=$next;
-    foreach($present as $id=>$t)unset($deleted[$id]);
+    $srvById=by_id($srv->tasks);
+    $deleted=(array)prop($srv,'_deletedTasks',new stdClass());
+    $present=by_id($inc->tasks);
+    foreach($srv->tasks as $task)if(!isset($present[(string)$task->id]))$deleted[(string)$task->id]=$next;
+    foreach($present as $id=>$task)unset($deleted[$id]);
     $inc->_deletedTasks=(object)$deleted;
     $inc->relations=array_values(array_filter($inc->relations,fn($r)=>!isset($deleted[(string)prop($r,'sourceId','')])&&!isset($deleted[(string)prop($r,'targetId','')])));
-    foreach ($inc->tasks as $t) {
-        $before = $srvById[(string)prop($t, 'id', '')] ?? null;
-        if (!$before) { $t->_createdRev = $next; if (!prop($t, 'createdAt')) $t->createdAt = now(); if (!prop($t, 'createdBy')) $t->createdBy = $me['email']; }
-        apply_people($t, $team);
-        people_changes($before, $t, $notes, $me['email']);
+    foreach($inc->tasks as $task) {
+        $before=$srvById[(string)prop($task,'id','')]??null;
+        if(!$before) {$task->_createdRev=$next;if(!prop($task,'createdAt'))$task->createdAt=now();if(!prop($task,'createdBy'))$task->createdBy=$me['email'];}
+        else {$task->_createdRev=prop($before,'_createdRev',0);$task->_rev=prop($before,'_rev',0);}
+        apply_people($task,$team);
+        if(!$before||!ws_equal($before,$task)) {$task->_rev=$next;$task->updatedAt=now();$task->updatedBy=$me['email'];}
+        people_changes($before,$task,$notes,$me['email']);
     }
     return $inc;
 }
@@ -452,6 +449,7 @@ function handle_api(string $path, string $method, array $me): void
         send_json(['ok' => true]);
     }
     if ($me['must_change']) fail(403, 'Сначала задайте новый пароль');
+    if(str_starts_with($path,'/api/backup'))site_backup_routes($path,$method,$me);
 
     if ($path === '/api/workspace') {
         if ($method === 'GET') {
@@ -462,10 +460,11 @@ function handle_api(string $path, string $method, array $me): void
         }
         $body = read_json();
         if (prop($body, 'action') !== 'sync' || !is_object(prop($body, 'data'))) fail(400, 'Некорректный запрос');
+        if($me['role']==='admin'&&prop($body,'syncProtocol')!==2)fail(409,'Обновлена защита совместной работы. Сохраните свои изменения в копию и обновите страницу перед записью общей базы.');
         $team = team_list(); $admins = admin_emails(); $notes = [];
         [$data, $rev] = mutate(function ($server, $current, $next) use ($body, $team, $admins, &$notes, $me) {
             return $me['role'] === 'admin'
-                ? merge_admin($server, $body->data, (int)prop($body, 'revision', 0), $current, $next, $team, $notes, $me)
+                ? merge_admin($server, $body->data, (int)prop($body, 'revision', 0), $current, $next, $team, $notes, $me, (int)prop($body,'revision',0)===$current ? false : ws_revision((int)prop($body,'revision',0),$current))
                 : merge_member($server, $body->data, $next, $team, $notes, $me, $admins);
         });
         flush_notes($notes);
@@ -493,6 +492,10 @@ function handle_api(string $path, string $method, array $me): void
         gd_state_table();
         $driveLock=gd_lock(); // Serialize the docs CAS with Google edits until the response exits.
         $previous=one('SELECT data,revision FROM docs WHERE id=1');
+        $previousData=$previous['data']?json_decode($previous['data']):null;
+        if(max((int)($previousData->paymentSchemaVersion??0),(int)($body->data->paymentSchemaVersion??0))>=2&&prop($body,'documentProtocol')!==2)fail(409,'Обновлен реестр ПП: у договора теперь может быть несколько платежей. Сохраните свои изменения в копию и обновите страницу перед записью документов.');
+        $mutation=document_mutation($body,$me);
+        if($replay=document_mutation_replay($mutation,(int)$previous['revision']))send_json($replay+['contractLinks'=>dc_links(),'driveBindings'=>gd_bindings()]);
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
         validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);
@@ -504,6 +507,7 @@ function handle_api(string $path, string $method, array $me): void
             gd_state_table();
             $updates=gd_prepare_binding($key,$change);
         }
+        if(site_backup_has_removals($previous['data']?json_decode($previous['data']):null,$body->data,['deals','parties','estimates','folders','paymentOrders']))site_backup_snapshot('before-document-delete',true);
         db()->beginTransaction();
         try {
             $st = q('UPDATE docs SET data = ?, revision = revision + 1 WHERE id = 1 AND revision = ?', [$json, (int)prop($body, 'revision', 0)]);
@@ -512,6 +516,7 @@ function handle_api(string $path, string $method, array $me): void
             $before=json_decode($previous['data']??'null');
             dc_forget_deleted($before,$body->data);
             $contractJobs=dc_stage($before,$body->data,$body->contractUpdates??null);
+            document_mutation_store($mutation,(int)$previous['revision']+1);
             db()->commit();
         } catch(Throwable $e) {db()->rollBack(); throw $e;}
         dc_after_save($contractJobs,$driveLock);
@@ -785,6 +790,7 @@ function run(): void
             exit;
         }
         if (!$me) fail(401, 'Войдите в аккаунт');
+        if($method==='POST'&&!$me['must_change']&&!str_starts_with($path,'/api/backup'))site_backup_snapshot('daily');
         handle_google_drive($path, $method, $me);
         handle_festival_diploma($path, $method, $me);
         handle_letters($path, $method, $me);

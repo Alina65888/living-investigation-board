@@ -56,21 +56,44 @@ export function shortCounterpartyName(p={}) {
     const name=cleanName(p.shortName)||cleanName(p.name);
     const known=cleanName(p.name)+' '+name;
     if(/молод[её]жная ассамблея народов татарстана/i.test(known))return 'МАНТ';
-    if(/центр культуры и диалога/i.test(known))return 'ЦКД';
+    if(/центр культур(?:ы)? и диалога/i.test(known))return 'ЦКД';
     const short=name.replace(/^(?:Общество с ограниченной ответственностью|Публичное акционерное общество|Непубличное акционерное общество|Акционерное общество|Автономная некоммерческая организация|ООО|ПАО|НАО|ЗАО|ОАО|АО|АНО|РМОО|МОО|РОО)(?:\s+|(?=[«"„“]))/i,'').replace(/^[«"„“](.*)[»"“”]$/u,'$1').trim();
     return short||name||'Контрагент не указан';
   }
   const last=cleanName(p.fio).split(/\s+/)[0];
   return last?(p.kind==='ip'?'ИП ':'')+last:'Контрагент не указан';
 }
+// A surname is sufficient in the usual archive. Add identifying information only
+// when another counterparty would receive the same short label.
+export function filenameCounterpartyName(p={},parties=[]) {
+  const normal=s=>cleanName(s).toLocaleLowerCase('ru').replace(/ё/g,'е');
+  const same=(a,b)=>a===b||Boolean(a.id&&b.id&&a.id===b.id)||Boolean(a.inn&&b.inn&&String(a.inn)===String(b.inn));
+  const base=shortCounterpartyName(p);
+  const others=parties.filter(x=>!same(x,p)&&normal(shortCounterpartyName(x))===normal(base));
+  if(!others.length)return base;
+  const initials=x=>x.kind==='org'?cleanName(x.name)||shortCounterpartyName(x):counterpartyName({...x,fio:cleanName(x.fio)});
+  const full=x=>x.kind==='org'?cleanName(x.name)||shortCounterpartyName(x):(x.kind==='ip'?'ИП ':'')+cleanName(x.fio);
+  const first=initials(p);
+  if(others.every(x=>normal(initials(x))!==normal(first)))return first;
+  const complete=full(p);
+  if(others.every(x=>normal(full(x))!==normal(complete)))return complete;
+  const inn=cleanName(p.inn);
+  if(inn&&others.every(x=>cleanName(x.inn)!==inn))return complete+' (ИНН '+inn+')';
+  // An incomplete duplicate card must still be downloadable. Its saved ID makes
+  // the fallback stable when another card is added or the list is reordered.
+  const key=String(p.id||[p.kind,p.fio,p.name,p.inn,p.account].join('|'));
+  let hash=2166136261;
+  for(const char of key)hash=Math.imul(hash^char.codePointAt(0),16777619)>>>0;
+  return complete+' ('+hash.toString(36).toUpperCase()+')';
+}
 const numberLabel=n=>!cleanName(n)||/^(б[\/∕\s-]?н|без номера)$/i.test(cleanName(n))?'БН':'№ '+cleanName(n).replace(/^№\s*/,'').replace(/∕/g,'/');
-export function documentFilename(kind,d,p,project={}) {
+export function documentFilename(kind,d,p,project={},parties=[]) {
   const type={contract:'Договор',invoice:'Счет',act:'Акт',upd:'УПД',payment:'ПП'}[kind];
   if(!type)throw new Error('Неизвестный документ');
   const date=kind==='payment'?d.paymentDate:kind==='invoice'?(d.invoiceDate||d.date):kind==='upd'?(d.updDate||d.actDate||d.deadline||d.date):kind==='act'?(d.actDate||d.deadline||d.date):d.date;
   const number=kind==='payment'?d.paymentNumber:kind==='act'?'':kind==='invoice'?(d.invoiceNumber||d.number):kind==='upd'?(d.updNumber||d.number):d.number;
   const code=String(d.projectCode||projectCode(project)||'').trim();
-  const label=[date?date.replace(/-/g,'.'):'Без даты',type,numberLabel(number),shortCounterpartyName(p),code?'('+code+')':''].filter(Boolean).join(' ');
+  const label=[date?date.replace(/-/g,'.'):'Без даты',type,numberLabel(number),filenameCounterpartyName(p,parties),code?'('+code+')':''].filter(Boolean).join(' ');
   return cleanName(label)+(kind==='payment'?'.xls':kind==='upd'?'.xlsx':'.docx');
 }
 

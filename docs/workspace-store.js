@@ -1,4 +1,6 @@
-import {contractSnapshots} from './deal-archive.js?v=102';
+import {mergeWorkspaceState} from './workspace-rebase.js?v=103';
+import {applyConfirmedDocumentChange} from './document-save-queue.js?v=103';
+import {contractSnapshots} from './deal-archive.js?v=103';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';
@@ -34,7 +36,25 @@ export function isAdmin(){return !hosted||session.me?.role==='admin'}
 export function canEditTask(t){return isAdmin()||t.assigneeEmail===session.me?.email||t.assigneeEmails?.includes(session.me?.email)||t.createdBy===session.me?.email}
 export function isPending(){return pending>0}
 export function hasConflict(){return conflict}
-export function saveWorkspace(state){const data=structuredClone(state);pending++;const run=queue.catch(()=>{}).then(async()=>{if(hosted){if(conflict)throw new Error('Сначала обновите общую базу: есть конфликт изменений.');try{const x=await api('/api/workspace',{action:'sync',data,revision:session.revision});session.revision=x.revision;if(x.data){if(JSON.stringify(state)===JSON.stringify(data))Object.assign(state,x.data);else{for(const t of state.tasks){const sent=data.tasks.find(n=>n.id===t.id),saved=x.data.tasks.find(n=>n.id===t.id);if(sent&&saved)for(const k of ['assignees','assigneeEmails','assigneeEmail','createdAt','createdBy','requiresReview','lead','contributors'])if(JSON.stringify(t[k])===JSON.stringify(sent[k]))t[k]=saved[k];}if(JSON.stringify(state.archive)===JSON.stringify(data.archive))state.archive=x.data.archive;}}}catch(e){if(e.status===409)conflict=true;throw e}}else{const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(data,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}}).finally(()=>pending--);queue=run;return run}
+export function saveWorkspace(state){
+ pending++;
+ const run=queue.catch(()=>{}).then(async()=>{
+  // Capture only when this job starts. Earlier acknowledgements may have added
+  // other participants' projects to the live state while this job was queued.
+  const data=structuredClone(state);
+  if(hosted){
+   if(conflict)throw new Error('Сначала обновите общую базу: есть конфликт изменений.');
+   try{
+    const x=await api('/api/workspace',{action:'sync',data,revision:session.revision,syncProtocol:2});
+    if(x.data){const merged=mergeWorkspaceState(data,state,x.data);applyConfirmedDocumentChange(state,data,merged);}
+    session.revision=x.revision;
+   }catch(error){if(error.status===409)conflict=true;throw error;}
+  }else{
+   const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(data,'main');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});
+  }
+ }).finally(()=>pending--);queue=run;return run;
+}
+
 export async function settle(){await queue;}
 // Contract-generator data (parties with bank and passport details, deals). Team mode: admins only on the server.
 let docsRevision=0,driveBindings=[];
@@ -45,6 +65,7 @@ let sentContracts=new Map();
 export function rememberContractLinks(links){
   if(!Array.isArray(links))return;
   contractLinks=links;
+  dispatchEvent(new CustomEvent('document-drive-status'));
   for(const el of document.querySelectorAll('[data-contract-status]')){
     const link=contractLink(el.dataset.contractStatus);
     if(link?.message)el.textContent=link.message;
@@ -65,7 +86,39 @@ export async function refreshIdleDocs(ready){
  docsRevision=result.revision;rememberDriveBindings(result.driveBindings);rememberContractLinks(result.contractLinks);return result.data;
 }
 export async function loadDocs(){if(hosted){const x=await api('/api/docs');docsRevision=x.revision;rememberDriveBindings(x.driveBindings);rememberContractLinks(x.contractLinks);return x.data}const d=await localDb();return new Promise((res,rej)=>{const r=d.transaction('workspace','readonly').objectStore('workspace').get('docs');r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error)})}
-export async function saveDocs(data,driveBinding){if(hosted){const cached=new Map(sentContracts);const contractUpdates=contractLinks.length?await contractSnapshots(data,contractLinks,cached):undefined;const x=await api('/api/docs',{data,revision:docsRevision,driveBinding,contractUpdates});sentContracts=cached;rememberContractLinks(x.contractLinks);docsRevision=x.revision;rememberDriveBindings(x.driveBindings);return}const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(structuredClone(data),'docs');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+const documentRequests=new Map();
+export async function saveDocs(data,driveBinding,{mutationId}={}){
+ if(hosted){
+  const key=mutationId||crypto.randomUUID();
+  let request=documentRequests.get(key);
+  if(!request){
+   const cached=new Map(sentContracts);
+   const contractUpdates=contractLinks.length?await contractSnapshots(data,contractLinks,cached):undefined;
+   request={body:{data:structuredClone(data),revision:docsRevision,driveBinding,contractUpdates,mutationId:key,documentProtocol:2},cached};
+   documentRequests.set(key,request);
+  }
+  try{
+   const x=await api('/api/docs',request.body);
+   sentContracts=request.cached;rememberContractLinks(x.contractLinks);docsRevision=x.revision;rememberDriveBindings(x.driveBindings);
+   documentRequests.delete(key);return x;
+  }catch(error){
+   if(error.status&&error.status<500&&![408,425,429].includes(error.status))documentRequests.delete(key);
+   throw error;
+  }
+ }
+ const d=await localDb();await new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put(structuredClone(data),'docs');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});
+}
+const documentDraftKey=()=> 'docs-draft:'+String(session.me?.email||'local').toLowerCase();
+export async function saveDocumentDraft(data,base,revision){
+ const d=await localDb();return new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').put({data:structuredClone(data),base:structuredClone(base),revision,at:Date.now()},documentDraftKey());tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
+}
+export async function loadDocumentDraft(){
+ const d=await localDb();return new Promise((res,rej)=>{const r=d.transaction('workspace','readonly').objectStore('workspace').get(documentDraftKey());r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error);});
+}
+export async function clearDocumentDraft(){
+ const d=await localDb();return new Promise((res,rej)=>{const tx=d.transaction('workspace','readwrite');tx.objectStore('workspace').delete(documentDraftKey());tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
+}
+
 
 
 export async function checkPaymentNumber(id){if(hosted)return api('/api/docs/payment-check',{id,revision:docsRevision});return {ok:true};}

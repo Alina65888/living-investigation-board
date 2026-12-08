@@ -29,3 +29,20 @@ $b->number='02-26/НА';validate_document_contracts($c);
 $b->number='01-26/НА';$b->folderId='voices';validate_document_contracts($c);
 $b->folderId='na';$b->date='2027-01-01';validate_document_contracts($c);
 echo "PASS contract numbers: duplicates allowed, existing data repair\n";
+
+$parent=(object)['id'=>'contract','customerId'=>'new-payer','executorId'=>'e'];
+$source=(object)['deal'=>(object)['customerId'=>'a'],'customer'=>(object)['id'=>'a','inn'=>'7707083893']];
+$independent=(object)['paymentSchemaVersion'=>2,'parties'=>[$payer],'deals'=>[$parent],'paymentOrders'=>[
+    (object)['id'=>'advance','dealId'=>'contract','paymentNumber'=>'28','paymentDate'=>'2026-01-03','paymentAmount'=>400,'source'=>$source],
+    (object)['id'=>'balance','dealId'=>'contract','paymentNumber'=>'28','paymentDate'=>'2026-01-03','paymentAmount'=>600,'source'=>$source],
+]];
+validate_document_payments($independent);
+validate_document_payments($independent,null,'advance');validate_document_payments($independent,null,'balance');
+$keys=document_payment_keys($independent);check(count($keys)===2&&$keys['advance']===$keys['balance'],'separate IDs preserve independently editable payments, duplicate chosen numbers allowed');
+check(str_starts_with($keys['advance'],'inn:7707083893'),'payer from saved PP snapshot, not changed parent');
+$invalid=unserialize(serialize($independent));$invalid->paymentOrders[1]->id='advance';blocked(fn()=>validate_document_payments($invalid),422);
+$invalid=unserialize(serialize($independent));$invalid->paymentOrders[1]->dealId='missing';blocked(fn()=>validate_document_payments($invalid),422);
+$invalid=unserialize(serialize($independent));$invalid->paymentOrders[1]->paymentDate='2026-02-31';validate_document_payments($invalid);blocked(fn()=>validate_document_payments($invalid,null,'balance'),422);
+blocked(fn()=>validate_document_payments($valid,$independent),409);
+blocked(fn()=>validate_document_payments($independent,null,'contract'),404);
+echo "PASS independent PP: multiple payments per deal, frozen payer, duplicate numbers, IDs, parent and export validation, downgrade guard\n";

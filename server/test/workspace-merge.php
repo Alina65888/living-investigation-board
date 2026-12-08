@@ -1,0 +1,34 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/support/isolated-server.php';
+$admin=['email'=>'boss@example.test','name'=>'Boss','role'=>'admin'];$notes=[];
+$base=ensure_shape(json_decode('{"projects":[{"id":"p1","name":"Original","color":"blue"}],"tasks":[{"id":"t1","title":"Task","status":"planned","projectId":"p1","progress":0,"assignee":""}],"events":[{"id":"e1","name":"Event","date":"2026-12-01"}]}'));
+$copy=fn($v)=>json_decode(json_encode($v,JSON_FLAGS));
+$first=$copy($base);$first->projects[0]->name='New name';$first->projects[]=(object)['id'=>'p2','name'=>'Concurrent project'];$first->tasks[0]->title='New title';
+$saved=merge_admin($copy($base),$first,1,1,2,[],$notes,$admin);
+check($saved->tasks[0]->_rev===2,'admin edits increment task revision');
+$second=$copy($base);$second->projects[0]->color='green';$second->events[0]->date='2026-12-02';$second->tasks[0]->progress=50;
+$merged=merge_admin($copy($saved),$second,1,2,3,[],$notes,$admin,$copy($base));
+check($merged->projects[0]->name==='New name'&&$merged->projects[0]->color==='green','independent fields of one project merge');
+check(count($merged->projects)===2,'new concurrent project survives old array snapshot');
+check($merged->tasks[0]->title==='New title'&&$merged->tasks[0]->progress===50,'independent fields of one task merge');
+check($merged->events[0]->date==='2026-12-02','event edit survives unrelated project edit');
+$conflict=$copy($base);$conflict->projects[0]->name='Another name';
+expect_http(409,fn()=>merge_admin($copy($saved),$conflict,1,2,3,[],$notes,$admin,$copy($base)),'same field edited twice');
+$deleted=$copy($base);$deleted->projects=[];
+expect_http(409,fn()=>merge_admin($copy($saved),$deleted,1,2,3,[],$notes,$admin,$copy($base)),'stale deletion must not remove changed project');
+$srv=$copy($base);$srv->projects=[];$srv->tasks=[];
+expect_http(409,fn()=>merge_admin($srv,$first,1,2,3,[],$notes,$admin,$copy($base)),'edit of concurrently deleted project conflicts');
+$noEdit=$copy($base);$srv=$copy($base);$srv->projects=[];$srv->tasks=[];
+$merged=merge_admin($srv,$noEdit,1,2,3,[],$notes,$admin,$copy($base));check(!$merged->projects,'stale unchanged project stays deleted');
+$newChild=$copy($base);$newChild->tasks[]=(object)['id'=>'new-child','title'=>'New task','projectId'=>'p1'];$removeParent=$copy($base);$removeParent->projects=[];$removeParent->tasks=[];
+expect_http(409,fn()=>merge_admin($newChild,$removeParent,1,2,3,[],$notes,$admin,$copy($base)),'project deletion cannot hide a concurrent new child task');
+expect_http(409,fn()=>merge_admin($copy($base),$copy($base),-1,2,3,[],$notes,$admin),'invalid baseline cannot overwrite');
+// Persist actual baselines and exercise the same merge route helper uses.
+[$data,$revision]=mutate(fn()=> $copy($base));
+[$data,$next]=mutate(fn($server,$current,$next)=>merge_admin($server,$copy($first),$revision,$current,$next,[],$notes,$admin));
+$history=ws_revision($revision,$next);check($history->projects[0]->name==='Original','server stores original edit baseline');
+[$merged,$last]=mutate(fn($server,$current,$next)=>merge_admin($server,$copy($second),$revision,$current,$next,[],$notes,$admin,ws_revision($revision,$current)));
+check(count($merged->projects)===2&&$merged->projects[0]->color==='green','DB mutation uses three-way baseline');
+expect_http(409,fn()=>ws_revision(99999,$last),'future revision blocked');
+echo "PASS workspace merge: nonoverlapping edits, concurrent additions, same-field conflicts, deletions, actual revision history\n";

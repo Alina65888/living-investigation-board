@@ -199,6 +199,7 @@ function letter_change(array $me,object $b): array {
         $status=$r['status'];$approval=$r['approval_json'];$fields=$r['fields_json'];$note=$r['note'];$title=$r['title'];$recipients=[];
         if($action==='delete'){
             if(!in_array($status,['draft','returned'],true))fail(409,'Удалять можно только черновики и письма, возвращенные на доработку.');
+            if(function_exists('site_backup_snapshot'))site_backup_snapshot('before-letter-delete',true,true);
             $st=$pdo->prepare('DELETE FROM letters WHERE id=? AND revision=?');$st->execute([$r['id'],$r['revision']]);
             if($st->rowCount()!==1)fail(409,'Письмо изменилось. Откройте список заново.');
             q('DELETE FROM letter_events WHERE letter_id=?',[$r['id']]);$pdo->commit();return ['ok'=>true,'deletedId'=>$r['id']];

@@ -10,7 +10,22 @@ function document_payment_key(object $deal,array $parties): ?string {
 }
 function document_payment_keys(object $data): array {
     $parties=[];foreach($data->parties??[] as $party)if(is_object($party)&&isset($party->id))$parties[(string)$party->id]=$party;
-    $keys=[];foreach($data->deals??[] as $deal)if(is_object($deal)&&isset($deal->id))$keys[(string)$deal->id]=document_payment_key($deal,$parties);
+    if((int)($data->paymentSchemaVersion??0)<2){
+        $keys=[];foreach($data->deals??[] as $deal)if(is_object($deal)&&isset($deal->id))$keys[(string)$deal->id]=document_payment_key($deal,$parties);
+        return $keys;
+    }
+    $deals=[];foreach($data->deals??[] as $deal)if(is_object($deal)&&isset($deal->id))$deals[(string)$deal->id]=$deal;
+    $keys=[];
+    foreach($data->paymentOrders??[] as $payment){
+        if(!is_object($payment)||!isset($payment->id))continue;
+        $parent=$deals[(string)($payment->dealId??'')]??null;
+        $source=$payment->source??null;
+        $sourceDeal=is_object($source)&&is_object($source->deal??null)?$source->deal:$parent;
+        $sourceCustomer=is_object($source)&&is_object($source->customer??null)?$source->customer:null;
+        $view=clone $payment;$view->customerId=(string)($sourceDeal->customerId??$parent->customerId??'');
+        $sourceParties=$parties;if($sourceCustomer&&$view->customerId)$sourceParties[$view->customerId]=$sourceCustomer;
+        $keys[(string)$payment->id]=$parent?document_payment_key($view,$sourceParties):null;
+    }
     return $keys;
 }
 function document_payment_collision(array $keys,string $id): bool {
@@ -19,9 +34,19 @@ function document_payment_collision(array $keys,string $id): bool {
     return false;
 }
 function validate_document_payments(object $data,?object $previous=null,?string $exportId=null): void {
+    if($previous&&(int)($previous->paymentSchemaVersion??0)>=2&&(int)($data->paymentSchemaVersion??0)<2)fail(409,'Открыта старая версия реестра ПП. Обновите страницу: теперь у договора может быть несколько платежных поручений.');
+    if((int)($data->paymentSchemaVersion??0)>=2){
+        if(!is_array($data->paymentOrders??null))fail(422,'Реестр ПП должен быть списком.');
+        $deals=[];foreach($data->deals??[] as $deal)if(is_object($deal)&&isset($deal->id))$deals[(string)$deal->id]=true;
+        $ids=[];foreach($data->paymentOrders as $payment){
+            if(!is_object($payment)||!is_string($payment->id??null)||!$payment->id||strlen($payment->id)>160||isset($ids[$payment->id]))fail(422,'У каждого ПП должен быть отдельный идентификатор.');
+            if(!isset($deals[(string)($payment->dealId??'')]))fail(422,'ПП должно быть связано с существующим договором.');
+            $ids[$payment->id]=true;
+        }
+    }
     $keys=document_payment_keys($data);
     if($exportId!==null){
-        if(!array_key_exists($exportId,$keys))fail(404,'Сделка не найдена. Обновите страницу.');
+        if(!array_key_exists($exportId,$keys))fail(404,'Платежное поручение не найдено. Обновите страницу.');
         if($keys[$exportId]===null)fail(422,'Укажите организацию, корректные номер и дату ПП.');
 
         return;

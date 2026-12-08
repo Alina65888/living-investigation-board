@@ -31,7 +31,7 @@ try{
     const me={name:'Администратор Тест',email:'qa@example.test',role:'admin',active:true};
     const item={id:'item-1',name:'Футболка белая',description:'Хлопок, модель QX-7',unit:'штука',qty:5,price:1000,estimateId:'estimate',estimateItemId:'source-1'};
     const baseDeal={folderId:'f',customerId:'c',executorId:'e',type:'supply',number:'1/ТЕСТ',date:'2026-09-20',deadline:'2026-12-15',period:'с 20 сентября по 15 декабря 2026 года',city:'Казань',paid:false,items:[item]};
-    let revision=0,paymentChecks=0,rejectPaymentRemoval=false;
+    let revision=0,paymentChecks=0,rejectPaymentRemoval=false,autoPaymentId='';
     let docs={version:1,parties:[{...customer,own:true,ogrn:'1027700132195',address:'г. Казань',signer:'Петрова Анна Ильинична',signerPosition:'председатель'},{...company,ogrn:'1027700132195',address:'г. Казань',signer:'Иванов Петр Сергеевич',signerPosition:'директор'}],
       folders:[{id:'f',organization:'ЦКД',name:'Тестовый проект',code:'ТЕСТ',profiles:{2026:{startDate:'2026-09-20',endDate:'2026-12-15',customerId:'c',contractName:'проекта «Тестовый проект» в 2026 году',purchaseContext:'для проекта «Тестовый проект» в 2026 году'},2025:{startDate:'2025-01-15',endDate:'2025-11-30',purchaseContext:'для проекта «Тестовый проект» в 2025 году'}}},{id:'csv',organization:'ЦКД',name:'=Тест CSV',code:'CSV'}],
       deals:[{...structuredClone(baseDeal),id:'auto',estimateId:'estimate',subject:'',subjectMode:'auto',subjectVersion:1,projectDefaults:{subject:'',date:'2026-09-20'},projectBinding:{folderId:'f',year:'2026'}},
@@ -47,7 +47,7 @@ try{
       if(path==='/api/me')out={team:true,me,setup:false};
       else if(path==='/api/workspace')out={data:workspace,revision:1,me,team:[me]};
       else if(path==='/api/docs'){
-        if(body){assert.equal(body.revision,revision,'serial compare-and-swap revision');if(rejectPaymentRemoval&&body.data.deals.some(d=>d.paymentRemoved)){rejectPaymentRemoval=false;await route.fulfill({status:422,json:{error:'Контрольный отказ сохранения'}});return;}docs=structuredClone(body.data);out={revision:++revision};}
+        if(body){assert.equal(body.revision,revision,'serial compare-and-swap revision');if(rejectPaymentRemoval&&docs.paymentOrders?.some(p=>p.dealId==='auto')&&!body.data.paymentOrders?.some(p=>p.dealId==='auto')){rejectPaymentRemoval=false;await route.fulfill({status:422,json:{error:'Контрольный отказ сохранения'}});return;}docs=structuredClone(body.data);out={revision:++revision};}
         else out={data:docs,revision};
       }else if(path==='/api/docs/payment-check'){assert.equal(body.revision,revision);paymentChecks++;out={ok:true};}
       else if(path==='/api/google-drive/status')out={connected:false,configured:false,bindings:[]};
@@ -56,6 +56,7 @@ try{
       await route.fulfill({json:out});
     });
     const getDeal=id=>docs.deals.find(d=>d.id===id);
+    const getPayment=id=>(docs.paymentOrders||[]).find(p=>p.dealId===id);
     const saved=async(action,predicate=()=>true)=>{
       const response=page.waitForResponse(r=>r.url().endsWith('/api/docs')&&r.request().method()==='POST'&&predicate(r.request().postDataJSON().data));
       await action();await response;
@@ -100,14 +101,18 @@ try{
     assert.ok(preview.length>0);for(const paragraph of preview)assert.ok(actual.some(text=>norm(text)===norm(paragraph)),'preview and downloaded DOCX paragraph agree');
     assert.ok(plain(xml).includes(item.name));assert.ok(plain(xml).includes(item.description));
 
-    // The full registry edits the same PP record without touching contract number/date.
+    // Opening Documents never creates a PP; creation is explicit and independent.
+    assert.equal(getPayment('auto'),undefined);
     await page.locator('[data-payment-panel]').evaluate(el=>el.open=true);
-    await saved(()=>field('paymentPurpose').fill('Оплата по согласованному назначению'),x=>x.deals.find(d=>d.id==='auto').paymentPurpose==='Оплата по согласованному назначению');
-    await saved(()=>field('paymentNumber').fill('29'),x=>x.deals.find(d=>d.id==='auto').paymentNumber==='29');
-    await saved(()=>field('paymentDate').fill('2026-10-29'),x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-10-29');
+    await saved(()=>page.locator('[data-create-payment]').click(),x=>x.paymentOrders.some(p=>p.dealId==='auto'));
+    await field('paymentNumber').waitFor();autoPaymentId=getPayment('auto').id;
+    // The full registry edits the same PP record without touching contract number/date.
+    await saved(()=>field('paymentPurpose').fill('Оплата по согласованному назначению'),x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentPurpose==='Оплата по согласованному назначению');
+    await saved(()=>field('paymentNumber').fill('29'),x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentNumber==='29');
+    await saved(()=>field('paymentDate').fill('2026-10-29'),x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentDate==='2026-10-29');
     await page.locator('[data-back]').click();await page.locator('[data-tab="payments"]').click();
     assert.ok((await page.locator('[data-pp-rows]').textContent()).includes('Тестовый проект'));
-    const fullDelete=page.locator('[data-pp-delete=auto]');
+    const fullDelete=page.locator(`[data-pp-delete="${autoPaymentId}"]`);
     assert.equal((await fullDelete.textContent()).trim(),'×','compact deletion icon');
     assert.match(await fullDelete.getAttribute('aria-label'),/Удалить ПП/);
     const fullDeleteBox=await fullDelete.boundingBox();assert.ok(fullDeleteBox.width<=44&&fullDeleteBox.height<=44,'compact but touchable deletion control');
@@ -115,19 +120,19 @@ try{
     assert.equal(await payerLabel.getAttribute('title'),customer.name,'full payer name remains available');
     assert.ok((await payerLabel.textContent()).length<customer.name.length,'payer is abbreviated in the table');
     await page.locator('[data-pp-search]').fill(customer.name);
-    assert.equal(await page.locator('[data-pp-number=auto]').count(),1,'full legal name remains searchable');
+    assert.equal(await page.locator(`[data-pp-number="${autoPaymentId}"]`).count(),1,'full legal name remains searchable');
     await page.locator('[data-pp-search]').fill('');
-    await saved(async()=>{await page.locator('[data-pp-number=auto]').fill('30');await page.locator('[data-pp-number=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentNumber==='30');
-    await saved(async()=>{await page.locator('[data-pp-date=auto]').fill('2026-11-02');await page.locator('[data-pp-date=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-02');
+    await saved(async()=>{await page.locator(`[data-pp-number="${autoPaymentId}"]`).fill('30');await page.locator(`[data-pp-number="${autoPaymentId}"]`).press('Tab');},x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentNumber==='30');
+    await saved(async()=>{await page.locator(`[data-pp-date="${autoPaymentId}"]`).fill('2026-11-02');await page.locator(`[data-pp-date="${autoPaymentId}"]`).press('Tab');},x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentDate==='2026-11-02');
     assert.equal(getDeal('auto').number,baseDeal.number);assert.equal(getDeal('auto').date,'2026-09-20');
     const csvPending=page.waitForEvent('download');await page.locator('[data-export-pp]').click();const csv=await csvPending;
     const csvText=await readFile(await csv.path(),'utf8');assert.ok(csvText.includes('"\'=Тест CSV"'));assert.ok(!csvText.includes('function folderList'));
-    await page.locator('[data-pp-open=auto]').click();
+    await page.locator(`[data-pp-open="${autoPaymentId}"]`).click();
     assert.equal(await field('paymentNumber').inputValue(),'30');assert.equal(await field('paymentDate').inputValue(),'2026-11-02');
     await page.locator('[data-payment-panel]').evaluate(el=>el.open=true);
     await page.locator('[data-toggle-payment-register]').click();
     assert.equal(await page.locator('[data-document-preview-panel]').isVisible(),false,'subject preview stays on step 2 and cannot push the payment editor down');
-    const inlineRegister=page.locator('[data-payment-register]'),currentRow=page.locator('[data-reg-row=auto]');
+    const inlineRegister=page.locator('[data-payment-register]'),currentRow=page.locator(`[data-reg-row="${autoPaymentId}"]`);
     assert.ok(await inlineRegister.isVisible());assert.equal(await currentRow.getAttribute('aria-current'),'true');
     assert.equal((await currentRow.locator('[data-reg-delete]').textContent()).trim(),'×');
     assert.match(await currentRow.locator('[data-reg-delete]').getAttribute('aria-label'),/Удалить ПП/);
@@ -143,7 +148,7 @@ try{
       const editor=await page.locator('[data-payment-editor]').boundingBox(),registry=await inlineRegister.boundingBox();
       assert.ok(registry.x>=editor.x+editor.width-2,'registry opens beside the PP editor');
       assert.ok(registry.y<editor.y+editor.height&&registry.y+registry.height>editor.y,'editor and registry can be compared without scrolling to another section');
-      const editorNumber=await field('paymentNumber').boundingBox(),registerNumber=await page.locator('[data-reg-number=auto]').boundingBox();
+      const editorNumber=await field('paymentNumber').boundingBox(),registerNumber=await page.locator(`[data-reg-number="${autoPaymentId}"]`).boundingBox();
       for(const fieldBox of [editorNumber,registerNumber])assert.ok(fieldBox.y>=0&&fieldBox.y+fieldBox.height<=960,'both PP numbers remain in the viewport: '+JSON.stringify({editorNumber,registerNumber}));
     };
     if(width>1000){
@@ -151,16 +156,16 @@ try{
       await page.setViewportSize({width:1280,height:960});await field('paymentNumber').scrollIntoViewIfNeeded();await assertBesideEditor();await captureRegistry(1280);
       await page.setViewportSize({width,height:960});
     }else await captureRegistry(width);
-    await saved(async()=>{await page.locator('[data-reg-number=auto]').fill('31');await page.locator('[data-reg-number=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentNumber==='31');
-    await saved(async()=>{await page.locator('[data-reg-date=auto]').fill('2026-11-03');await page.locator('[data-reg-date=auto]').press('Tab');},x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-03');
+    await saved(async()=>{await page.locator(`[data-reg-number="${autoPaymentId}"]`).fill('31');await page.locator(`[data-reg-number="${autoPaymentId}"]`).press('Tab');},x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentNumber==='31');
+    await saved(async()=>{await page.locator(`[data-reg-date="${autoPaymentId}"]`).fill('2026-11-03');await page.locator(`[data-reg-date="${autoPaymentId}"]`).press('Tab');},x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentDate==='2026-11-03');
     assert.equal(await field('paymentNumber').inputValue(),'31');assert.equal(await field('paymentDate').inputValue(),'2026-11-03');
     assert.equal(getDeal('auto').number,baseDeal.number);assert.equal(getDeal('auto').date,'2026-09-20');
     assert.ok(await inlineRegister.isVisible(),'editing keeps the registry open');
     await page.locator('[data-payment-register-close]').click();
-    await saved(()=>field('paymentNumber').fill('30'),x=>x.deals.find(d=>d.id==='auto').paymentNumber==='30');
-    await saved(()=>field('paymentDate').fill('2026-11-02'),x=>x.deals.find(d=>d.id==='auto').paymentDate==='2026-11-02');
+    await saved(()=>field('paymentNumber').fill('30'),x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentNumber==='30');
+    await saved(()=>field('paymentDate').fill('2026-11-02'),x=>x.paymentOrders.find(p=>p.dealId==='auto').paymentDate==='2026-11-02');
     await page.locator('[data-toggle-payment-register]').click();
-    assert.equal(await page.locator('[data-reg-number=auto]').inputValue(),'30');assert.equal(await page.locator('[data-reg-date=auto]').inputValue(),'2026-11-02');
+    assert.equal(await page.locator(`[data-reg-number="${autoPaymentId}"]`).inputValue(),'30');assert.equal(await page.locator(`[data-reg-date="${autoPaymentId}"]`).inputValue(),'2026-11-02');
     await page.locator('[data-payment-register-close]').click();
     const xlsPending=page.waitForEvent('download');await page.locator('[data-make=payment]').click();const xls=await xlsPending;
     assert.equal(await xls.failure(),null);assert.ok(paymentChecks>0);assert.match(xls.suggestedFilename(),/2026.11.02.*30/);
@@ -168,39 +173,38 @@ try{
     assert.equal(getDeal('auto').paid,false);
     await page.locator('[data-step="2"]').click();assert.match(await page.locator('[data-subject-payment-preview]').textContent(),/Оплата по согласованному назначению/);
 
-    // Deleting a PP is a committed change to PP fields only, never the deal.
+    // Deleting a PP commits its move to the recoverable trash, never the deal.
     await page.locator('[data-back]').click();await page.locator('[data-tab=payments]').click();
-    const beforeDelete=structuredClone(getDeal('auto')),otherBefore=structuredClone(getDeal('legacy')),estimatesBefore=structuredClone(docs.estimates);
+    const beforeDelete=structuredClone(getDeal('auto')),paymentBefore=structuredClone(getPayment('auto')),otherBefore=structuredClone(getDeal('legacy')),otherPaymentBefore=structuredClone(getPayment('legacy')),estimatesBefore=structuredClone(docs.estimates);
     page.removeAllListeners('dialog');page.once('dialog',dialog=>dialog.dismiss());
-    await page.locator('[data-pp-delete=auto]').click();
-    assert.equal(await page.locator('[data-pp-delete=auto]').count(),1);
-    assert.deepEqual(getDeal('auto'),beforeDelete);
+    await page.locator(`[data-pp-delete="${autoPaymentId}"]`).click();
+    assert.equal(await page.locator(`[data-pp-delete="${autoPaymentId}"]`).count(),1);
+    assert.deepEqual(getDeal('auto'),beforeDelete);assert.deepEqual(getPayment('auto'),paymentBefore);
     page.on('dialog',dialog=>dialog.accept());
     rejectPaymentRemoval=true;
     const rejected=page.waitForResponse(r=>r.url().endsWith('/api/docs')&&r.status()===422);
-    await page.locator('[data-pp-delete=auto]').click();await rejected;
+    await page.locator(`[data-pp-delete="${autoPaymentId}"]`).click();await rejected;
     await page.waitForFunction(()=>!document.querySelector('.main-scroll').inert);
-    assert.equal(await page.locator('[data-pp-delete=auto]').count(),1);
-    assert.deepEqual(getDeal('auto'),beforeDelete);
-    await saved(()=>page.locator('[data-pp-delete=auto]').click(),x=>x.deals.find(d=>d.id==='auto').paymentRemoved===true);
-    await page.locator('[data-pp-delete=auto]').waitFor({state:'detached'});
-    for(const key of ['paymentNumber','paymentDate','paymentAmount','paymentBasis','paymentPurpose','paymentIncomeCode','paymentUin'])assert.equal(getDeal('auto')[key],undefined,key);
-    const unchanged=structuredClone(getDeal('auto'));delete unchanged.paymentRemoved;
-    for(const key of Object.keys(beforeDelete))if(key.startsWith('payment'))delete beforeDelete[key];
-    assert.deepEqual(unchanged,beforeDelete,'no contract or financial-status field changed');
-    assert.deepEqual(getDeal('legacy'),otherBefore);assert.deepEqual(docs.estimates,estimatesBefore);
+    assert.equal(await page.locator(`[data-pp-delete="${autoPaymentId}"]`).count(),1);
+    assert.deepEqual(getDeal('auto'),beforeDelete);assert.deepEqual(getPayment('auto'),paymentBefore);
+    await saved(()=>page.locator(`[data-pp-delete="${autoPaymentId}"]`).click(),x=>!x.paymentOrders.some(p=>p.dealId==='auto')&&x.documentTrash.some(entry=>entry.kind==='payment'&&entry.entityId===autoPaymentId));
+    await page.locator(`[data-pp-delete="${autoPaymentId}"]`).waitFor({state:'detached'});
+    assert.equal(getPayment('auto'),undefined);assert.deepEqual(docs.documentTrash.find(entry=>entry.entityId===autoPaymentId).record,paymentBefore,'deleted PP can be restored exactly');
+    assert.deepEqual(getDeal('auto'),beforeDelete,'no contract or financial-status field changed');
+    assert.deepEqual(getDeal('legacy'),otherBefore);assert.deepEqual(getPayment('legacy'),otherPaymentBefore);assert.deepEqual(docs.estimates,estimatesBefore);
     const csvAfterPending=page.waitForEvent('download');await page.locator('[data-export-pp]').click();const csvAfter=await csvAfterPending;
     assert.ok(!(await readFile(await csvAfter.path(),'utf8')).includes('Тестовый проект'));
-    await page.reload();await page.locator('[data-pp-rows]').waitFor();assert.equal(await page.locator('[data-pp-delete=auto]').count(),0);
+    await page.reload();await page.locator('[data-pp-rows]').waitFor();assert.equal(await page.locator(`[data-pp-delete="${autoPaymentId}"]`).count(),0);
     await page.locator('[data-tab=deals]').click();await page.locator('[data-deal=auto]').click();await page.locator('[data-step="3"]').click();
-    await page.locator('[data-payment-panel] summary').first().click();
-    assert.equal(await field('paymentNumber').inputValue(),'');assert.equal(await field('paymentDate').inputValue(),'');
-    await saved(()=>page.locator('[data-next-payment-number]').click(),x=>!!x.deals.find(d=>d.id==='auto').paymentNumber);
-    assert.ok(getDeal('auto').paymentDate);assert.ok(!getDeal('auto').paymentRemoved);
+    await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);
+    assert.equal(await field('paymentNumber').inputValue(),'');assert.equal(await field('paymentDate').inputValue(),'');assert.equal(getPayment('auto'),undefined);
+    await saved(()=>page.locator('[data-create-payment]').click(),x=>x.paymentOrders.some(p=>p.dealId==='auto'));await field('paymentNumber').waitFor();autoPaymentId=getPayment('auto').id;
+    await saved(()=>page.locator('[data-next-payment-number]').click(),x=>!!x.paymentOrders.find(p=>p.dealId==='auto').paymentNumber);
+    assert.ok(getPayment('auto').paymentDate);
     await page.locator('[data-toggle-payment-register]').click();
-    await saved(()=>page.locator('[data-reg-delete=auto]').click(),x=>x.deals.find(d=>d.id==='auto').paymentRemoved===true);
+    await saved(()=>page.locator(`[data-reg-delete="${autoPaymentId}"]`).click(),x=>!x.paymentOrders.some(p=>p.dealId==='auto'));
     await page.waitForFunction(()=>document.querySelector('[data-f=paymentDate]').value==='');
-    assert.equal(await page.locator('[data-reg-delete=auto]').count(),0);
+    assert.equal(await page.locator(`[data-reg-delete="${autoPaymentId}"]`).count(),0);
     assert.ok(await page.locator('[data-payment-register]').isVisible(),'deletion keeps the comparison registry open');
     await page.locator('[data-payment-register-close]').click();
     assert.equal(getDeal('auto').number,baseDeal.number);

@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/budget-sync.php';
 require_once __DIR__.'/deal-archive.php';
 require_once __DIR__.'/drive-upload.php';
+require_once __DIR__.'/drive-generated.php';
 // Google credentials stay on the server.
 const GD_ROOT = '1e_2DfFV0jgWdwM0SIlghmu3w0IorX2qB';
 const GD_REDIRECT = 'https://zadachimantckd.ru/api/google-drive-callback.php';
@@ -184,7 +185,7 @@ function handle_google_drive(string $path, string $method, array $me): void {
 function gd_handle_locked(string $path, string $method, array $me): void {
     if ($path === '/api/google-drive/status' && $method === 'GET') {
         $c = gd_get('connection'); $bindings = gd_bindings();
-        send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings]);
+        send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings,'generatedFiles'=>gd_generated_links()]);
     }
     if ($path==='/api/google-drive/contract-status'&&$method==='GET')send_json(['contractLinks'=>dc_links()]);
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
@@ -237,7 +238,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         if ($raw === false || strlen($raw) === 0 || strlen($raw) > 10 * 1024 * 1024) fail(413, 'Документ должен быть размером до 10 МБ.');
         $target=$binding['folder'];$native=false;$deal=null;
         if(isset($b->deal)){
-            [$deal,$party]=dc_context($b);
+            [$deal,$party]=($b->kind??'')==='payment'?gd_payment_context($b):dc_context($b);
             if(!in_array($b->kind??'',['contract','act','invoice','payment','upd'],true))fail(400,'Неизвестный вид документа.');
             $native=$b->kind==='contract';
             if($native){
@@ -264,7 +265,14 @@ function gd_handle_locked(string $path, string $method, array $me): void {
                     q('DELETE FROM google_drive_state WHERE k=?',[dc_key($deal->id)]);
                 }
             }
+            if(!$native)$context=gd_generated_context($b,$deal,$party);
             $target=dc_destination($deal,$party,$target,$b->path??[]);
+        }
+        if(!$native){
+            $context??=gd_generated_context($b);
+            $expected=['payment'=>'xls','upd'=>'xlsx'][$context['kind']]??'docx';
+            if($ext!==$expected)fail(400,'Проверьте формат сохраняемого документа.');
+            send_json(gd_upload_generated($context,$target,$name,$raw,$type,$b));
         }
         $hash=$native?hash('sha256','contract:'.$deal->id):hash('sha256',$raw.$name.$target);
         $prop=$native?'hqContract':'hqDigest';

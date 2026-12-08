@@ -1,6 +1,16 @@
-import {counterpartyName} from './document-library.js?v=102';
-import {contractDocx,templateName,unzipStored} from './docgen.js?v=102';
-import {projectDocumentYear,resolvedProject} from './project-cards.js?v=102';
+import {counterpartyName} from './document-library.js?v=103';
+import {contractDocx,templateName,unzipStored} from './docgen.js?v=103';
+import {projectDocumentYear,resolvedProject} from './project-cards.js?v=103';
+
+// Use after copying a deal or choosing a different executor. An explicit archive
+// folder belongs to that executor, even when the remaining deal fields are copied.
+export function resetArchiveDestination(deal){
+  delete deal.archiveFolderName;
+  delete deal.archivePartyId;
+  return deal;
+}
+
+export const archiveNameForDeal=(deal,link)=>link&&link.party===deal.executorId?link.archiveName||'':'';
 
 export function archivePath(deal,party,boundName){
   if(!party)return ['Без контрагента'];

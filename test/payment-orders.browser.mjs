@@ -23,7 +23,7 @@ try{
    else if(path==='/api/workspace')out={data,revision:1,me,team:[me]};
    else if(path==='/api/docs'){if(b){assert.equal(b.revision,revision);docs=b.data;out={revision:++revision};}else out={data:docs,revision};}
    else if(path==='/api/google-drive/status')out={connected:false,configured:false,bindings:[]};
-   else if(path==='/api/docs/payment-check'){assert.equal(b.revision,revision);assert.equal(b.id,'d');paymentChecks++;out={ok:true};}
+   else if(path==='/api/docs/payment-check'){assert.equal(b.revision,revision);assert.ok(docs.paymentOrders.some(payment=>payment.id===b.id&&payment.dealId==='d'));paymentChecks++;out={ok:true};}
    else if(['/api/notifications','/api/problems'].includes(path))out=[];
    else throw Error('Unexpected API '+path);
    await route.fulfill({json:out});
@@ -31,20 +31,26 @@ try{
   await page.goto(base);await page.locator('[data-view="docs"]').click();await page.locator('[data-folder="test"]').click();await page.locator('[data-deal="d"]').click();
   assert.equal(await page.locator('[data-payment-panel]').isVisible(),false,'payment panel belongs only to Documents step');
   await page.locator('[data-step="3"]').click();await page.locator('[data-make="payment"]').click();assert.equal(await page.locator('[data-payment-panel]').getAttribute('open'),'');
+  assert.equal((docs.paymentOrders||[]).length,0,'opening step 3 or Download must not create a PP');
+  assert.equal(await page.locator('[data-payment-fields]').isVisible(),false);
+  await page.locator('[data-create-payment]').click();await page.locator('[data-f="paymentNumber"]').waitFor();
   assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),localToday());
+  assert.equal(docs.paymentOrders.length,1);assert.equal(docs.paymentOrders[0].dealId,'d');
   await page.locator('[data-next-payment-number]').click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'1');
   await page.locator('[data-f="paymentNumber"]').fill('29');await page.locator('[data-f="paymentDate"]').fill('2026-10-29');await page.locator('[data-f="paymentAmount"]').fill('6100');
   assert.match(await page.locator('[data-payment-preview]').textContent(),e.kind==='org'?/НДС 22% — 1100-00/:/Без налога/);
   if(supply){assert.match(await page.locator('[data-f="paymentPurpose"]').getAttribute('placeholder'),/за поставку футболки с нанесением/);assert.match(await page.locator('[data-payment-preview]').textContent(),/за поставку футболки с нанесением/);}
   const saved=page.waitForResponse(r=>r.url().endsWith('/api/docs')&&r.request().method()==='POST');await page.locator('[data-f="paymentAmount"]').press('Tab');await saved;
-  assert.equal(docs.deals[0].paymentAmount,'6100');assert.equal(docs.deals[0].paymentNumber,'29');assert.ok(!docs.deals[0].paid);
+  assert.equal(docs.paymentOrders[0].paymentAmount,'6100');assert.equal(docs.paymentOrders[0].paymentNumber,'29');assert.equal(docs.deals[0].paymentAmount,undefined);assert.ok(!docs.deals[0].paid);
   const dl=page.waitForEvent('download');await page.locator('[data-make="payment"]').click();const download=await dl;assert.equal(await download.failure(),null);assert.equal(paymentChecks,1);assert.equal(download.suggestedFilename(),`2026.10.29 ПП № 29 ${e.kind==='org'?'Получатель':e.kind==='ip'?'ИП Иванова':'Иванова'} (КНТ).xls`);await download.saveAs(output+'/'+e.kind+'.xls');
   if(supply)assert.ok((await readFile(output+'/'+e.kind+'.xls')).includes(Buffer.from('за поставку футболки с нанесением','utf16le')));
   await page.locator('[data-payment-panel]').scrollIntoViewIfNeeded();await page.screenshot({path:output+'/'+e.kind+'-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.reload();await page.locator('[data-make="payment"]').waitFor();await page.locator('[data-payment-panel] summary').first().click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'29');
+  await page.reload();await page.locator('[data-make="payment"]').waitFor();await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'29');
   if(supply)assert.match(await page.locator('[data-payment-preview]').textContent(),/за поставку футболки с нанесением/);
-  await page.locator('[data-copy]').click();await page.locator('[data-step="3"]').click();await page.locator('[data-payment-panel] summary').first().click();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),localToday());assert.equal(await page.locator('[data-f="paymentAmount"]').inputValue(),'');
+  await page.locator('[data-copy]').click();await page.locator('[data-step="3"]').click();await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);
+  assert.equal(await page.locator('[data-payment-fields]').isVisible(),false,'copy starts without payment records');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),'');assert.equal(docs.paymentOrders.length,1,'original PP remains independent');
+  await page.locator('[data-create-payment]').click();await page.locator('[data-f="paymentNumber"]').waitFor();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),localToday());assert.equal(await page.locator('[data-f="paymentAmount"]').inputValue(),'14533.12');assert.equal(docs.paymentOrders.length,2);
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS payment UI: org/IP/NPD, mobile, missing fields, partial amount/VAT, persistence, actual XLS download, filename, copy resets payment, no paid flag');
+ console.log('PASS payment UI: org/IP/NPD, mobile, missing fields, partial amount/VAT, persistence, actual XLS download, filename, copy starts without PP, explicit creation, no paid flag');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

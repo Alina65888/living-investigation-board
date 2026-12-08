@@ -2,7 +2,7 @@ name: Document checks
 
 on:
   push:
-    branches: [main, subject-grammar-rework]
+    branches: [main, subject-grammar-rework, document-reliability-rework]
     paths: ['docs/**', 'test/**', 'server/**', 'scripts/**', '.github/workflows/document-checks.yml']
   pull_request:
     paths: ['docs/**', 'test/**', 'server/**', 'scripts/**', '.github/workflows/document-checks.yml']
@@ -26,6 +26,8 @@ jobs:
         run: |
           for file in server/public/api/*.php; do php -l "$file"; done
           for file in server/test/*.php; do php "$file"; done
+      - name: Full team API on a disposable PHP server
+        run: node scripts/test-team-api.mjs
       - name: Build both deployment bundles
         run: |
           npm run build
@@ -44,6 +46,8 @@ jobs:
             files: contract-download npd-templates payment-orders
           - name: projects
             files: project-budget document-folders project-budget-import history-budget pearl-budget
+          - name: reliability
+            files: document-tools document-reliability workspace-queue backup drive-files
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

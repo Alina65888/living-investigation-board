@@ -87,6 +87,8 @@ function bs_channel(array &$link): void {
 }
 function bs_sync(string $key): void {
     $l=gd_get($key); if (!$l) return;
+    if(!empty($l['trashPaused']))fail(409,'Смета находится в корзине. Синхронизация с Google Диском приостановлена.');
+    if(!empty($l['restorePaused']))fail(409,'Смета восстановлена из копии. Сверьте оригинал на Google Диске и привяжите его заново.');
     try {
         [$docs,$rev]=bs_snapshot(); $est=bs_estimate($docs,$l['id']);
         if (!$est || ($est->driveFile??'')!==$l['file'] || $est->folderId!==$l['project'] || (string)$est->year!==$l['year']) fail(409,'Карточка или её год изменились. Проверьте привязку.');
@@ -222,6 +224,7 @@ function bs_worker(string $path,string $method): void {
         if (!$chan || $chan['expires']<time() || !hash_equals($chan['resource'],(string)($_SERVER['HTTP_X_GOOG_RESOURCE_ID']??'')) ||
             !hash_equals($chan['hash'],hash('sha256',(string)($_SERVER['HTTP_X_GOOG_CHANNEL_TOKEN']??'')))) fail(403,'Запрос отклонён.');
     }
+    if(function_exists('site_backup_snapshot'))site_backup_snapshot('daily');
     gd_state_table();
     $lock=gd_lock();
     try {

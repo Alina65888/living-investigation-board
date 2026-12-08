@@ -1,19 +1,22 @@
-import {archivePath,contractParagraphs,contractSnapshots} from './deal-archive.js?v=102';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=102';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive} from './google-drive.js?v=102';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=103';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=103';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=103';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding} from './workspace-store.js?v=102';
-import * as G from './docgen.js?v=102';
-import * as PP from './payment-orders.js?v=102';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=102';
-import {buildDocumentPreview} from './document-preview.js?v=102';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=102';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=102';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=103';
+import * as G from './docgen.js?v=103';
+import * as PP from './payment-orders.js?v=103';
+import * as PR from './payment-records.js?v=103';
+import * as DT from './document-tools.js?v=103';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=103';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=103';
+import {buildDocumentPreview} from './document-preview.js?v=103';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=103';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=103';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=102';
-import {seedPearlBudget} from './pearl-budget.js?v=102';
-import {renderProjectBudget} from './project-budget-ui.js?v=102';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=102';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=103';
+import {seedPearlBudget} from './pearl-budget.js?v=103';
+import {renderProjectBudget} from './project-budget-ui.js?v=103';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=103';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -26,6 +29,8 @@ export function createDocumentsUI(ctx){
   let folderId='',folderYear='',folderOrg='';
   let projectSave=null,paymentRegisterOpen=false,disposePaymentRegister=()=>{};
   let data=null,tab='deals',editing=null,saveTimer=null,loadError='',loading=null,saving=Promise.resolve(),dirty=false,renderGeneration=0,pendingSaves=0,saveFailed=false;
+  let confirmedData=null,forceSave=false,lastMain=null,toolsBar=null,draftRecord=null,draftTimer=null,draftWrites=Promise.resolve(),retryTimer=null,retryAttempt=0;
+  let lastSaveError=null,driveStatusLoaded=false,driveStatusLoading=false,driveStatusError='';
   const workspace=()=>ctx.getState?.()||{projects:[],tasks:[],organizations:[]};
   const currentProject=()=>ctx.getProject?.()||'all';
   const visibleDeals=()=>deals().filter(d=>!['all','inbox'].includes(currentProject())?d.projectId===currentProject():true);
@@ -34,28 +39,131 @@ export function createDocumentsUI(ctx){
   const shortTitle=p=>p?shortCounterpartyName(p):'—';
   const partyLabel=p=>'<span class="pp-party-label" title="'+esc(title(p))+'" aria-label="'+esc(title(p))+'">'+esc(shortTitle(p))+'</span>';
   const paymentDeleteButton=(entry,scope)=>'<button type="button" class="pp-remove" data-'+scope+'-delete="'+esc(entry.id)+'" title="Удалить ПП" aria-label="Удалить ПП'+(entry.paymentNumber?' № '+esc(entry.paymentNumber):' без номера')+'"><span aria-hidden="true">×</span></button>';
-  async function ensure(){if(data)return;if(!loading)loading=loadDocs().then(x=>{data=x||{};data.version=1;data.parties??=[];data.deals??=[];data.folders??=structuredClone(DEFAULT_FOLDERS);data.estimates??=[];data.subjectDictionary??=[];fillProjectCodes(data.folders);const seeded=seedPearlBudget(data);if(synchronizeProjectDocuments(data)||seeded)persist();}).catch(e=>{loadError=e.message;throw e;}).finally(()=>loading=null);await loading;}
-  function saveState(text){document.querySelectorAll('[data-doc-save]').forEach(el=>el.textContent=text);}
-  function persist(){dirty=true;saveState('Сохраняем…');clearTimeout(saveTimer);saveTimer=setTimeout(()=>flush().catch(e=>ctx.toast(e.message)),500);}
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const actor=()=>session.me?.name||session.me?.email||'Пользователь';
+  const writer=createDocumentSaveQueue({write:saveDocs,onCommit:async snapshot=>{
+    confirmedData=structuredClone(snapshot);data.documentHistory=structuredClone(snapshot.documentHistory||[]);
+    loadError='';lastSaveError=null;saveFailed=false;retryAttempt=0;clearTimeout(retryTimer);
+    await draftWrites.catch(()=>{});
+    if(same(data,snapshot)){dirty=false;clearTimeout(draftTimer);if(!draftRecord)await clearDocumentDraft().catch(()=>{});}
+    else{dirty=true;rememberDraft();}
+    toolsBar?.refresh();
+  }});
+  async function ensure(){
+    if(data)return;
+    if(!loading)loading=loadDocs().then(async x=>{
+      data=x||{};data.version=1;data.parties??=[];data.deals??=[];data.folders??=structuredClone(DEFAULT_FOLDERS);data.estimates??=[];data.subjectDictionary??=[];
+      fillProjectCodes(data.folders);const migrated=PR.migratePaymentOrders(data),seeded=seedPearlBudget(data),synced=synchronizeProjectDocuments(data);
+      confirmedData=structuredClone(data);
+      draftRecord=await loadDocumentDraft().catch(()=>null);
+      if(draftRecord&&same(draftRecord.data,data)){draftRecord=null;await clearDocumentDraft().catch(()=>{});}
+      if(migrated||seeded||synced){forceSave=true;persist();}
+    }).catch(e=>{loadError=e.message;throw e;}).finally(()=>loading=null);
+    await loading;
+  }
+  function saveState(text){document.querySelectorAll('[data-doc-save]').forEach(el=>el.textContent=text);toolsBar?.refresh();}
+  function rememberDraft(){
+    if(draftRecord)return;
+    clearTimeout(draftTimer);
+    draftTimer=setTimeout(()=>{
+      const snapshot=structuredClone(data),base=structuredClone(confirmedData),revision=currentDocsRevision();
+      draftWrites=draftWrites.catch(()=>{}).then(()=>saveDocumentDraft(snapshot,base,revision)).catch(()=>{});
+    },150);
+  }
+  function persist(){
+    dirty=true;retryAttempt=0;rememberDraft();saveState('Сохраняем…');clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>flush().catch(e=>ctx.toast(e.message)),500);
+  }
+  function withHistory(snapshot){
+    snapshot.documentHistory=structuredClone(confirmedData?.documentHistory||[]);
+    DT.appendDocumentHistory(snapshot,DT.documentChanges(confirmedData,snapshot,{actor:actor()}));
+    return snapshot;
+  }
+  function savingFailed(error){
+    dirty=true;lastSaveError=error;saveFailed=error.status===409;loadError=error.message;rememberDraft();
+    saveState('Не сохранено · '+error.message);mountRecovery(lastMain);
+    if(transientSaveError(error)&&retryAttempt<3){clearTimeout(retryTimer);const delay=[2000,5000,15000][retryAttempt++];retryTimer=setTimeout(()=>flush().catch(()=>{}),delay);}
+  }
   async function flush(){
     if(projectSave)await projectSave.catch(()=>{});
-    clearTimeout(saveTimer);if(data&&synchronizeProjectDocuments(data))dirty=true;if(saveFailed)throw new Error(loadError+' Скопируйте введённые данные и обновите страницу.');if(!dirty)return saving;
-    const snapshot=structuredClone(data);dirty=false;pendingSaves++;
-    saving=saving.then(()=>{if(data.templates)snapshot.templates=structuredClone(data.templates);else delete snapshot.templates;return saveDocs(snapshot);});
-    try{await saving;loadError='';saveState(dirty?'Сохраняем…':'Сохранено');}catch(e){dirty=true;saveFailed=e.status!==422;if(!saveFailed)saving=Promise.resolve();loadError=e.message;saveState('Не сохранено · '+e.message);throw e;}finally{pendingSaves--;}
+    clearTimeout(saveTimer);
+    if(saveFailed)throw lastSaveError||new Error(loadError);
+    if(data&&synchronizeProjectDocuments(data))dirty=true;
+    if(!dirty&&!writer.hasRetry())return writer.settle();
+    pendingSaves++;
+    const run=writer.save(()=>{
+      if(!dirty&&!forceSave)return null;
+      if(!forceSave&&same(data,confirmedData)){dirty=false;return null;}
+      const snapshot=withHistory(structuredClone(data));dirty=false;forceSave=false;return snapshot;
+    });
+    saving=run.catch(()=>{});
+    try{await run;loadError='';lastSaveError=null;saveState(dirty?'Сохраняем…':'Сохранено');mountRecovery(lastMain);}
+    catch(error){savingFailed(error);throw error;}
+    finally{pendingSaves--;toolsBar?.refresh();}
   }
-  // Commit the change before replacing the visible data. A failed save leaves the card open.
   async function commitDocuments(change,binding){
-    await flush();pendingSaves++;
-    const run=saving.then(async()=>{
-      const next=structuredClone(data);
-      change(next);
-      await saveDocs(next,binding);
-      change(data);
+    await flush();pendingSaves++;let failedOnce=false,base;
+    const run=writer.save(()=>{base=structuredClone(data);const next=structuredClone(base);change(next);return withHistory(next);},binding,snapshot=>{
+      applyConfirmedDocumentChange(data,base,snapshot);
+      if(failedOnce&&lastMain?.isConnected)queueMicrotask(()=>render(lastMain));
     });
     projectSave=run;saving=run.catch(()=>{});
-    try{await run;}finally{if(projectSave===run)projectSave=null;pendingSaves--;}
+    try{await run;}catch(error){failedOnce=true;savingFailed(error);throw error;}
+    finally{if(projectSave===run)projectSave=null;pendingSaves--;saveState(loadError?'Не сохранено · '+loadError:dirty?'Сохраняем…':'Сохранено');}
   }
+  function downloadDraft(){
+    const value=draftRecord||{data,base:confirmedData,revision:currentDocsRevision(),at:Date.now()};
+    const url=URL.createObjectURL(new Blob([JSON.stringify({format:'proektnaya-document-draft',version:1,...value},null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='Черновик документов '+today()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  function mountRecovery(main){
+    if(!main?.isConnected)return;
+    main.querySelector('[data-document-recovery]')?.remove();
+    if(!draftRecord&&!loadError)return;
+    const box=document.createElement('section');box.className='home-panel document-recovery';box.dataset.documentRecovery='';box.setAttribute('role','status');
+    const canRestore=draftRecord&&same(draftRecord.base,confirmedData);
+    box.innerHTML='<h2>'+(draftRecord?'Есть несохраненный черновик':'Изменения ожидают сохранения')+'</h2><p></p><div class="docs-buttons"><button type="button" class="btn" data-draft-download>Скачать мои изменения</button>'+(draftRecord?'<button type="button" class="btn primary" data-draft-restore '+(canRestore?'':'disabled')+'>Восстановить черновик</button><button type="button" class="btn" data-draft-discard>Убрать черновик</button>':'<button type="button" class="btn" data-save-retry '+(saveFailed?'disabled':'')+'>Повторить сохранение</button>')+(saveFailed?'<button type="button" class="btn" data-conflict-reload>Загрузить общую версию</button>':'')+'</div>';
+    box.querySelector('p').textContent=draftRecord?(canRestore?'Можно вернуть введенные данные. Общая версия с момента черновика не менялась.':'Общая версия уже изменилась. Скачайте черновик для сверки: он сохранен отдельно и не заменит чужие изменения.'):(loadError+(saveFailed?' Черновик остается в этом браузере.':' Повторим после восстановления связи.'));
+    const anchor=main.querySelector('.document-tools-host')||main.querySelector('.page-head');if(anchor)anchor.after(box);else main.querySelector('.main-scroll')?.prepend(box);
+    box.querySelector('[data-draft-download]').onclick=downloadDraft;
+    box.querySelector('[data-save-retry]')?.addEventListener('click',()=>{retryAttempt=0;flush().then(()=>{box.remove();ctx.toast('Изменения сохранены.');}).catch(e=>ctx.toast(e.message));});
+    box.querySelector('[data-draft-restore]')?.addEventListener('click',async()=>{if(!canRestore)return;data=structuredClone(draftRecord.data);PR.migratePaymentOrders(data);draftRecord=null;dirty=true;persist();await render(main);});
+    box.querySelector('[data-draft-discard]')?.addEventListener('click',async()=>{if(!confirm('Убрать несохраненный черновик из этого браузера?'))return;await clearDocumentDraft();draftRecord=null;box.remove();});
+    box.querySelector('[data-conflict-reload]')?.addEventListener('click',async()=>{await draftWrites.catch(()=>{});await saveDocumentDraft(data,confirmedData,currentDocsRevision());location.reload();});
+  }
+  function openDocumentResult(result){
+    if(result.folderId)folderId=result.folderId;if(result.year)folderYear=String(result.year);
+    if(result.kind==='folder'){folderId=result.id;folderYear='';editing=null;tab='deals';}
+    else if(result.kind==='payment'){editing={kind:'deal',id:result.dealId,step:3,paymentId:result.id};}
+    else editing={kind:result.kind,id:result.id,...(result.kind==='deal'?{step:3}:{})};
+    if(lastMain)render(lastMain);
+  }
+  function documentStatus(selected){
+    const links=(selected?[contractLink(selected.id)]:data.deals.map(d=>contractLink(d.id))).filter(Boolean);
+    const exported=generatedFileLinks().filter(file=>!selected||file.deal===selected.id);
+    const status=DT.documentSyncStatus({site:saveFailed?'conflict':lastSaveError?(transientSaveError(lastSaveError)?'offline':'error'):dirty||pendingSaves?'saving':'saved',drive:links,local:!hosted,error:loadError});
+    if(exported.length){
+      const times=exported.map(file=>file.savedAt).filter(Boolean).sort(),last=times.at(-1),date=last?new Date(last):null;
+      const sent='На Google Диске сохранено файлов: '+exported.length+(date&&Number.isFinite(date.getTime())?' · последняя отправка '+date.toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'}):'');
+      if(!links.length)status.driveLabel=sent;else status.detail=[status.detail,sent].filter(Boolean).join(' · ');
+      status.detail=[status.detail,'Изменения счета, акта, УПД и ПП отправляются кнопкой «Сохранить на Google Диск».'].filter(Boolean).join(' ');
+    }else if(!links.length&&hosted&&(!driveStatusLoaded||driveStatusError))status.driveLabel=driveStatusError?'Статус Google Диска пока недоступен':'Проверяем файлы на Google Диске…';
+    return status;
+  }
+  function mountDocumentChrome(main){
+    lastMain=main;toolsBar?.dispose();
+    const host=document.createElement('div');host.className='document-tools-host';
+    const head=main.querySelector('.page-head');if(head)head.after(host);else main.querySelector('.main-scroll')?.prepend(host);
+    const selected=editing?.kind==='deal'?data.deals.find(d=>d.id===editing.id):null;
+    toolsBar=DT.mountDocumentTools(host,{getData:()=>data,open:openDocumentResult,commit:change=>commitDocuments(change),toast:ctx.toast,
+      onRestored:()=>render(main),getStatus:()=>documentStatus(selected),
+      generateBundle:selected?()=>downloadBundle(selected):undefined,onRetry:()=>{retryAttempt=0;return flush();}});
+    mountRecovery(main);
+    if(hosted&&!driveStatusLoaded&&!driveStatusLoading){driveStatusLoading=true;driveApi('status').then(()=>{driveStatusLoaded=true;driveStatusError='';}).catch(error=>{driveStatusError=error.message;driveStatusLoaded=true;}).finally(()=>{driveStatusLoading=false;toolsBar?.refresh();});}
+  }
+  addEventListener('online',()=>{if(data&&(dirty||writer.hasRetry())&&!saveFailed){retryAttempt=0;flush().catch(()=>{});}});
+  addEventListener('document-drive-status',()=>toolsBar?.refresh());
+  addEventListener('document-drive-saved',()=>toolsBar?.refresh());
   function saveFolder(folder,binding){
     return commitDocuments(target=>{
       const previous=target.folders,saved=structuredClone(folder);
@@ -69,21 +177,14 @@ export function createDocumentsUI(ctx){
     const year=estimate?entry.year:projectDocumentYear(entry);
     const label=estimate?'смету':'договор '+(entry.number?'№ '+entry.number:(entry.subject||'без номера'));
     const context=[folder?.name,year].filter(Boolean).join(' · ');
-    const detail=estimate?'Договоры и их позиции сохранятся.':'Вместе с договором из кабинета исчезнет его комплект документов.';
+    const detail=estimate?'Смету можно восстановить из корзины. Договоры и их позиции сохранятся.':'Договор и его ПП переместятся в корзину, откуда их можно восстановить.';
     if(!confirm(`Удалить ${label} с сайта${context?' («'+context+'»)':''}? ${detail} Файлы на Google Диске останутся в своих папках.`))return;
     const pane=main.querySelector('.main-scroll');
     pane.inert=true;
     try{
-      await commitDocuments(target=>{
-        if(!estimate){target.deals=target.deals.filter(d=>d.id!==entry.id);return;}
-        target.estimates=target.estimates.filter(e=>e.id!==entry.id);
-        for(const d of target.deals){
-          if(d.estimateId===entry.id)delete d.estimateId;
-          for(const item of d.items||[])if(item.estimateId===entry.id){delete item.estimateId;delete item.estimateItemId;}
-        }
-      });
+      await commitDocuments(target=>DT.moveToDocumentTrash(target,kind,entry.id,{actor:actor()}));
       folderId=entry.folderId||'unfiled';folderYear=String(year||'');editing=null;tab='deals';
-      render(main);ctx.toast(estimate?'Смета удалена с сайта.':'Договор удалён с сайта.');
+      render(main);ctx.toast(estimate?'Смета перемещена в корзину.':'Договор перемещен в корзину.');
     }catch(err){ctx.toast(err.message);}finally{pane.inert=false;}
   }
   function openFolderCard(main,trigger){
@@ -226,21 +327,14 @@ export function createDocumentsUI(ctx){
     form.querySelector('select')?.addEventListener('change',choose);choose();
   }
   async function updateTemplates(templates){
-    await flush();pendingSaves++;
-    const run=saving.then(async()=>{
-      const next=structuredClone(data);next.templates=templates;
+    return commitDocuments(next=>{
+      next.templates=templates;
       if(new TextEncoder().encode(JSON.stringify(next)).length>5*1024*1024-65536)throw new Error('Не хватает места для шаблона и предыдущей версии. Уменьшите размер файла.');
-      await saveDocs(next);
-      // Preserve any party/deal edits made while this request was in flight.
-      data.templates=templates;
     });
-    // A rejected template upload leaves the old version active and can be retried.
-    saving=run.catch(()=>{});
-    try{await run;}finally{pendingSaves--;}
   }
   function route(){ctx.routeChanged?.();}
-  function writeRoute(q){if(folderId)q.set('folder',folderId);if(folderYear)q.set('year',folderYear);if(folderOrg)q.set('docsOrg',folderOrg);if(tab!=='deals')q.set('docsTab',tab);if(editing){q.set(editing.kind,editing.id);if(editing.returnTo)q.set('returnTo',editing.returnTo);if(editing.step)q.set('step',editing.step);if(editing.view)q.set('docMode',editing.view);}}
-  function restoreRoute(q){folderId=q.get('folder')||'';folderYear=q.get('year')||'';folderOrg=q.get('docsOrg')||'';tab=['parties','templates','payments'].includes(q.get('docsTab'))?q.get('docsTab'):'deals';editing=q.get('estimate')?{kind:'estimate',id:q.get('estimate'),view:q.get('docMode')==='register'?'register':'estimate'}:q.get('party')?{kind:'party',id:q.get('party'),returnTo:q.get('returnTo')||''}:q.get('deal')?{kind:'deal',id:q.get('deal'),step:Math.min(3,Math.max(1,+q.get('step')||1))}:null;}
+  function writeRoute(q){if(folderId)q.set('folder',folderId);if(folderYear)q.set('year',folderYear);if(folderOrg)q.set('docsOrg',folderOrg);if(tab!=='deals')q.set('docsTab',tab);if(editing){q.set(editing.kind,editing.id);if(editing.returnTo)q.set('returnTo',editing.returnTo);if(editing.step)q.set('step',editing.step);if(editing.paymentId)q.set('payment',editing.paymentId);if(editing.view)q.set('docMode',editing.view);}}
+  function restoreRoute(q){folderId=q.get('folder')||'';folderYear=q.get('year')||'';folderOrg=q.get('docsOrg')||'';tab=['parties','templates','payments'].includes(q.get('docsTab'))?q.get('docsTab'):'deals';editing=q.get('estimate')?{kind:'estimate',id:q.get('estimate'),view:q.get('docMode')==='register'?'register':'estimate'}:q.get('party')?{kind:'party',id:q.get('party'),returnTo:q.get('returnTo')||''}:q.get('deal')?{kind:'deal',id:q.get('deal'),step:Math.min(3,Math.max(1,+q.get('step')||1)),paymentId:q.get('payment')||''}:null;}
   function newDeal(task){
     const projectId=task?.projectId||(!['all','inbox'].includes(currentProject())?currentProject():'');
     const linkedFolder=data.folders.find(f=>f.workspaceProjectId===projectId&&projectId);
@@ -278,6 +372,7 @@ export function createDocumentsUI(ctx){
     const cardButton=main.querySelector('[data-folder-new],[data-folder-edit]');
     if(cardButton)cardButton.onclick=()=>openFolderCard(main,cardButton);
     main.querySelector('[data-all-docs]')?.addEventListener('click',()=>ctx.showAll?.());
+    mountDocumentChrome(main);
     if(tab==='payments')mountPaymentRegister(main);
     main.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render(main)});
     main.querySelector('[data-open-drive]')?.addEventListener('click',()=>openDriveManager({folders:data.folders,flush,toast:ctx.toast}));
@@ -306,50 +401,43 @@ export function createDocumentsUI(ctx){
     main.querySelectorAll('[data-new-party]').forEach(b=>b.onclick=()=>{const p={id:uid(),own:b.dataset.newParty==='own',kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);persist();editing={kind:'party',id:p.id};render(main)});
   }
 
-  // A PP is part of a deal, not the deal itself. Clear only its own fields.
-  const hasPaymentRecord=x=>Boolean(x.paymentNumber||x.paymentDate);
   async function removePayment(main,id,afterSave){
-    const entry=data.deals.find(x=>x.id===id);if(!entry||!hasPaymentRecord(entry)||main.querySelector('.main-scroll')?.inert)return;
+    const entry=data.paymentOrders.find(x=>x.id===id);if(!entry||main.querySelector('.main-scroll')?.inert)return;
+    const view=PR.paymentRecordView(data,entry),{executor}=PR.paymentRecordParties(data,entry);
     const label=entry.paymentNumber?' № '+entry.paymentNumber:' без номера';
-    const project=fileProject(entry).name||'Без проекта';
-    if(!confirm('Удалить ПП'+label+' от '+(entry.paymentDate?G.shortDate(entry.paymentDate):'неуказанной даты')+' («'+project+'», '+title(party(entry.executorId))+')? Номер, дата, сумма и остальные реквизиты ПП будут очищены. Договор, смета, отметка об оплате и ранее скачанные файлы сохранятся. Банковский платеж не отменяется.'))return;
+    if(!confirm('Переместить ПП'+label+' от '+(entry.paymentDate?G.shortDate(entry.paymentDate):'неуказанной даты')+' («'+(view.projectInfo?.name||'Без проекта')+'», '+title(executor)+') в корзину? Его можно восстановить. Договор, другие ПП и банковский платеж сохранятся.'))return;
     const pane=main.querySelector('.main-scroll');if(pane)pane.inert=true;
     const paymentDialog=main.querySelector('[data-payment-register]');if(paymentDialog)paymentDialog.inert=true;
-    saveState('Сохраняем…');
     try{
-      await commitDocuments(target=>{
-        const current=target.deals.find(x=>x.id===id);if(!current)throw Error('Сделка не найдена. Обновите страницу.');
-        for(const key of ['paymentNumber','paymentDate','paymentAmount','paymentBasis','paymentPurpose','paymentIncomeCode','paymentUin'])delete current[key];
-        current.paymentRemoved=true;
-      });
-      saveState('Сохранено');afterSave();ctx.toast('ПП удалено из реестра. Договор сохранен.');
-    }catch(err){saveState('Не сохранено · '+err.message);ctx.toast(err.message);}
+      await commitDocuments(target=>DT.moveToDocumentTrash(target,'payment',id,{actor:actor()}));
+      saveState('Сохранено');afterSave();ctx.toast('ПП перемещено в корзину.');
+    }catch(error){ctx.toast(error.message);}
     finally{if(pane)pane.inert=false;if(paymentDialog)paymentDialog.inert=false;}
   }
   function mountPaymentRegister(main){
     const root=main.querySelector('[data-full-payment-register]');if(!root)return;
-    const records=()=>data.deals.filter(hasPaymentRecord);
+    const records=()=>PR.paymentRegistryRows(data);
     const options=(values)=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
-    const payer=x=>title(party(x.customerId)),project=x=>fileProject(x).name||'Без проекта',amount=x=>x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):Number(String(x.paymentAmount).replace(',','.'))||0;
-    root.innerHTML='<div class="home-panel-head"><h2>Все платежные поручения</h2><button class="btn" data-export-pp>Скачать реестр (CSV для Excel)</button></div><div class="docs-grid"><label class="field"><span>Организация</span><select data-pp-org><option value="">Все организации</option>'+options(records().map(payer))+'</select></label><label class="field"><span>Год</span><select data-pp-year><option value="">Все годы</option>'+options(records().map(x=>String(x.paymentDate||'').slice(0,4)))+'</select></label><label class="field"><span>Проект</span><select data-pp-project><option value="">Все проекты</option>'+options(records().map(project))+'</select></label><label class="field"><span>Поиск</span><input data-pp-search placeholder="Номер, контрагент, проект"></label></div><p data-pp-total></p><p data-doc-save role="status"></p><div class="pp-register-table-wrap"><table class="pp-register-table"><thead><tr><th>№ ПП</th><th>Дата</th><th>Проект</th><th>Плательщик</th><th>Получатель</th><th>Сумма, ₽</th><th>Договор</th><th aria-label="Удаление ПП"></th></tr></thead><tbody data-pp-rows></tbody></table></div><p class="docs-note">Реестр отражает реквизиты ПП в карточках сделок, а не факт банковской оплаты.</p>';
+    const payer=x=>title(x.customer),project=x=>fileProject(x).name||'Без проекта',amount=x=>x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):Number(String(x.paymentAmount).replace(',','.'))||0;
+    root.innerHTML='<div class="home-panel-head"><h2>Все платежные поручения</h2><button class="btn" data-export-pp>Скачать реестр (CSV для Excel)</button></div><div class="docs-grid"><label class="field"><span>Организация</span><select data-pp-org><option value="">Все организации</option>'+options(records().map(payer))+'</select></label><label class="field"><span>Год</span><select data-pp-year><option value="">Все годы</option>'+options(records().map(x=>String(x.paymentDate||'').slice(0,4)))+'</select></label><label class="field"><span>Проект</span><select data-pp-project><option value="">Все проекты</option>'+options(records().map(project))+'</select></label><label class="field"><span>Поиск</span><input data-pp-search placeholder="Номер, контрагент, проект"></label></div><p data-pp-total></p><p data-doc-save role="status"></p><div class="pp-register-table-wrap"><table class="pp-register-table"><thead><tr><th>№ ПП</th><th>Дата</th><th>Проект</th><th>Плательщик</th><th>Получатель</th><th>Сумма, ₽</th><th>Договор</th><th aria-label="Удаление ПП"></th></tr></thead><tbody data-pp-rows></tbody></table></div><p class="docs-note">Каждая строка – отдельное ПП. У одного договора может быть несколько платежей. Реестр не подтверждает банковскую оплату.</p>';
     const get=k=>root.querySelector('[data-pp-'+k+']').value;
-    const filtered=()=>records().filter(x=>(!get('org')||payer(x)===get('org'))&&(!get('year')||String(x.paymentDate||'').startsWith(get('year')))&&(!get('project')||project(x)===get('project'))&&[x.paymentNumber,payer(x),shortTitle(party(x.customerId)),title(party(x.executorId)),shortTitle(party(x.executorId)),project(x),x.number].join(' ').toLowerCase().includes(get('search').trim().toLowerCase())).sort((a,b)=>String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
+    const filtered=()=>records().filter(x=>(!get('org')||payer(x)===get('org'))&&(!get('year')||String(x.paymentDate||'').startsWith(get('year')))&&(!get('project')||project(x)===get('project'))&&[x.paymentNumber,payer(x),shortTitle(x.customer),title(x.executor),shortTitle(x.executor),project(x),x.number].join(' ').toLowerCase().includes(get('search').trim().toLowerCase())).sort((a,b)=>String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
     function draw(){
       const rows=filtered();root.querySelector('[data-pp-total]').textContent=rows.length+' ПП · '+G.money(rows.reduce((s,x)=>s+amount(x),0))+' ₽';
-      root.querySelector('[data-pp-rows]').innerHTML=rows.map(x=>'<tr><td><input aria-label="Номер ПП" data-pp-number="'+esc(x.id)+'" value="'+esc(x.paymentNumber||'')+'" inputmode="numeric" maxlength="6" class="pp-number-input"></td><td><input aria-label="Дата ПП" type="date" data-pp-date="'+esc(x.id)+'" value="'+esc(x.paymentDate||'')+'"></td><td>'+esc(project(x))+'</td><td>'+partyLabel(party(x.customerId))+'</td><td>'+partyLabel(party(x.executorId))+'</td><td class="pp-amount">'+esc(G.money(amount(x)))+'</td><td><button class="link" data-pp-open="'+esc(x.id)+'">'+esc(x.number||'Открыть')+'</button></td><td>'+paymentDeleteButton(x,'pp')+'</td></tr>').join('')||'<tr><td colspan="8">Нет платежных поручений по выбранным условиям.</td></tr>';
+      root.querySelector('[data-pp-rows]').innerHTML=rows.map(x=>'<tr><td><input aria-label="Номер ПП" data-pp-number="'+esc(x.id)+'" value="'+esc(x.paymentNumber||'')+'" inputmode="numeric" maxlength="6" class="pp-number-input"></td><td><input aria-label="Дата ПП" type="date" data-pp-date="'+esc(x.id)+'" value="'+esc(x.paymentDate||'')+'"></td><td>'+esc(project(x))+'</td><td>'+partyLabel(x.customer)+'</td><td>'+partyLabel(x.executor)+'</td><td class="pp-amount">'+esc(G.money(amount(x)))+'</td><td><button class="link" data-pp-open="'+esc(x.id)+'">'+esc(x.number||'Открыть')+'</button><small class="document-ready" data-state="'+esc(DT.paymentReadiness(x.record,data).state)+'" title="'+esc(DT.paymentReadiness(x.record,data).issues.join('\n'))+'">'+esc(DT.paymentReadiness(x.record,data).label)+'</small></td><td>'+paymentDeleteButton(x,'pp')+'</td></tr>').join('')||'<tr><td colspan="8">Нет платежных поручений по выбранным условиям.</td></tr>';
       root.querySelectorAll('[data-pp-number],[data-pp-date]').forEach(el=>el.onchange=async()=>{
-        const x=data.deals.find(x=>x.id===(el.dataset.ppNumber||el.dataset.ppDate));if(!x)return;
+        const x=data.paymentOrders.find(x=>x.id===(el.dataset.ppNumber||el.dataset.ppDate));if(!x)return;
         const key=el.dataset.ppNumber?'paymentNumber':'paymentDate',value=el.value;
         if(key==='paymentNumber'&&value&&(!/^\d{1,6}$/.test(value)||Number(value)<1)){ctx.toast('Введите номер от 1 до 999999');el.value=x[key]||'';return;}
-        x[key]=value;if(value)delete x.paymentRemoved;persist();try{await flush();if(PP.paymentNumberTaken(x,data.deals,data.parties))ctx.toast('Номер повторяется. Изменение сохранено.');draw();}catch(e){ctx.toast(e.message);}
+        x[key]=value;x.updatedAt=new Date().toISOString();persist();try{await flush();if(PP.paymentNumberTaken({...PR.paymentRecordView(data,x),id:x.id},records(),data.parties))ctx.toast('Номер повторяется. Изменение сохранено.');draw();}catch(e){ctx.toast(e.message);}
       });
       root.querySelectorAll('[data-pp-delete]').forEach(b=>b.onclick=()=>removePayment(main,b.dataset.ppDelete,draw));
-      root.querySelectorAll('[data-pp-open]').forEach(b=>b.onclick=async()=>{try{await flush();editing={kind:'deal',id:b.dataset.ppOpen,step:3};render(main);}catch(e){ctx.toast(e.message);}});
+      root.querySelectorAll('[data-pp-open]').forEach(b=>b.onclick=async()=>{try{await flush();const record=data.paymentOrders.find(p=>p.id===b.dataset.ppOpen);if(!record)return;editing={kind:'deal',id:record.dealId,step:3,paymentId:record.id};render(main);}catch(e){ctx.toast(e.message);}});
     }
     for(const k of ['org','year','project','search'])root.querySelector('[data-pp-'+k+']').oninput=draw;
     root.querySelector('[data-export-pp]').onclick=()=>{
       const cell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,value=>"'"+value).replace(/"/g,'""')+'"';
-      const csv=[['Номер ПП','Дата','Проект','Плательщик','Получатель','Сумма','Договор'],...filtered().map(x=>[x.paymentNumber,x.paymentDate,project(x),payer(x),title(party(x.executorId)),G.money(amount(x)),x.number])].map(r=>r.map(cell).join(';')).join('\r\n');
+      const csv=[['Номер ПП','Дата','Проект','Плательщик','Получатель','Сумма','Договор'],...filtered().map(x=>[x.paymentNumber,x.paymentDate,project(x),payer(x),title(x.executor),G.money(amount(x)),x.number])].map(r=>r.map(cell).join(';')).join('\r\n');
       const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='Реестр ПП.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
     };
     draw();
@@ -367,7 +455,7 @@ export function createDocumentsUI(ctx){
   }
   const folderDeals=()=>visibleDeals().filter(d=>(!folderOrg||data.folders.find(f=>f.id===d.folderId)?.organization===folderOrg||folderId==='unfiled')&&(!folderId||(folderId==='unfiled'?!d.folderId:d.folderId===folderId))&&(!folderYear||dealYear(d)===folderYear));
   const sourceFolder=d=>data.folders.find(f=>f.id===d.folderId);
-  const fileProject=d=>sourceFolder(d)?resolvedProject(sourceFolder(d),projectDocumentYear(d)):workspace().projects.find(p=>p.id===d.projectId)||{};
+  const fileProject=d=>d.paymentId&&d.projectInfo?d.projectInfo:sourceFolder(d)?resolvedProject(sourceFolder(d),projectDocumentYear(d)):workspace().projects.find(p=>p.id===d.projectId)||{};
   function newEstimate(){
     const folder=data.folders.find(f=>f.id===folderId);if(!folder)return;
     const own=parties().filter(p=>p.own&&p.kind==='org');
@@ -395,13 +483,13 @@ export function createDocumentsUI(ctx){
     const e=data.estimates.find(e=>e.id===editing.id),folder=data.folders.find(f=>f.id===e?.folderId);
     if(!e||!folder){editing=null;return render(main);}
     route();
-    return renderProjectBudget(main,{estimate:e,folder,data,view:editing.view||'estimate',persist,flush,toast:ctx.toast,
+    const result=renderProjectBudget(main,{estimate:e,folder,data,view:editing.view||'estimate',persist,flush,toast:ctx.toast,
       reopen:id=>{const hash=new URLSearchParams(location.hash.slice(1));hash.set('view','docs');hash.set('estimate',id);hash.set('folder',e.folderId);hash.set('year',e.year);history.replaceState(null,'','#'+hash);location.reload();},
       refresh:async()=>{
         const ready=()=>editing?.id===e.id&&!dirty&&!pendingSaves&&!saveFailed&&main.querySelector('[data-linked-budget]')&& !main.contains(document.activeElement?.closest('input,textarea,select'));
         if(!ready())return;
         const latest=await refreshIdleDocs(ready);
-        if(latest){data=latest;data.subjectDictionary??=[];render(main);}
+        if(latest){data=latest;data.subjectDictionary??=[];PR.migratePaymentOrders(data);confirmedData=structuredClone(data);render(main);}
       },
       back:()=>{folderId=e.folderId;folderYear=String(e.year);editing=null;tab='deals';render(main);},
       remove:()=>removeDocument(main,'estimate',e),
@@ -416,11 +504,12 @@ export function createDocumentsUI(ctx){
         persist();await flush();render(main);
       }
     });
+    mountDocumentChrome(main);return result;
   }
   function dealsList(){
     if(!parties().some(p=>p.own))return `<section class="home-panel docs-empty"><h2>С чего начать</h2><ol><li>Нажмите «Создать документы» и заполните свою организацию один раз.</li><li>Добавьте исполнителя: организацию, ИП или самозанятого.</li><li>Создайте сделку: тип, предмет, спецификация — и скачайте комплект документов.</li></ol></section>`;
     if(!folderDeals().length)return '<section class="home-panel docs-empty"><h2>Сделок пока нет</h2><p>Нажмите «Создать документы» — договор, счёт, акт и УПД соберутся из неё.</p></section>';
-    const row=d=>{const e=party(d.executorId),c=party(d.customerId),warn=G.checkDeal(d,c,e).filter(w=>!/черновик/.test(w)).length;return `<button class="docs-row" data-deal="${d.id}"><span class="docs-type t-${d.type}">${G.DEAL_TYPES[d.type].short}</span><span class="docs-main"><b>${esc(d.subject||'Без предмета')}</b><small>${esc(dealYear(d))} · ${esc(fileProject(d).name||'Без папки')} · ${d.number?'№ '+esc(d.number)+' · ':''}${esc(title(e))} → ${esc(title(c))}</small></span><span class="docs-sum">${G.money(G.sumItems(d.items))} ₽</span><span class="docs-state ${warn?'warn':'ok'}">${warn?`${warn} ${G.plural(warn,'замечание','замечания','замечаний')}`:'готово'}</span></button>`};
+    const row=d=>{const e=party(d.executorId),c=party(d.customerId),ready=DT.documentReadiness(d,data),warn=ready.state!=='ready';return `<button class="docs-row" data-deal="${d.id}"><span class="docs-type t-${d.type}">${G.DEAL_TYPES[d.type].short}</span><span class="docs-main"><b>${esc(d.subject||'Без предмета')}</b><small>${esc(dealYear(d))} · ${esc(fileProject(d).name||'Без папки')} · ${d.number?'№ '+esc(d.number)+' · ':''}${esc(title(e))} → ${esc(title(c))}</small></span><span class="docs-sum">${G.money(G.sumItems(d.items))} ₽</span><span class="docs-state ${warn?'warn':'ok'}" title="${esc(ready.issues.join('\n'))}">${esc(ready.label)}</span></button>`};
     const list=folderDeals();
     if(!folderId||folderId==='unfiled')return '<section class="home-panel docs-list">'+list.map(row).join('')+'</section>';
     const tree=new Map();
@@ -428,7 +517,7 @@ export function createDocumentsUI(ctx){
       const year=projectDocumentYear(deal);
       if(!tree.has(year))tree.set(year,new Map());
       let branch=tree.get(year);
-      const path=archivePath(deal,party(deal.executorId),contractLink(deal.id)?.archiveName);
+      const path=archivePath(deal,party(deal.executorId),archiveNameForDeal(deal,contractLink(deal.id)));
       if(path.length===2){
         if(!branch.has('СЗН'))branch.set('СЗН',new Map());
         branch=branch.get('СЗН');
@@ -465,20 +554,23 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-own]').onchange=e=>{p.own=e.target.checked;persist();sync()};
     main.querySelector('[data-vat]')?.addEventListener('change',e=>{p.vat=e.target.checked;p.vatRate??=20;main.querySelector('.docs-vat').hidden=!p.vat;persist();sync()});
     main.querySelector('[data-back]').onclick=()=>{const back=editing?.returnTo;editing=back?{kind:'deal',id:back,step:1}:null;tab=back?'deals':'parties';render(main)};
-    main.querySelector('[data-del]').onclick=()=>{if(deals().some(d=>d.customerId===id||d.executorId===id))return ctx.toast('Карточка используется в сделках — сначала удалите их');if(!confirm('Удалить карточку?'))return;data.parties=data.parties.filter(x=>x.id!==id);persist();editing=null;render(main)};
-    route();sync();
+    main.querySelector('[data-del]').onclick=async()=>{if(deals().some(d=>d.customerId===id||d.executorId===id))return ctx.toast('Карточка используется в сделках – сначала измените стороны или переместите договоры в корзину.');if(!confirm('Переместить карточку в корзину? Ее можно будет восстановить.'))return;try{await commitDocuments(next=>DT.moveToDocumentTrash(next,'party',id,{actor:actor()}));editing=null;render(main);}catch(error){ctx.toast(error.message);}};
+    mountDocumentChrome(main);route();sync();
   }
 
   // ---------- deal editor ----------
   function renderDeal(main,id){
-    disposePaymentRegister();
+    lastMain=main;disposePaymentRegister();
     const d=deals().find(x=>x.id===id);if(!d){editing=null;return render(main)}
     if(synchronizeProjectDocuments(data))persist();
     const own=parties().filter(p=>p.own),others=parties().filter(p=>!p.own);
     const opt=(list,sel)=>`<option value="">— выберите —</option>`+G.sortPartiesByName(list).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(title(p)||'Без названия')} · ${G.PARTY_KINDS[p.kind]}</option>`).join('');
     const t=G.DEAL_TYPES[d.type];
-    const step=Math.min(3,Math.max(1,editing?.step||1));editing={kind:'deal',id,step};route();
-    if(step===3&&PP.paymentVariant(party(d.executorId))&&!d.paymentDate&&!d.paymentRemoved){d.paymentDate=today();persist();}
+    const step=Math.min(3,Math.max(1,editing?.step||1)),availablePayments=PR.paymentsForDeal(data,id);
+    const payment=availablePayments.find(p=>p.id===editing?.paymentId)||availablePayments.at(-1)||null;
+    const paymentView=()=>payment?PR.paymentRecordView(data,payment):{...d,paymentNumber:'',paymentDate:'',paymentAmount:'',paymentPurpose:''};
+    const pd=paymentView(),paymentExecutor=payment?PR.paymentRecordParties(data,payment).executor:party(d.executorId),paymentWasOpen=!!editing?.paymentOpen||!!editing?.paymentId;
+    editing={kind:'deal',id,step,paymentId:payment?.id||'',paymentOpen:paymentWasOpen};route();
     main.innerHTML=`<div class="main-scroll docs-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-back>${folderId==='unfiled'?'К документам без папки':folderId?'К документам проекта':'К списку проектов'}</button></nav>${d.taskId&&workspace().tasks.some(t=>t.id===d.taskId)?'<button class="btn ghost" data-source-task>Вернуться к задаче</button>':''}<div class="page-head"><div><div class="eyebrow">Комплект документов</div><small data-doc-save role="status">${dirty||pendingSaves?'Сохраняем…':'Сохранено'}</small><h1>${esc(d.subject||'Новая сделка')}</h1></div><div class="docs-buttons"><button class="btn" data-copy>Повторить сделку</button><button class="btn danger" data-del>Удалить договор с сайта</button></div></div>
     ${d.estimateId?`<section class="home-panel"><p>Позиции перенесены из сметы. Изменения в смете не меняют этот договор автоматически.</p><div class="docs-buttons"><button class="btn" data-source-estimate>Открыть смету</button><button class="btn" data-refresh-estimate>Обновить позиции из сметы</button></div></section>`:''}
     <nav class="docs-steps" aria-label="Подготовка документов">${['Стороны','Предмет и стоимость','Документы'].map((name,i)=>`<button class="btn ${step===i+1?'primary':''}" data-step="${i+1}" aria-current="${step===i+1?'step':'false'}">${i+1}. ${name}</button>`).join('')}</nav>
@@ -487,10 +579,10 @@ export function createDocumentsUI(ctx){
     <section class="home-panel docs-form" data-doc-step="1"><h2>Стороны</h2><div class="docs-grid"><label class="field"><span>${t.cust} (наша организация)</span><select data-f="customerId">${opt(own,d.customerId)}</select><small><button class="link" data-new-own>+ наша организация</button> · <button class="link" data-edit-own>Реквизиты</button></small></label><label class="field"><span>${t.exec}</span><select data-f="executorId">${opt(others,d.executorId)}</select><small><button class="link" data-new-exec>+ новый контрагент</button> · <button class="link" data-edit-exec>Реквизиты</button></small></label></div><p class="docs-note" data-exec-note></p><p class="docs-note" data-template-selection></p></section>
     <section class="home-panel docs-form" data-doc-step="2"><h2>Договор</h2><div class="docs-grid"><label class="field"><span>Номер</span><input data-f="number" value="${esc(d.number)}" placeholder="01-26/НА"><small><button type="button" class="link" data-next-contract-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата</span><input type="date" data-f="date" value="${esc(d.date)}" ><small>Можно указать дату этого договора. <button type="button" class="link" data-reset-project-field="date">Из карточки проекта</button></small></label><label class="field"><span>Город</span><input data-f="city" value="${esc(d.city)}"></label><label class="field"><span>${t.term}</span><input type="date" data-f="deadline" value="${esc(d.deadline)}"><small><button type="button" class="link" data-reset-project-field="deadline">Из карточки проекта</button></small></label><label class="field wide"><span>Предмет: что и для чего</span><textarea data-f="subject" rows="2" placeholder="Укажите услугу или товар и цель договора">${esc(d.subject)}</textarea><small><span data-subject-mode></span> Период укажите отдельно.</small></label><label class="field wide"><span>${d.type==='services'?'Период оказания услуг':'Период исполнения (необязательно)'}</span><input data-f="period" value="${esc(d.period)}" placeholder="с 20 сентября по 31 октября 2026 г."><small><button type="button" class="link" data-reset-project-field="period">Из карточки проекта</button></small></label><p class="docs-note wide" data-template-terms></p></div></section>
     ${d.type==='services'&&party(d.executorId)?.kind==='person'?`<section class="home-panel docs-form" data-doc-step="2"><h2>Оплата по ГПХ</h2><div class="docs-grid"><label class="field"><span>Срок оплаты</span><select data-f="gphPayment"><option value="">Выберите условие</option><option value="monthly" ${d.gphPayment==='monthly'?'selected':''}>Ежемесячно: 15 календарных дней после окончания месяца</option><option value="act" ${d.gphPayment==='act'?'selected':''}>15 календарных дней после подписания акта</option></select><small>Выбранное условие попадет в пункт 3.2 и спецификацию.</small></label><label class="field"><span>Ставка НДФЛ в тексте, % (необязательно)</span><input inputmode="decimal" data-f="gphTaxRate" value="${esc(d.gphTaxRate??'')}" placeholder="Без указания процента"><small>Сумма из спецификации указывается с учетом НДФЛ. Если оставить поле пустым, процент не печатается.</small></label></div></section>`:''}
-    <section class="home-panel docs-form" data-doc-step="2"><h2>Спецификация</h2>${['supply-ip','services-business'].includes(G.templateName('contract',d,party(d.executorId)))?`<details><summary>Название раздела спецификации</summary><label class="field"><span>Раздел</span><textarea data-f="itemGroup" rows="2" placeholder="Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств">${esc(d.itemGroup||'')}</textarea><small>Если оставить пустым — название из эталонного образца.</small></label></details>`:''}<div class="docs-items" data-items></div><button class="btn" data-add-item>+ Позиция</button><p class="docs-total" data-total></p><div class="docs-subject-helper"><p><b>Автоматическая формулировка:</b> <span data-subject-preview></span></p><ul class="docs-subject-warnings" data-subject-warnings></ul><div class="docs-buttons"><button type="button" class="btn" data-use-subject>Подставить в предмет договора</button><button type="button" class="btn" data-freeze-subject>Сохранить текущий текст вручную</button></div><small>В автоматическом режиме предмет обновляется при изменении позиций и карточки проекта. Редактирование предмета включает ручной режим. Названия и описания в спецификации сохраняются.</small><details class="docs-subject-guide"><summary>Как заполнить предмет</summary><ol><li>В карточке проекта за нужный год заполните продолжение для ролей и цель услуг или закупки.</li><li>Добавьте позиции, единицы и количество. Проверьте автоматическую формулировку.</li><li>Редкую формулировку укажите под позицией. Кнопка «Запомнить» сохранит ее для такого же наименования и типа сделки. Сохраняйте только формулировку позиции, без проекта и периода.</li><li>Проверьте текст ниже. Ручной предмет и назначение платежа сохраняются до явного возврата к автоматическому заполнению.</li></ol></details><p><b>Текущее назначение платежа:</b></p><p class="docs-preview-text" data-subject-payment-preview></p><small data-subject-payment-note></small></div></section>
+    <section class="home-panel docs-form" data-doc-step="2"><h2>Спецификация</h2>${['supply-ip','services-business'].includes(G.templateName('contract',d,party(d.executorId)))?`<details><summary>Название раздела спецификации</summary><label class="field"><span>Раздел</span><textarea data-f="itemGroup" rows="2" placeholder="Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств">${esc(d.itemGroup||'')}</textarea><small>Если оставить пустым — название из эталонного образца.</small></label></details>`:''}<div class="docs-items" data-items></div><button class="btn" data-add-item>+ Позиция</button><p class="docs-total" data-total></p><div class="docs-subject-helper"><p><b>Автоматическая формулировка:</b> <span data-subject-preview></span></p><ul class="docs-subject-warnings" data-subject-warnings></ul><div class="docs-buttons"><button type="button" class="btn" data-use-subject>Подставить в предмет договора</button><button type="button" class="btn" data-freeze-subject>Сохранить текущий текст вручную</button></div><small>В автоматическом режиме предмет обновляется при изменении позиций и карточки проекта. Редактирование предмета включает ручной режим. Названия и описания в спецификации сохраняются.</small><details class="docs-subject-guide"><summary>Как заполнить предмет</summary><ol><li>В карточке проекта за нужный год заполните продолжение для ролей и цель услуг или закупки.</li><li>Добавьте позиции, единицы и количество. Проверьте автоматическую формулировку.</li><li>Редкую формулировку укажите под позицией. Кнопка «Запомнить» сохранит ее для такого же наименования и типа сделки. Сохраняйте только формулировку позиции, без проекта и периода.</li><li>Проверьте текст ниже. Ручной предмет и назначение платежа сохраняются до явного возврата к автоматическому заполнению.</li></ol></details><p><b data-subject-payment-title>Назначение платежа:</b></p><p class="docs-preview-text" data-subject-payment-preview></p><small data-subject-payment-note></small></div></section>
     <section class="home-panel docs-form" data-doc-step="2" data-document-preview-panel><h2>Как будет в документах</h2><p class="docs-note">Текст из выбранных шаблонов с текущими данными. Полное оформление проверьте в скачанном файле.</p><div data-document-preview aria-live="polite"></div></section>
     <details class="home-panel docs-form" data-doc-step="3"><summary>Даты и номера счёта, акта и УПД</summary><div class="docs-grid"><label class="field"><span>Номер счёта</span><input data-f="invoiceNumber" value="${esc(d.invoiceNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата счёта</span><input type="date" data-f="invoiceDate" value="${esc(d.invoiceDate||'')}"><small>если пусто — дата договора</small></label><label class="field"><span>Номер УПД</span><input data-f="updNumber" value="${esc(d.updNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата акта и УПД</span><input type="date" data-f="actDate" value="${esc(d.actDate||'')}"><small>если пусто — ${t.term.toLowerCase()}</small></label><label class="check-row"><input type="checkbox" data-paid ${d.paid?'checked':''}> Оплачено — в акте будет «оплатил в полном объёме»</label></div></details>
-    <details class="home-panel docs-form" data-doc-step="3" data-payment-panel><summary>Платежное поручение</summary><div class="payment-workspace" data-payment-workspace><div class="payment-editor" data-payment-editor><div class="payment-editor-tools"><button type="button" class="btn" data-toggle-payment-register aria-controls="deal-payment-register" aria-expanded="false">Реестр ПП</button></div><p class="docs-note" data-payment-kind></p><p data-payment-recommendation class="docs-note"></p><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(d.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(d.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(d.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Если пусто — вся сумма сделки. Для аванса или частичной оплаты укажите сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||party(d.executorId)?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(d,party(d.executorId))===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(d.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(d.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(d.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p></div><dialog class="payment-register-panel" id="deal-payment-register" data-payment-register aria-labelledby="payment-register-title"><div class="payment-register-head"><div><h3 id="payment-register-title">Реестр ПП <span data-reg-count></span></h3><p>Номер и дата сохраняются автоматически.</p><p data-doc-save role="status">Сохранено</p></div><button type="button" class="pp-panel-close" data-payment-register-close aria-label="Закрыть реестр ПП" title="Закрыть реестр ПП">×</button></div><label class="field payment-register-search"><span>Поиск в реестре</span><input data-reg-search type="search" placeholder="Номер, проект, контрагент"></label><div class="payment-register-rows" data-reg-rows></div><p class="payment-register-note">Полные названия сторон доступны при наведении на короткое название.</p></dialog></div></details>
+    <details class="home-panel docs-form" data-doc-step="3" data-payment-panel ${paymentWasOpen?'open':''}><summary>Платежные поручения по договору · ${availablePayments.length}</summary><div class="payment-workspace" data-payment-workspace><div class="payment-editor" data-payment-editor><div class="payment-editor-tools"><button type="button" class="btn primary" data-create-payment>Создать ПП</button><button type="button" class="btn" data-toggle-payment-register aria-controls="deal-payment-register" aria-expanded="false">Реестр ПП</button></div><label class="field payment-select" ${availablePayments.length?'':'hidden'}><span>Поручение по этому договору</span><select data-payment-select>${availablePayments.map(p=>`<option value="${esc(p.id)}" ${p.id===payment?.id?'selected':''}>${esc((p.paymentNumber?'№ '+p.paymentNumber:'Без номера')+' · '+(p.paymentDate?G.shortDate(p.paymentDate):'Без даты')+' · '+G.money(PP.paymentAmount(PR.paymentRecordView(data,p)))+' ₽')}</option>`).join('')}</select></label><p class="docs-note" data-payment-empty ${payment?'hidden':''}>ПП еще не создано. Нажмите «Создать ПП» для аванса, окончательной или другой отдельной оплаты.</p><fieldset class="payment-record-fields" data-payment-fields ${payment?'':'disabled hidden'}><p class="docs-note" data-payment-kind></p><p data-payment-recommendation class="docs-note"></p><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(pd.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(pd.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(pd.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Сумма закреплена за этим ПП. Для аванса или частичной оплаты укажите нужную сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||paymentExecutor?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(pd,paymentExecutor)===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(pd.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(pd.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(pd.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p><button type="button" class="btn" data-refresh-payment>Обновить реквизиты из договора</button><small class="docs-note">Номер, дата, сумма и ручное назначение сохранятся. Остальные данные берутся из сохраненного снимка договора.</small></fieldset></div><dialog class="payment-register-panel" id="deal-payment-register" data-payment-register aria-labelledby="payment-register-title"><div class="payment-register-head"><div><h3 id="payment-register-title">Реестр ПП <span data-reg-count></span></h3><p>Номер и дата сохраняются автоматически.</p><p data-doc-save role="status">Сохранено</p></div><button type="button" class="pp-panel-close" data-payment-register-close aria-label="Закрыть реестр ПП" title="Закрыть реестр ПП">×</button></div><label class="field payment-register-search"><span>Поиск в реестре</span><input data-reg-search type="search" placeholder="Номер, проект, контрагент"></label><div class="payment-register-rows" data-reg-rows></div><p class="payment-register-note">Полные названия сторон доступны при наведении на короткое название.</p></dialog></div></details>
     <section class="home-panel docs-check" data-doc-step="3"><h2>Проверка</h2><ul data-checks></ul></section>
     <section class="home-panel docs-out" data-doc-step="3"><h2>Файлы документов</h2><p class="docs-note">Договоры, счета, УПД и платежные поручения — по вашим образцам. Акт СЗН — по вашему отдельному образцу.</p><p class="docs-note" data-download-template></p><div class="docs-export-list" data-out></div></section><footer class="docs-footer ${step===3?'docs-footer-download':''}"><span data-step-hint></span><div><button class="btn" data-prev-step>Назад</button><button class="btn primary" data-next-step>Далее</button></div></footer></div>`;
     main.querySelectorAll('[data-doc-step]').forEach(el=>el.hidden=+el.dataset.docStep!==step);
@@ -528,23 +620,23 @@ export function createDocumentsUI(ctx){
     documentPane.addEventListener('scroll',fitRegisterHeight,{passive:true});
     disposePaymentRegister=()=>{registerResize.disconnect();documentPane.removeEventListener('scroll',fitRegisterHeight);if(registerPanel.open)registerPanel.close();disposePaymentRegister=()=>{};};
     const renderPaymentRegister=(force=false)=>{
-      const allRecords=data.deals.filter(hasPaymentRecord),search=main.querySelector('[data-reg-search]').value.trim().toLowerCase();
+      const allRecords=PR.paymentRegistryRows(data),search=main.querySelector('[data-reg-search]').value.trim().toLowerCase();
       registerToggle.textContent='Реестр ПП ('+allRecords.length+')';
       main.querySelector('[data-reg-count]').textContent='('+allRecords.length+')';
       if(!force&&registerRows.contains(document.activeElement)&&document.activeElement.matches('input'))return;
       const scrollTop=registerRows.scrollTop;
-      const records=allRecords.filter(x=>[x.paymentNumber,x.paymentDate,fileProject(x).name,projectCode(fileProject(x)),title(party(x.customerId)),shortTitle(party(x.customerId)),title(party(x.executorId)),shortTitle(party(x.executorId))].join(' ').toLowerCase().includes(search)).sort((a,b)=>(b.id===id)-(a.id===id)||String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
-      registerRows.innerHTML=records.map(x=>`<article class="payment-register-row${x.id===id?' is-current':''}" data-reg-row="${esc(x.id)}" ${x.id===id?'aria-current="true"':''}><div class="payment-register-row-head"><label class="field"><span>№ ПП</span><input aria-label="Номер ПП" data-reg-number="${esc(x.id)}" value="${esc(x.paymentNumber||'')}" inputmode="numeric" maxlength="6"></label><label class="field"><span>Дата</span><input aria-label="Дата ПП" type="date" data-reg-date="${esc(x.id)}" value="${esc(x.paymentDate||'')}"></label>${paymentDeleteButton(x,'reg')}</div><p class="payment-register-project">${esc(fileProject(x).name||'Без проекта')}</p><dl class="payment-register-parties"><dt>Плательщик</dt><dd>${partyLabel(party(x.customerId))}</dd><dt>Получатель</dt><dd>${partyLabel(party(x.executorId))}</dd></dl><div class="payment-register-row-foot"><span>${x.id===id?'Текущее ПП':''}</span><b>${esc(G.money(x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):x.paymentAmount))} ₽</b></div></article>`).join('')||'<p class="payment-register-empty">'+(search?'Нет платежных поручений по этому запросу.':'Нет платежных поручений.')+'</p>';
+      const records=allRecords.filter(x=>[x.paymentNumber,x.paymentDate,fileProject(x).name,projectCode(fileProject(x)),title(x.customer),shortTitle(x.customer),title(x.executor),shortTitle(x.executor)].join(' ').toLowerCase().includes(search)).sort((a,b)=>(b.id===payment?.id)-(a.id===payment?.id)||String(b.paymentDate||'').localeCompare(String(a.paymentDate||''))||Number(b.paymentNumber)-Number(a.paymentNumber));
+      registerRows.innerHTML=records.map(x=>`<article class="payment-register-row${x.id===payment?.id?' is-current':''}" data-reg-row="${esc(x.id)}" ${x.id===payment?.id?'aria-current="true"':''}><div class="payment-register-row-head"><label class="field"><span>№ ПП</span><input aria-label="Номер ПП" data-reg-number="${esc(x.id)}" value="${esc(x.paymentNumber||'')}" inputmode="numeric" maxlength="6"></label><label class="field"><span>Дата</span><input aria-label="Дата ПП" type="date" data-reg-date="${esc(x.id)}" value="${esc(x.paymentDate||'')}"></label>${paymentDeleteButton(x,'reg')}</div><p class="payment-register-project">${esc(fileProject(x).name||'Без проекта')}</p><dl class="payment-register-parties"><dt>Плательщик</dt><dd>${partyLabel(x.customer)}</dd><dt>Получатель</dt><dd>${partyLabel(x.executor)}</dd></dl><div class="payment-register-row-foot"><span>${x.id===payment?.id?'Текущее ПП':''}</span><b>${esc(G.money(x.paymentAmount===''||x.paymentAmount==null?G.sumItems(x.items||[]):x.paymentAmount))} ₽</b></div></article>`).join('')||'<p class="payment-register-empty">'+(search?'Нет платежных поручений по этому запросу.':'Нет платежных поручений.')+'</p>';
       registerRows.scrollTop=scrollTop;
       registerRows.querySelectorAll('[data-reg-delete]').forEach(button=>button.onclick=()=>removePayment(main,button.dataset.regDelete,()=>{
-        if(button.dataset.regDelete===id)main.querySelectorAll('[data-f^="payment"]').forEach(el=>{el.value=d[el.dataset.f]??(el.dataset.f==='paymentBasis'?PP.paymentBasis(d,party(d.executorId)):'');});
+        if(button.dataset.regDelete===payment?.id){editing.paymentId='';editing.paymentOpen=true;renderDeal(main,id);return;}
         renderPaymentRegister(true);changed(false);queueMicrotask(()=>registerPanel.querySelector('[data-payment-register-close]').focus({preventScroll:true}));
       }));
       registerRows.querySelectorAll('input').forEach(el=>el.onchange=()=>{
-        const x=data.deals.find(x=>x.id===(el.dataset.regNumber||el.dataset.regDate));if(!x)return;
+        const x=data.paymentOrders.find(x=>x.id===(el.dataset.regNumber||el.dataset.regDate));if(!x)return;
         if(el.dataset.regNumber&&el.value!==''&&(!/^\d{1,6}$/.test(el.value)||Number(el.value)<1)){ctx.toast('Введите номер от 1 до 999999');el.value=x.paymentNumber||'';return;}
-        const key=el.dataset.regNumber?'paymentNumber':'paymentDate';x[key]=el.value;if(el.value)delete x.paymentRemoved;
-        if(x.id===d.id)main.querySelector('[data-f='+key+']').value=el.value;
+        const key=el.dataset.regNumber?'paymentNumber':'paymentDate';x[key]=el.value;x.updatedAt=new Date().toISOString();
+        if(x.id===payment?.id)main.querySelector('[data-f='+key+']').value=el.value;
         persist();changed(false);
       });
     };
@@ -605,9 +697,11 @@ export function createDocumentsUI(ctx){
       main.querySelector('[data-use-subject]').textContent=d.subjectMode==='auto'?'Пересобрать автоматически':'Подставить в предмет договора';
       main.querySelector('[data-freeze-subject]').hidden=d.subjectMode!=='auto';
       main.querySelector('[data-subject-mode]').textContent=d.subjectMode==='auto'?'Автоматически — из позиций'+(d.folderId?' и карточки проекта за '+projectDocumentYear(d)+' год.':'.'):d.subjectMode==='manual'?'Ручной текст. Автоматические изменения отключены.':'Сохраненный текст существующего договора. Кнопка под спецификацией включает автозаполнение.';
-      main.querySelector('[data-subject-payment-preview]').textContent=PP.paymentVariant(e)?PP.paymentPurpose(d,e,fileProject(d)):'Платежное поручение доступно для организаций, ИП и самозанятых.';
-      const purposeLength=PP.paymentPurpose(d,e,fileProject(d)).length;
-      main.querySelector('[data-subject-payment-note]').textContent=(d.paymentPurpose?'Используется ручное назначение платежа. ':'Назначение сформировано из текущего предмета. ')+(PP.paymentVariant(e)?purposeLength+' из 210 символов'+(purposeLength>210?'. Сократите назначение в разделе платежного поручения.':'.'):'');
+      const purposeDeal=payment?paymentView():d,purposeExecutor=payment?PR.paymentRecordParties(data,payment).executor:e,purposeProject=payment?purposeDeal.projectInfo:fileProject(d);
+      main.querySelector('[data-subject-payment-title]').textContent=payment?'Назначение выбранного ПП'+(payment.paymentNumber?' № '+payment.paymentNumber:'')+':':'Предварительное назначение нового ПП:';
+      main.querySelector('[data-subject-payment-preview]').textContent=PP.paymentVariant(purposeExecutor)?PP.paymentPurpose(purposeDeal,purposeExecutor,purposeProject):'Платежное поручение доступно для организаций, ИП и самозанятых.';
+      const purposeLength=PP.paymentPurpose(purposeDeal,purposeExecutor,purposeProject).length;
+      main.querySelector('[data-subject-payment-note]').textContent=(purposeDeal.paymentPurpose?'Используется ручное назначение платежа. ':payment?'Используются сохраненные реквизиты этого ПП. ':'Назначение сформировано из текущего предмета. ')+(PP.paymentVariant(purposeExecutor)?purposeLength+' из 210 символов'+(purposeLength>210?'. Сократите назначение в разделе платежного поручения.':'.'):'');
       itemsEl.querySelectorAll('[data-i]').forEach(row=>{
         const index=+row.dataset.i,it=d.items[index],info=report.rows[index];
         row.querySelector('[data-it=contractName]').placeholder=info?.contractText||'Укажите формулировку для договора';
@@ -631,32 +725,34 @@ export function createDocumentsUI(ctx){
       const checks=issue?['Договор пока недоступен. Причина и следующий шаг — в блоке «Файлы документов».',...w]:w;
       main.querySelector('[data-step-hint]').textContent=step===3?(issue?'Договор пока недоступен':w.filter(x=>!/черновик|НДФЛ/.test(x)).length?'Проверьте замечания перед сохранением':'Документы готовы'):`Шаг ${step} из 3 · изменения сохраняются автоматически`;
       main.querySelector('[data-checks]').innerHTML=checks.map(x=>`<li class="${/черновик|НДФЛ/.test(x)?'info':'warn'}">${esc(x)}</li>`).join('')||'<li class="ok">Все проверено: реквизиты, суммы и даты сходятся.</li>';
-      const ppIssues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties),ppPanel=main.querySelector('[data-payment-panel]');ppPanel.hidden=step!==3||!PP.paymentVariant(e);
-      main.querySelector('[data-payment-kind]').textContent=PP.paymentVariant(e)==='npd'?'Самозанятый · по образцу ПП № 24. Реквизиты берутся из карточек сторон.':'Организация / ИП · по образцу ПП № 27. Реквизиты берутся из карточек сторон.';
-      const safePaymentRecommendation=x=>{try{return PP.nextPaymentNumber(x,data.deals,data.parties);}catch{return '—';}};
+      const pv=paymentView(),paymentParties=payment?PR.paymentRecordParties(data,payment):{customer:c,executor:e},pc=paymentParties.customer,pe=paymentParties.executor,ppProject=payment?pv.projectInfo:fileProject(d);
+      const ppIssues=payment?PP.paymentIssues(pv,pc,pe,ppProject,PR.paymentRegistryRows(data),data.parties):['Создайте отдельное платежное поручение.'],ppPanel=main.querySelector('[data-payment-panel]');ppPanel.hidden=step!==3||(!payment&&!PP.paymentVariant(e));
+      main.querySelector('[data-create-payment]').disabled=!PP.paymentVariant(e);
+      main.querySelector('[data-payment-kind]').textContent=PP.paymentVariant(pe)==='npd'?'Самозанятый · по образцу ПП № 24. Реквизиты сохранены в этом ПП.':'Организация / ИП · по образцу ПП № 27. Реквизиты сохранены в этом ПП.';
+      const safePaymentRecommendation=x=>{try{return PP.nextPaymentNumber(x,PR.paymentRegistryRows(data),data.parties);}catch{return '—';}};
       const rec=main.querySelector('[data-payment-recommendation]');
-      rec.textContent=d.customerId?'Рекомендуемый номер: '+safePaymentRecommendation(d)+(PP.paymentNumberTaken(d,data.deals,data.parties)?' · Внимание: номер уже используется. Можно оставить его.':''):'Выберите плательщика для рекомендации.';
+      rec.textContent=payment&&pv.customerId?'Рекомендуемый номер: '+safePaymentRecommendation({...pv,id:payment.id})+(PP.paymentNumberTaken({...pv,id:payment.id},PR.paymentRegistryRows(data),data.parties)?' · Номер уже используется. Можно оставить его.':''):'Создайте ПП для рекомендации номера.';
       renderPaymentRegister();syncRegisterLayout();
-      main.querySelector('[data-payment-preview]').textContent=PP.paymentPurpose(d,e,fileProject(d));
+      main.querySelector('[data-payment-preview]').textContent=payment?PP.paymentPurpose(pv,pe,ppProject):'';
       main.querySelector('[data-payment-issues]').innerHTML=ppIssues.map(x=>'<li class="warn">'+esc(x)+'</li>').join('')||'<li class="ok">Платежное поручение готово к скачиванию.</li>';
-      main.querySelector('[data-f=paymentPurpose]').placeholder=PP.paymentDescription(d,e,fileProject(d));
+      main.querySelector('[data-f=paymentPurpose]').placeholder=PP.paymentDescription(pv,pe,ppProject);
       main.querySelector('[data-f=paymentAmount]').placeholder=String(total);
-      const set=G.documentSet(e);
+      const set=[...G.documentSet(e)];if(payment&&!set.some(doc=>doc.id==='payment'))set.push({id:'payment',title:'Платежное поручение'});
       const folder=sourceFolder(d);
-      const canUseDrive=hosted && folder?.organization==='МАНТ';
+      const canUseDrive=hosted && folder?.organization==='МАНТ',canPaymentDrive=hosted&&ppProject?.organization==='МАНТ';
       const output=main.querySelector('[data-out]');
       const linked=contractLink(d.id);
       const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(linked.message||'Изменения сохраняются в этот Google Документ автоматически.')}</p><button type="button" class="btn" data-refresh-contract>Обновить оформление на Google Диске</button><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
-      if (set.length && c) {
-        const documents=set.filter(doc=>doc.id!=='contract'||!issue);
+      if (set.length && (c||payment&&pc)) {
+        const documents=set.filter(doc=>doc.id==='payment'?(payment?pc&&pe:c&&e):c&&e&&(doc.id!=='contract'||!issue));
         output.innerHTML=(issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
           documents.map(doc=>`<section class="doc-export-row" aria-label="${esc(doc.title)}">
-            <div><strong>${esc(doc.title)}</strong><small>${esc(documentFilename(doc.id,d,e,fileProject(d)))}</small></div>
+            <div><strong>${esc(doc.title)}</strong><small>${esc(documentFilename(doc.id,doc.id==='payment'?pv:d,doc.id==='payment'?pe:e,doc.id==='payment'?ppProject:fileProject(d),data.parties))}</small></div>
             <div class="docs-buttons"><button type="button" class="btn" data-make="${doc.id}" data-destination="computer">Скачать на компьютер</button>
-            ${canUseDrive&&(doc.id!=='contract'||!linked)?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
+            ${(doc.id==='payment'?canPaymentDrive:canUseDrive)&&(doc.id!=='contract'||!linked)?`<button type="button" class="btn" data-make-drive="${doc.id}" data-destination="drive">Сохранить на Google Диск</button>`:''}</div>
             ${canUseDrive&&doc.id==='contract'?(linked?linkedControls:`<details class="drive-contract-controls"><summary>Привязать существующий Google Документ</summary><label class="field"><span>Ссылка на рабочий договор</span><input type="url" data-contract-url placeholder="https://docs.google.com/document/d/…"></label><button type="button" class="btn" data-link-contract>Привязать договор</button></details>`):''}
           </section>`).join('');
-        if (hosted && !canUseDrive) {
+        if (hosted && !canUseDrive && !canPaymentDrive) {
           const note=document.createElement('p');
           note.className='docs-note';
           note.textContent=folder?'Сохранение на Google Диск доступно для проектов МАНТ.':'Чтобы сохранить файл на Google Диск, выберите папку проекта МАНТ на первом шаге.';
@@ -668,9 +764,9 @@ export function createDocumentsUI(ctx){
       if(linked&&!output.querySelector('[data-unlink-contract]'))output.insertAdjacentHTML('afterbegin',linkedControls);
       if(canUseDrive&&e&&set.length){
         const archive=document.createElement('details');archive.className='drive-contract-controls';
-        archive.innerHTML=`<summary>Папка комплекта на Диске</summary><p>${esc([projectDocumentYear(d),...archivePath(d,e,contractLink(d.id)?.archiveName)].join(' → '))}</p><label class="field"><span>Название папки контрагента</span><input maxlength="160" placeholder="${esc(archivePath({...d,archiveFolderName:''},e).at(-1))}" value="${esc(d.archiveFolderName||'')}"><small>Если у папки на Диске другое название, укажите его точно, например «Байлык (поставка)».</small></label>`;
+        archive.innerHTML=`<summary>Папка комплекта на Диске</summary><p>${esc([projectDocumentYear(d),...archivePath(d,e,archiveNameForDeal(d,contractLink(d.id)))].join(' → '))}</p><label class="field"><span>Название папки контрагента</span><input maxlength="160" placeholder="${esc(archivePath({...d,archiveFolderName:''},e).at(-1))}" value="${esc(d.archiveFolderName||'')}"><small>Если у папки на Диске другое название, укажите его точно, например «Байлык (поставка)».</small></label>`;
         output.prepend(archive);
-        archive.querySelector('input').onchange=ev=>{d.archiveFolderName=ev.target.value.trim();persist();archive.querySelector('p').textContent=[projectDocumentYear(d),...archivePath(d,e,contractLink(d.id)?.archiveName)].join(' → ');};
+        archive.querySelector('input').onchange=ev=>{d.archiveFolderName=ev.target.value.trim();persist();archive.querySelector('p').textContent=[projectDocumentYear(d),...archivePath(d,e,archiveNameForDeal(d,contractLink(d.id)))].join(' → ');};
       }
       const refreshButton=output.querySelector('[data-refresh-contract]');
       if(refreshButton)refreshButton.onclick=async()=>{
@@ -682,7 +778,7 @@ export function createDocumentsUI(ctx){
           const entry=data.templates?.[G.templateName('contract',d,e)];
           const blob=await G.contractDocx({...d,projectInfo:fileProject(d)},c,e,entry?templateBytes(entry):undefined);
           const projection=await contractParagraphs(blob);
-          const result=await saveToDrive(blob,documentFilename('contract',d,e,fileProject(d)),d.folderId,projectDocumentYear(d),{deal:d.id,kind:'contract',revision:currentDocsRevision(),refreshFormatting:true,file:linked.file,...projection});
+          const result=await saveToDrive(blob,documentFilename('contract',d,e,fileProject(d),data.parties),d.folderId,projectDocumentYear(d),{deal:d.id,kind:'contract',revision:currentDocsRevision(),refreshFormatting:true,file:linked.file,...projection});
           if(!result.id||!result.contractLinks)throw Error('Сервер не подтвердил обновление.');
           rememberContractLinks(result.contractLinks);ctx.toast('Оформление договора обновлено. Ссылка сохранена.');changed(false);
         }catch(err){ctx.toast(err.message);}finally{refreshButton.disabled=false;}
@@ -716,12 +812,12 @@ export function createDocumentsUI(ctx){
             if (kind==='payment' && ppIssues.length) {
               ppPanel.open=true;
               ppPanel.scrollIntoView({block:'start'});
-              main.querySelector('[data-f=paymentNumber]').focus();
+              main.querySelector(payment?'[data-f=paymentNumber]':'[data-create-payment]').focus();
               ctx.toast('Заполните реквизиты платежного поручения.');
               return;
             }
 
-            const deal=structuredClone(d), customer=structuredClone(c), executor=structuredClone(e);
+            const deal=structuredClone(kind==='payment'?pv:d), customer=structuredClone(kind==='payment'?pc:c), executor=structuredClone(kind==='payment'?pe:e);
             await flush();
             await make(kind,deal,customer,executor,w,button.dataset.destination);
             if(button.dataset.destination==='drive'&&kind==='contract')changed(false);
@@ -734,11 +830,25 @@ export function createDocumentsUI(ctx){
       });
     };
     main.querySelector('[data-next-contract-number]').onclick=()=>{if(!d.folderId)return ctx.toast('Сначала выберите папку проекта.');d.number=nextContractNumber(d,data.deals,fileProject(d));(d.projectDefaults??={}).number=d.number;main.querySelector('[data-f=number]').value=d.number;changed();};
-    main.querySelector('[data-next-payment-number]').onclick=()=>{if(!d.customerId)return ctx.toast('Сначала выберите нашу организацию.');try{d.paymentDate ||= today();d.paymentNumber=PP.nextPaymentNumber(d,data.deals,data.parties);delete d.paymentRemoved;main.querySelector('[data-f=paymentNumber]').value=d.paymentNumber;main.querySelector('[data-f=paymentDate]').value=d.paymentDate;changed();}catch(e){ctx.toast(e.message);}};
-    main.querySelector('[data-payment-today]').onclick=()=>{d.paymentDate=today();delete d.paymentRemoved;main.querySelector('[data-f=paymentDate]').value=d.paymentDate;changed();};
+    main.querySelector('[data-create-payment]').onclick=async event=>{
+      const button=event.currentTarget;button.disabled=true;
+      try{const paymentId=uid();await commitDocuments(next=>PR.createPaymentRecord(next,next.deals.find(x=>x.id===id),{id:paymentId,date:today()}));editing.paymentId=paymentId;editing.paymentOpen=true;renderDeal(main,id);main.querySelector('[data-f=paymentNumber]')?.focus();}
+      catch(error){ctx.toast(error.message);}finally{button.disabled=false;}
+    };
+    main.querySelector('[data-payment-select]').onchange=async event=>{try{await flush();editing.paymentId=event.target.value;editing.paymentOpen=true;renderDeal(main,id);}catch(error){ctx.toast(error.message);}};
+    main.querySelector('[data-refresh-payment]').onclick=async()=>{
+      if(!payment||!confirm('Обновить реквизиты сторон, предмет и основание по текущему договору? Номер, дата, сумма и ручное назначение этого ПП сохранятся.'))return;
+      try{await commitDocuments(next=>PR.refreshPaymentRecord(next,next.paymentOrders.find(p=>p.id===payment.id)));editing.paymentOpen=true;renderDeal(main,id);ctx.toast('Реквизиты этого ПП обновлены.');}catch(error){ctx.toast(error.message);}
+    };
+    main.querySelector('[data-next-payment-number]').onclick=()=>{
+      if(!payment)return;const view=paymentView();if(!view.customerId)return ctx.toast('Сначала выберите нашу организацию.');
+      try{payment.paymentDate ||= today();payment.paymentNumber=PP.nextPaymentNumber({...view,id:payment.id,paymentDate:payment.paymentDate},PR.paymentRegistryRows(data),data.parties);payment.updatedAt=new Date().toISOString();main.querySelector('[data-f=paymentNumber]').value=payment.paymentNumber;main.querySelector('[data-f=paymentDate]').value=payment.paymentDate;persist();changed(false);}catch(error){ctx.toast(error.message);}
+    };
+    main.querySelector('[data-payment-today]').onclick=()=>{if(!payment)return;payment.paymentDate=today();payment.updatedAt=new Date().toISOString();main.querySelector('[data-f=paymentDate]').value=payment.paymentDate;persist();changed(false);};
     main.querySelectorAll('[data-f]').forEach(el=>el.oninput=()=>{
-      const key=el.dataset.f;d[key]=el.type==='number'?+el.value:el.value;
-      if(['paymentNumber','paymentDate'].includes(key)&&el.value)delete d.paymentRemoved;
+      const key=el.dataset.f;
+      if(PR.PAYMENT_FIELDS.includes(key)){if(!payment)return;payment[key]=el.type==='number'?+el.value:el.value;payment.updatedAt=new Date().toISOString();persist();changed(false);return;}
+      d[key]=el.type==='number'?+el.value:el.value;if(key==='executorId')resetArchiveDestination(d);
       if(['subject','date','deadline','period','customerId'].includes(key))(d.projectOverrides??={})[key]=true;
       if(key==='subject')d.subjectMode='manual';
       if(key==='projectId'){d.taskId='';persist();renderDeal(main,id);return;}
@@ -769,36 +879,65 @@ export function createDocumentsUI(ctx){
     });
     main.querySelector('[data-paid]').onchange=e=>{d.paid=e.target.checked;changed()};
     main.querySelector('[data-add-item]').onclick=()=>{d.items.push({id:uid(),name:'',description:'',unit:d.type==='services'?'услуга':'штука',qty:1,price:0});drawItems();changed();itemsEl.querySelector('.docs-item:last-of-type input')?.focus()};
-    main.querySelector('[data-new-exec]').onclick=e=>{e.preventDefault();const p={id:uid(),own:false,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.executorId=p.id;persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id)};
+    main.querySelector('[data-new-exec]').onclick=e=>{e.preventDefault();const p={id:uid(),own:false,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.executorId=p.id;resetArchiveDestination(d);persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id)};
     main.querySelector('[data-back]').onclick=()=>{editing=null;tab='deals';render(main)};
     main.querySelector('[data-del]').onclick=()=>removeDocument(main,'deal',d);
-    const goStep=n=>{editing.step=n;renderDeal(main,id);main.querySelector('.main-scroll').scrollTop=0;};
+    const goStep=n=>{editing.paymentOpen=main.querySelector('[data-payment-panel]')?.open;editing.step=n;renderDeal(main,id);main.querySelector('.main-scroll').scrollTop=0;};
     main.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>goStep(+b.dataset.step));
     main.querySelector('[data-prev-step]').hidden=step===1;main.querySelector('[data-prev-step]').onclick=()=>goStep(step-1);
     main.querySelector('[data-next-step]').hidden=step===3;main.querySelector('[data-next-step]').textContent=step===2?'К документам':'Далее';main.querySelector('[data-next-step]').onclick=()=>goStep(step+1);
     main.querySelector('[data-source-task]')?.addEventListener('click',async()=>{try{await flush();ctx.openTask(d.taskId);}catch(e){ctx.toast(e.message);}});
-    main.querySelector('[data-copy]').onclick=()=>{const copy=structuredClone(d);Object.assign(copy,{id:uid(),number:'',date:today(),deadline:'',period:'',invoiceNumber:'',invoiceDate:'',updNumber:'',actDate:'',paid:false,taskId:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});delete copy.projectBinding;delete copy.projectInfo;copy.projectDefaults={date:copy.date};if(copy.customerId===projectCard(sourceFolder(copy),projectDocumentYear(copy)).customerId)copy.projectDefaults.customerId=copy.customerId;copy.projectOverrides={};if(copy.subjectMode==='auto')copy.projectDefaults.subject=copy.subject;else{copy.subjectMode='manual';copy.projectOverrides.subject=true;}applyProjectDefaults(copy,sourceFolder(copy),data.deals,projectDocumentYear(copy),sourceFolder(copy),data.subjectDictionary);delete copy.estimateId;for(const key of Object.keys(copy))if(key.startsWith('payment'))delete copy[key];copy.items=copy.items.map(i=>{const item={...i,id:uid()};delete item.estimateId;delete item.estimateItemId;delete item.estimateDefaults;delete item.estimateOverrides;return item;});data.deals.unshift(copy);editing={kind:'deal',id:copy.id,step:2};persist();render(main);ctx.toast('Копия создана. Проверьте номер, сроки и стоимость.');};
+    main.querySelector('[data-copy]').onclick=()=>{const copy=structuredClone(d);Object.assign(copy,{id:uid(),number:'',date:today(),deadline:'',period:'',invoiceNumber:'',invoiceDate:'',updNumber:'',actDate:'',paid:false,taskId:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});resetArchiveDestination(copy);delete copy.projectBinding;delete copy.projectInfo;copy.projectDefaults={date:copy.date};if(copy.customerId===projectCard(sourceFolder(copy),projectDocumentYear(copy)).customerId)copy.projectDefaults.customerId=copy.customerId;copy.projectOverrides={};if(copy.subjectMode==='auto')copy.projectDefaults.subject=copy.subject;else{copy.subjectMode='manual';copy.projectOverrides.subject=true;}applyProjectDefaults(copy,sourceFolder(copy),data.deals,projectDocumentYear(copy),sourceFolder(copy),data.subjectDictionary);delete copy.estimateId;for(const key of Object.keys(copy))if(key.startsWith('payment'))delete copy[key];copy.items=copy.items.map(i=>{const item={...i,id:uid()};delete item.estimateId;delete item.estimateItemId;delete item.estimateDefaults;delete item.estimateOverrides;return item;});data.deals.unshift(copy);editing={kind:'deal',id:copy.id,step:2};persist();render(main);ctx.toast('Копия создана. Проверьте номер, сроки и стоимость.');};
     main.querySelector('[data-new-own]').onclick=()=>{const p={id:uid(),own:true,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.customerId=p.id;persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id);};
     for(const [key,field] of [['own','customerId'],['exec','executorId']])main.querySelector(`[data-edit-${key}]`).onclick=()=>{if(!party(d[field]))return ctx.toast('Сначала выберите сторону');editing={kind:'party',id:d[field],returnTo:id};renderParty(main,d[field]);};
     main.querySelector('[data-source-estimate]')?.addEventListener('click',()=>{editing={kind:'estimate',id:d.estimateId,view:'estimate'};render(main);});
     main.querySelector('[data-refresh-estimate]')?.addEventListener('click',()=>{try{const e=data.estimates.find(e=>e.id===d.estimateId);if(!e)throw new Error('Смета не найдена.');const ids=new Set(d.items.filter(i=>i.estimateId===e.id).map(i=>i.estimateItemId));const issues=budgetIssues({...e,items:e.items.filter(i=>ids.has(i.id))});if(issues.length)throw new Error(issues.join(' '));if(!confirm('Заменить связанные наименования, описания, единицы, количества и цены данными из сметы?'))return;d.items=refreshEstimateItems(d,e);persist();renderDeal(main,id);}catch(err){ctx.toast(err.message);}});
-    drawItems();changed(false);
+    mountDocumentChrome(main);drawItems();changed(false);
   }
 
-  async function make(kind,d,c,e,warnings,destination){
-    const serious=kind==='payment'?[]:warnings.filter(w=>!/черновик|НДФЛ/.test(w));
-    if(serious.length&&!confirm(`Есть замечания (${serious.length}):\n\n• ${serious.slice(0,6).join('\n• ')}\n\nВсё равно ${destination==='drive'?'сохранить на Google Диск':'скачать на компьютер'}?`))return;
+  async function downloadBundle(deal){
+    await flush();
+    const snapshot=structuredClone(data),saved=snapshot.deals.find(d=>d.id===deal.id);
+    if(!saved)throw Error('Договор не найден.');
+    const c=snapshot.parties.find(p=>p.id===saved.customerId),e=snapshot.parties.find(p=>p.id===saved.executorId),project=fileProject(saved);
+    const docs=G.documentSet(e).filter(doc=>doc.id!=='payment').map(doc=>({id:doc.id,kind:doc.id,title:doc.title,deal:structuredClone(saved),customer:c,executor:e,
+      name:documentFilename(doc.id,saved,e,project,snapshot.parties),issues:G.checkDeal(saved,c,e),blocked:doc.id==='contract'&&!!G.contractAvailability(saved,c,e)}));
+    for(const payment of PR.paymentsForDeal(snapshot,saved.id)){
+      const view=PR.paymentRecordView(snapshot,payment),parties=PR.paymentRecordParties(snapshot,payment),issues=PP.paymentIssues(view,parties.customer,parties.executor,view.projectInfo);
+      docs.push({id:'payment:'+payment.id,kind:'payment',title:'ПП'+(payment.paymentNumber?' № '+payment.paymentNumber:' без номера'),deal:view,...parties,
+        name:documentFilename('payment',view,parties.executor,view.projectInfo,snapshot.parties),issues,blocked:issues.length>0});
+    }
+    if(!docs.length)throw Error('Выберите стороны договора, чтобы подготовить комплект.');
+    const selected=await DT.chooseDocumentBundle(docs);if(!selected)return;
+    await flush();
+    if(!same(snapshot,data))throw Error('Документы изменились во время выбора. Откройте скачивание комплекта еще раз.');
+    const files=[];
+    for(const doc of docs.filter(doc=>selected.includes(doc.id))){
+      if(doc.kind==='payment')await checkPaymentNumber(doc.deal.paymentId);
+      files.push({name:doc.name,blob:await generateFile(doc.kind,doc.deal,doc.customer,doc.executor)});
+    }
+    const blob=await DT.buildDocumentBundle(files),name='Комплект '+(saved.number?'№ '+saved.number+' ':'')+shortCounterpartyName(e)+' ('+projectCode(project)+').zip';
+    ctx.toast(await deliverDocument('computer',blob,name));
+  }
+  async function generateFile(kind,d,c,e){
     let blob;
     d.projectInfo=fileProject(d);
     const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?templateBytes(entry):undefined;
-    if(kind==='payment'){await checkPaymentNumber(d.id);const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
+    if(kind==='payment'){const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
     if(kind==='contract')blob=await G.contractDocx(d,c,e,buffer);
     if(kind==='invoice')blob=await G.invoiceDocx(d,c,e,buffer);
     if(kind==='act')blob=await G.actDocx(d,c,e,buffer);
     if(kind==='upd'){const url=new URL('./templates/upd.xlsx',import.meta.url);url.search=new URL(import.meta.url).search;const r=await fetch(url);if(!r.ok)throw new Error('Не найден шаблон УПД');blob=G.updXlsx(await r.arrayBuffer(),d,c,e)}
-    const file=documentFilename(kind,d,e,fileProject(d));
+    if(!blob)throw new Error('Неизвестный вид документа.');return blob;
+  }
+  async function make(kind,d,c,e,warnings,destination){
+    const serious=kind==='payment'?[]:warnings.filter(w=>!/черновик|НДФЛ/.test(w));
+    if(serious.length&&!confirm(`Есть замечания (${serious.length}):\n\n• ${serious.slice(0,6).join('\n• ')}\n\nВсё равно ${destination==='drive'?'сохранить на Google Диск':'скачать на компьютер'}?`))return;
+    if(kind==='payment')await checkPaymentNumber(d.paymentId||d.id);
+    const blob=await generateFile(kind,d,c,e);
+    const file=documentFilename(kind,d,e,fileProject(d),data.parties);
     const year=projectDocumentYear(d);
-    const archive={deal:d.id,kind,revision:currentDocsRevision(),path:archivePath(d,e,contractLink(d.id)?.archiveName)};
+    const archive={deal:d.id,kind,documentId:kind==='payment'?d.paymentId:d.id,revision:currentDocsRevision(),path:archivePath(d,e,archiveNameForDeal(d,contractLink(d.id)))};
     if(destination==='drive'&&kind==='contract'){
       Object.assign(archive,await contractParagraphs(blob));
       const result=await saveToDrive(blob,file,d.folderId,year,archive);

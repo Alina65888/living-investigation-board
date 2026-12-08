@@ -11,7 +11,7 @@ $incoming=json_decode(json_encode($server));$incoming->tasks=[$keep];$incoming->
 $deleted=merge_admin($server,$incoming,1,1,2,[],$notes,$admin);
 check(count($deleted->tasks)===1,'task removed');check(count($deleted->relations)===0,'relations removed');
 check($deleted->_deletedTasks->{'delete-test'}===2,'server records deletion revision');
-$stale=merge_admin($deleted,json_decode(json_encode($server)),1,2,3,[],$notes,$admin);
+$stale=merge_admin($deleted,json_decode(json_encode($server)),1,2,3,[],$notes,$admin,json_decode(json_encode($server)));
 check(count($stale->tasks)===1&&count($stale->relations)===0,'stale administrator cannot restore removed task or links');
 $staleMember=merge_member($deleted,json_decode(json_encode($server)),3,[],$notes,$member,[$admin['email']]);
 check($staleMember===null||count($staleMember->tasks)===1,'stale member cannot recreate a deleted task as new');
