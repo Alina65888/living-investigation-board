@@ -1,7 +1,7 @@
-import {api} from './workspace-store.js?v=105';
+import {api} from './workspace-store.js?v=106';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const countNames={projects:'проектов',tasks:'задач',events:'событий',deals:'договоров',parties:'контрагентов',estimates:'смет',paymentOrders:'ПП',letters:'писем',letter_templates:'макетов',letter_signatures:'подписей',letter_template_signatures:'подписей макетов',letter_events:'событий истории',google_drive_state:'привязок',users:'участников',files:'вложений',thread:'комментариев',problems:'вопросов',problem_requests:'запросов',problem_reads:'отметок прочтения',notifications:'уведомлений',festival_diploma_drafts:'черновиков'};
+const countNames={projects:'проектов',tasks:'задач',events:'событий',deals:'договоров',parties:'контрагентов',estimates:'смет',paymentOrders:'ПП',templates:'шаблонов документов',templateAssets:'файлов шаблонов',letters:'писем',letter_templates:'макетов',letter_signatures:'подписей',letter_template_signatures:'подписей макетов',letter_events:'событий истории',google_drive_state:'привязок',users:'участников',files:'вложений',thread:'комментариев',problems:'вопросов',problem_requests:'запросов',problem_reads:'отметок прочтения',notifications:'уведомлений',festival_diploma_drafts:'черновиков'};
 const date=value=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'}).format(new Date(value));
 function downloadBackup(backup){
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');

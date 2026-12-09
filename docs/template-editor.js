@@ -1,8 +1,10 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=105';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=106';
 // Local Word editing for approved NPD and business templates. No document contents
-// are sent to a third-party service; active/previous versions live in /api/docs.
-import * as G from './docgen.js?v=105';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=105';
+// are sent to a third-party service; hosted file bodies are separate resources,
+// with active/previous version references committed together in /api/docs.
+import * as G from './docgen.js?v=106';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=106';
+import {loadTemplateData,previousTemplateVersion} from './template-storage.js?v=106';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -22,10 +24,9 @@ const texts=node=>[...node.getElementsByTagNameNS(W,'t')];
 const visible=node=>texts(node).map(t=>t.textContent).join('');
 const tokens=s=>[...s.matchAll(/\{\{(\w+)\}\}/g)].map(m=>m[1]);
 export async function templateBytes(entry){
-  if(typeof entry?.data!=='string'||entry.data.length>Math.ceil(MAX_PREPARED_BYTES/3)*4)throw new Error('Не удалось прочитать сохраненный шаблон.');
-  const binary=atob(entry.data),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  const buffer=await loadTemplateData(entry);
   // Both older stored packages and newly compressed DOCX files are supported.
-  return G.zip(await readWordZip(bytes.buffer,{maxFileBytes:MAX_PREPARED_BYTES})).arrayBuffer();
+  return G.zip(await readWordZip(buffer,{maxFileBytes:MAX_PREPARED_BYTES})).arrayBuffer();
 }
 export async function templateRecord(buffer,name){
   const files=await readWordZip(buffer,{maxFileBytes:MAX_PREPARED_BYTES});
@@ -175,7 +176,7 @@ export function renderTemplateManager(main,{data,save,back,toast}){
   function cards(){main.querySelector('[data-template-cards]').innerHTML=Object.entries(EDITABLE_TEMPLATES).map(([key,title])=>{const entry=entries()[key];return `<section class="home-panel docs-template-card"><h2>${title}</h2><p>${entry?'Загружен: '+esc(entry.name)+' · '+esc(new Date(entry.updatedAt).toLocaleDateString('ru-RU')):'Встроенный образец от 11.10.2026'}</p><div class="docs-buttons"><button class="btn" data-template-download="${key}">Скачать для редактирования</button><label class="btn docs-upload">Загрузить обновленный DOCX<input type="file" accept=".docx" data-template-upload="${key}" aria-label="Загрузить ${title}"></label>${entry?`<button class="btn" data-template-restore="${key}">${entry.previous?'Вернуть предыдущую версию':'Вернуть встроенный образец'}</button>`:''}</div></section>`;}).join('');
     main.querySelectorAll('[data-template-download]').forEach(b=>b.onclick=async()=>{if(busy)return;busy=true;b.disabled=true;error('');try{const key=b.dataset.templateDownload;download(await editableTemplate(key,entries()[key]?await templateBytes(entries()[key]):null),EDITABLE_TEMPLATES[key]+' — шаблон.docx');}catch(e){error(e.message);}finally{busy=false;b.disabled=false;}});
     main.querySelectorAll('[data-template-upload]').forEach(input=>input.onchange=async()=>{const file=input.files[0];if(!file||busy)return;busy=true;input.disabled=true;error('');pending=null;main.querySelector('[data-template-review]').hidden=true;try{if(!/\.docx$/i.test(file.name))throw new Error('Выберите файл DOCX.');if(file.size>MAX_UPLOAD_BYTES)throw new Error(uploadSizeError(file.size));const buffer=await prepareTemplate(input.dataset.templateUpload,await file.arrayBuffer());pending={key:input.dataset.templateUpload,buffer,name:file.name};review();}catch(e){error(e.message);}finally{busy=false;input.disabled=false;input.value='';}});
-    main.querySelectorAll('[data-template-restore]').forEach(b=>b.onclick=async()=>{if(busy)return;const key=b.dataset.templateRestore,entry=entries()[key];if(!confirm('Вернуть '+(entry.previous?'предыдущую версию':'встроенный образец')+'? Следующие скачивания будут использовать ее.'))return;busy=true;b.disabled=true;error('');try{const next=structuredClone(entries());if(entry.previous)next[key]=entry.previous;else delete next[key];await save(next);data.templates=next;pending=null;main.querySelector('[data-template-review]').hidden=true;cards();toast('Шаблон восстановлен');}catch(e){error(e.message);}finally{busy=false;b.disabled=false;}});
+    main.querySelectorAll('[data-template-restore]').forEach(b=>b.onclick=async()=>{if(busy)return;const key=b.dataset.templateRestore,entry=entries()[key];if(!confirm('Вернуть '+(entry.previous?'предыдущую версию':'встроенный образец')+'? Следующие скачивания будут использовать ее.'))return;busy=true;b.disabled=true;error('');try{const next=structuredClone(entries());if(entry.previous)next[key]=entry.previous;else delete next[key];data.templates=await save(next)||next;pending=null;main.querySelector('[data-template-review]').hidden=true;cards();toast('Шаблон восстановлен');}catch(e){error(e.message);}finally{busy=false;b.disabled=false;}});
   }
   function review(){
     previewed=false;const el=main.querySelector('[data-template-review]');el.hidden=false;
@@ -185,7 +186,7 @@ export function renderTemplateManager(main,{data,save,back,toast}){
     checkbox.onchange=()=>apply.disabled=!previewed||!checkbox.checked;
     el.querySelector('[data-template-deal]').onchange=()=>{previewed=false;checkbox.checked=false;checkbox.disabled=true;apply.disabled=true;};
     el.querySelector('[data-template-preview]').onclick=async e=>{if(busy)return;busy=true;e.target.disabled=true;error('');try{const example=sampleFor(pending.key),deal=deals.find(d=>d.id===el.querySelector('[data-template-deal]').value),d=deal||example.deal,c=deal?data.parties.find(p=>p.id===d.customerId):example.customer,x=deal?data.parties.find(p=>p.id===d.executorId):example.executor;const fn=G[documentKind(pending.key)+'Docx'];download(await fn(d,c,x,pending.buffer),'Проверка — '+EDITABLE_TEMPLATES[pending.key]+'.docx');previewed=true;checkbox.disabled=false;}catch(err){error(err.message);}finally{busy=false;e.target.disabled=false;}};
-    apply.onclick=async()=>{if(busy||!previewed||!checkbox.checked)return;busy=true;apply.disabled=true;error('');try{const next=structuredClone(entries()),old=next[pending.key];next[pending.key]={...await templateRecord(pending.buffer,pending.name),previous:old?{name:old.name,data:old.data,updatedAt:old.updatedAt}:null};await save(next);data.templates=next;pending=null;el.hidden=true;cards();toast('Шаблон обновлен. Он будет использован при следующем скачивании.');}catch(e){error(e.message);}finally{busy=false;apply.disabled=false;}};
+    apply.onclick=async()=>{if(busy||!previewed||!checkbox.checked)return;busy=true;apply.disabled=true;apply.textContent='Сохраняем шаблон…';error('');try{const next=structuredClone(entries()),old=next[pending.key];pending.record??={...await templateRecord(pending.buffer,pending.name),previous:previousTemplateVersion(old)};next[pending.key]=structuredClone(pending.record);data.templates=await save(next)||next;pending=null;el.hidden=true;cards();toast('Шаблон обновлен. Он будет использован при следующем скачивании.');}catch(e){error(e.message);}finally{busy=false;apply.disabled=false;apply.textContent='Применить шаблон';}};
     el.querySelector('[data-template-cancel]').onclick=()=>{if(busy)return;pending=null;el.hidden=true;error('');};el.scrollIntoView({block:'start'});
   }
   cards();

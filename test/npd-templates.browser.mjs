@@ -6,6 +6,7 @@ import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
 import {resolve, extname} from 'node:path';
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 import * as G from '../docs/docgen.js';
@@ -33,7 +34,7 @@ function fixture(){const task=(id,title,extra={})=>({id,title,projectId:'p1',sta
 async function setup(role='admin',width=1440,kind='ip',type='supply'){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
   let data=fixture(),revision=1,docs={parties:[{...org,id:'customer',own:true},{...(kind==='org'?org:npd),id:'executor',kind,inn:kind==='org'?'1653001805':npd.inn,ogrn:kind==='org'?org.ogrn:'12345678901234'+String(12345678901234n%13n%10n)}],deals:[{id:'contract-test',customerId:'customer',executorId:'executor',type,number:'7',date:'2026-10-01',deadline:'2026-10-31',subject:'Услуги',period:'с 1 по 31 октября 2026 г.',items:[{name:'Услуги',unit:'услуга',qty:1,price:1000}]}],version:1},docRevision=0;
-  const calls=[],errors=[],threads={},files={},problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
+  const calls=[],errors=[],threads={},files={},assets=new Map(),problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
   const me=team[role==='admin'?0:1];
@@ -47,7 +48,16 @@ async function setup(role='admin',width=1440,kind='ip',type='supply'){
       out={data,revision,me,team};
     }else if(path==='/api/docs'){
       if(role!=='admin'){await route.fulfill({status:403,json:{error:'Нет доступа'}});return;}
-      if(b){assert.equal(b.revision,docRevision,'document saves must serialize revisions');docs=structuredClone(b.data);docRevision++;out={revision:docRevision};}else out={data:docs,revision:docRevision};
+      if(b){assert.equal(b.revision,docRevision,'document saves must serialize revisions');assert.equal(b.templateProtocol,1);docs=structuredClone(b.data);docRevision++;out={revision:docRevision};}else out={data:docs,revision:docRevision};
+    }else if(path==='/api/docs/template-assets'){
+      assert.equal(req.method(),'POST');assert.equal(req.headers()['x-hq-template'],'1');
+      const bytes=req.postDataBuffer(),asset=createHash('sha256').update(bytes).digest('hex');
+      if(assets.has(asset))assert.deepEqual(assets.get(asset),bytes,'immutable template assets never change');
+      else assets.set(asset,Buffer.from(bytes));
+      out={asset,bytes:bytes.length};
+    }else if(path.startsWith('/api/docs/template-assets/')){
+      assert.equal(req.method(),'GET');const asset=path.split('/').at(-1);assert.ok(assets.has(asset),'every referenced template asset exists');
+      await route.fulfill({contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',body:assets.get(asset)});return;
     }else if(path==='/api/task-actions'){
       const t=data.tasks.find(t=>t.id===b.id);
       if(b.action==='submit'){t.result={text:b.text,url:b.url,fileIds:b.fileIds,review:null};t.status=t.requiresReview||b.review?'approval':'done';}
@@ -65,7 +75,7 @@ async function setup(role='admin',width=1440,kind='ip',type='supply'){
     await route.fulfill({json:out});
   });
   await page.goto(base);await page.locator('#newTask').waitFor();
-  return {page,context,calls,errors,data:()=>data,docs:()=>docs};
+  return {page,context,calls,errors,assets,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
 
@@ -112,7 +122,7 @@ try{
  await p.waitForFunction(()=>document.querySelector('[data-template-error]').textContent.includes('сервер временно недоступен'));
  assert.equal(a.docs().templates?.services,undefined,'failed activation must not replace the builtin');
  await p.unroute('**/api/docs',rejectSave);await p.locator('[data-template-apply]').click();
- await p.locator('[data-template-review][hidden]').waitFor({state:'attached'});assert.ok(a.docs().templates.services.data);
+ await p.locator('[data-template-review][hidden]').waitFor({state:'attached'});assert.ok(a.assets.has(a.docs().templates.services.asset));assert.equal(a.docs().templates.services.data,undefined,'template bytes are stored outside the document registry');
  await p.reload();await p.locator('[data-template-download=services]').waitFor();assert.match(await p.locator('[data-template-cards]').textContent(),/Обновленный договор.docx/);
  const restored=await readDownload(p,()=>p.locator('[data-template-download=services]').click());assert.match(decode(G.unzipStored(restored)['word/document.xml']),/ДОГОВОР ОБНОВЛЕН/);
  // Missing and unknown fields never replace the active version.

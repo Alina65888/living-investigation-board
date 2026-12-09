@@ -1,22 +1,23 @@
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=105';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=105';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=105';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=106';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=106';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=106';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=105';
-import * as G from './docgen.js?v=105';
-import * as PP from './payment-orders.js?v=105';
-import * as PR from './payment-records.js?v=105';
-import * as DT from './document-tools.js?v=105';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=105';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=105';
-import {buildDocumentPreview} from './document-preview.js?v=105';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=105';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=105';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=106';
+import * as G from './docgen.js?v=106';
+import * as PP from './payment-orders.js?v=106';
+import * as PR from './payment-records.js?v=106';
+import * as DT from './document-tools.js?v=106';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=106';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=106';
+import {buildDocumentPreview} from './document-preview.js?v=106';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=106';
+import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=106';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=106';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=105';
-import {seedPearlBudget} from './pearl-budget.js?v=105';
-import {renderProjectBudget} from './project-budget-ui.js?v=105';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=105';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=106';
+import {seedPearlBudget} from './pearl-budget.js?v=106';
+import {renderProjectBudget} from './project-budget-ui.js?v=106';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=106';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -101,10 +102,15 @@ export function createDocumentsUI(ctx){
     catch(error){savingFailed(error);throw error;}
     finally{pendingSaves--;toolsBar?.refresh();}
   }
-  async function commitDocuments(change,binding){
-    await flush();pendingSaves++;let failedOnce=false,base;
+  async function commitDocuments(change,binding,{allowCapacityRecovery=false,alreadyApplied}={}){
+    try{await flush();}catch(error){if(!allowCapacityRecovery||error.status!==413)throw error;}
+    if(alreadyApplied?.(data))return;
+    pendingSaves++;let failedOnce=false,base;
     const run=writer.save(()=>{base=structuredClone(data);const next=structuredClone(base);change(next);return withHistory(next);},binding,snapshot=>{
       applyConfirmedDocumentChange(data,base,snapshot);
+      // The merge may append a new previous-version field in a different key
+      // order. Adopt the acknowledged order only when every value still matches.
+      if(Object.hasOwn(snapshot,'templates')&&templateRecordsEqual(data.templates,snapshot.templates))data.templates=structuredClone(snapshot.templates);
       if(failedOnce&&lastMain?.isConnected)queueMicrotask(()=>render(lastMain));
     });
     projectSave=run;saving=run.catch(()=>{});
@@ -338,10 +344,14 @@ export function createDocumentsUI(ctx){
     form.querySelector('select')?.addEventListener('change',choose);choose();
   }
   async function updateTemplates(templates){
-    return commitDocuments(next=>{
-      next.templates=templates;
-      if(new TextEncoder().encode(JSON.stringify(next)).length>5*1024*1024-65536)throw new Error('Не удалось сохранить шаблон: общий объем документов, всех шаблонов и их предыдущих версий достиг предела 5 МБ. Текущий шаблон остается прежним. Уменьшите встроенные изображения или шрифты в обновляемом файле.');
-    });
+    const before=structuredClone(data.templates||{});
+    const stored=await persistTemplateRecords(templates);
+    await commitDocuments(next=>{
+      if(!templateRecordsEqual(next.templates||{},before))throw Object.assign(new Error('Шаблоны изменились во время загрузки. Откройте их заново и проверьте актуальную версию.'),{status:409});
+      next.templates=stored;
+      if(hosted&&new TextEncoder().encode(JSON.stringify(next)).length>5*1024*1024-65536)throw Object.assign(new Error('Не удалось сохранить изменение: заполнен реестр документов. Файлы шаблонов уже хранятся отдельно и не входят в этот объем. Действующий шаблон остается прежним.'),{status:413});
+    },undefined,{allowCapacityRecovery:true,alreadyApplied:current=>!templateRecordsEqual(current.templates||{},before)&&templateRecordsEqual(current.templates||{},stored)});
+    return stored;
   }
   function route(){ctx.routeChanged?.();}
   function writeRoute(q){if(folderId)q.set('folder',folderId);if(folderYear)q.set('year',folderYear);if(folderOrg)q.set('docsOrg',folderOrg);if(tab!=='deals')q.set('docsTab',tab);if(editing){q.set(editing.kind,editing.id);if(editing.returnTo)q.set('returnTo',editing.returnTo);if(editing.step)q.set('step',editing.step);if(editing.paymentId)q.set('payment',editing.paymentId);if(editing.view)q.set('docMode',editing.view);}}
@@ -387,7 +397,7 @@ export function createDocumentsUI(ctx){
     if(tab==='payments')mountPaymentRegister(main);
     main.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render(main)});
     main.querySelector('[data-open-drive]')?.addEventListener('click',()=>openDriveManager({folders:data.folders,flush,toast:ctx.toast}));
-    main.querySelector('[data-open-templates]')?.addEventListener('click',async()=>{try{await flush();tab='templates';render(main);}catch(e){ctx.toast(e.message);}});
+    main.querySelector('[data-open-templates]')?.addEventListener('click',async()=>{try{await flush();}catch(e){if(e.status!==413){ctx.toast(e.message);return;}}tab='templates';render(main);});
     main.querySelector('[data-new-deal]')?.addEventListener('click',()=>{newDeal();render(main);});
     main.querySelector('[data-new-estimate]')?.addEventListener('click',()=>{newEstimate();render(main);});
     const yearChoice=main.querySelector('[data-budget-year-form]');

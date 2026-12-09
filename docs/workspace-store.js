@@ -1,7 +1,8 @@
-import {mergeWorkspaceState} from './workspace-rebase.js?v=105';
-import {applyConfirmedDocumentChange} from './document-save-queue.js?v=105';
-import {contractSyncMessage} from './document-sync.js?v=105';
-import {contractSnapshots} from './deal-archive.js?v=105';
+import {mergeWorkspaceState} from './workspace-rebase.js?v=106';
+import {applyConfirmedDocumentChange} from './document-save-queue.js?v=106';
+import {contractSyncMessage} from './document-sync.js?v=106';
+import {contractSnapshots} from './deal-archive.js?v=106';
+import {configureTemplateStorage} from './template-storage.js?v=106';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';
@@ -26,6 +27,22 @@ async function detectTeam(){if(location.protocol==='file:'||/\.github\.io$/.test
   return broken(`Хостинг не пускает к серверной части сайта (код ${main.status}, напрямую — ${direct?.status??'нет ответа'}). Проверьте в панели хостинга, что для сайта выбран PHP 8.1 или новее, а у папки api и её файлов права 755 и 644.`)}
 export const auth=await detectTeam();
 export const hosted=!!auth;
+async function templateResponse(response){
+  if(response.ok)return response;
+  const body=await response.json().catch(()=>null);
+  const fallback=response.status===401?'Войдите в аккаунт, чтобы открыть шаблон.':response.status===404?'Файл шаблона не найден на сайте. Действующий шаблон не заменен.':'Не удалось сохранить или прочитать файл шаблона. Повторите действие.';
+  throw Object.assign(new Error(body?.error||fallback),{status:response.status});
+}
+if(hosted)configureTemplateStorage({
+  async read(id){
+    const response=await templateResponse(await fetch(apiUrl('/api/docs/template-assets/'+id),{credentials:'same-origin',cache:'no-store'}));
+    return response.arrayBuffer();
+  },
+  async write(buffer){
+    const response=await templateResponse(await fetch(apiUrl('/api/docs/template-assets'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','X-HQ-Template':'1'},body:buffer}));
+    return response.json();
+  }
+});
 export const session={me:null,team:[],revision:0};
 let database,queue=Promise.resolve(),pending=0,conflict=false;
 function localDb(){return database||(database=new Promise((resolve,reject)=>{const r=indexedDB.open('living-project-hq',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('workspace'))r.result.createObjectStore('workspace')};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)}))}
@@ -95,7 +112,7 @@ export async function saveDocs(data,driveBinding,{mutationId}={}){
   if(!request){
    const cached=new Map(sentContracts);
    const contractUpdates=contractLinks.length?await contractSnapshots(data,contractLinks,cached):undefined;
-   request={body:{data:structuredClone(data),revision:docsRevision,driveBinding,contractUpdates,mutationId:key,documentProtocol:2},cached};
+   request={body:{data:structuredClone(data),revision:docsRevision,driveBinding,contractUpdates,mutationId:key,documentProtocol:2,templateProtocol:1},cached};
    documentRequests.set(key,request);
   }
   try{

@@ -12,6 +12,7 @@ require_once __DIR__ . '/document-payments.php';
 require_once __DIR__ . '/workspace-merge.php';
 require_once __DIR__ . '/site-backup.php';
 require_once __DIR__ . '/document-mutations.php';
+require_once __DIR__ . '/template-assets.php';
 
 const SESSION_DAYS = 30;
 const MAX_FILE = 10 * 1024 * 1024;
@@ -101,6 +102,7 @@ function migrate(PDO $pdo): void
         "document_mutations (k VARCHAR(64) PRIMARY KEY, digest VARCHAR(64) NOT NULL, revision INT NOT NULL, created_at VARCHAR(40) NOT NULL)",
         // Contract-generator cards (bank details, passports): kept apart from the workspace, admins only.
         "docs (id INT PRIMARY KEY, data $long, revision INT NOT NULL)",
+        "document_template_assets (id CHAR(64) PRIMARY KEY, payload $long NOT NULL, bytes INT NOT NULL, created_at VARCHAR(40) NOT NULL)",
         "problems (id VARCHAR(64) PRIMARY KEY, title VARCHAR(400) NOT NULL, detail TEXT, task_id VARCHAR(128), author VARCHAR(191) NOT NULL, status VARCHAR(20) NOT NULL, response TEXT, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL)",
         "problem_requests (problem_id VARCHAR(64) PRIMARY KEY, reason VARCHAR(30) NOT NULL, proposed_date VARCHAR(10), original_due VARCHAR(10), decision VARCHAR(20))",
         "problem_reads (problem_id VARCHAR(64) NOT NULL, email VARCHAR(191) NOT NULL, response_version VARCHAR(64) NOT NULL, PRIMARY KEY (problem_id,email))",
@@ -450,6 +452,7 @@ function handle_api(string $path, string $method, array $me): void
     }
     if ($me['must_change']) fail(403, 'Сначала задайте новый пароль');
     if(str_starts_with($path,'/api/backup'))site_backup_routes($path,$method,$me);
+    if($path==='/api/docs/template-assets'||str_starts_with($path,'/api/docs/template-assets/'))dta_routes($path,$method,$me);
 
     if ($path === '/api/workspace') {
         if ($method === 'GET') {
@@ -493,9 +496,11 @@ function handle_api(string $path, string $method, array $me): void
         $driveLock=gd_lock(); // Serialize the docs CAS with Google edits until the response exits.
         $previous=one('SELECT data,revision FROM docs WHERE id=1');
         $previousData=$previous['data']?json_decode($previous['data']):null;
+        if((dta_references($previousData)||dta_references($body->data))&&prop($body,'templateProtocol')!==1)fail(409,'Обновлено хранение шаблонов. Сохраните свои изменения в копию и обновите страницу перед записью документов.');
         if(max((int)($previousData->paymentSchemaVersion??0),(int)($body->data->paymentSchemaVersion??0))>=2&&prop($body,'documentProtocol')!==2)fail(409,'Обновлен реестр ПП: у договора теперь может быть несколько платежей. Сохраните свои изменения в копию и обновите страницу перед записью документов.');
         $mutation=document_mutation($body,$me);
         if($replay=document_mutation_replay($mutation,(int)$previous['revision']))send_json($replay+['contractLinks'=>dc_links(),'driveBindings'=>gd_bindings()]);
+        dta_validate_references($body->data);
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
         validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);

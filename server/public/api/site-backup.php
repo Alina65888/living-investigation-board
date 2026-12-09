@@ -28,6 +28,15 @@ function site_backup_tables(): array {
 }
 function site_backup_drive_key(string $key): bool {return preg_match('/^(binding|deal-folder|contract|budget|generated):[a-f0-9]{64}$/D',$key)===1;}
 function site_backup_asset_id(string $id): bool {return preg_match('/^[a-zA-Z0-9_-]{1,128}$/D',$id)===1;}
+function site_backup_template_references(array $rows): array {
+    $ids=[];
+    foreach($rows as $row) {
+        $docs=$row['data']===null?null:json_decode($row['data']);
+        if($row['data']!==null&&!is_object($docs))fail(422,'Не удалось прочитать документы для резервной копии.');
+        foreach(dta_references($docs) as $id)$ids[$id]=true;
+    }
+    $ids=array_keys($ids);sort($ids,SORT_STRING);return $ids;
+}
 function site_backup_capture(): array {
     $known=site_backup_tables();$sections=[];$assets=[];$bytes=0;
     foreach(SITE_BACKUP_SECTIONS as $name=>$spec) {
@@ -48,8 +57,16 @@ function site_backup_capture(): array {
             }
         }
         $sections[$name]=['tables'=>$tables];
+        if($name==='documents') {
+            // Staged uploads are not part of the site until docs references them.
+            // Keep the active and previous template bytes beside their references,
+            // without adding the immutable store to generic table replacement.
+            $rows=dta_export(site_backup_template_references($tables['docs']));
+            usort($rows,fn($a,$b)=>strcmp($a['id'],$b['id']));
+            $sections[$name]['templateAssets']=$rows;
+        }
     }
-    $backup=['format'=>SITE_BACKUP_FORMAT,'version'=>1,'createdAt'=>now(),'sections'=>$sections,'assets'=>$assets];
+    $backup=['format'=>SITE_BACKUP_FORMAT,'version'=>2,'createdAt'=>now(),'sections'=>$sections,'assets'=>$assets];
     $raw=json_encode($backup,JSON_FLAGS);
     if(strlen($raw)>SITE_BACKUP_MAX)fail(413,'Копия больше 100 МБ. Для полного переноса используйте копию базы и папки данных у хостинга.');
     $backup['digest']=hash('sha256',$raw);return $backup;
@@ -108,7 +125,7 @@ function site_backup_has_removals(?object $before,object $after,array $collectio
 }
 function site_backup_validate(mixed $value): array {
     $backup=is_object($value)?json_decode(json_encode($value,JSON_FLAGS),true):$value;
-    if(!is_array($backup)||($backup['format']??'')!==SITE_BACKUP_FORMAT||($backup['version']??0)!==1)fail(422,'Нужна полная резервная копия «Проектной» версии 1.');
+    if(!is_array($backup)||($backup['format']??'')!==SITE_BACKUP_FORMAT||!in_array($backup['version']??0,[1,2],true))fail(422,'Нужна полная резервная копия «Проектной» версии 1 или 2.');
     $digest=$backup['digest']??'';unset($backup['digest']);
     if(!is_string($digest)||!hash_equals(hash('sha256',json_encode($backup,JSON_FLAGS)),$digest))fail(422,'Контрольная сумма копии не совпадает. Файл поврежден или был изменен.');
     if(strlen(json_encode($backup,JSON_FLAGS))>SITE_BACKUP_MAX)fail(413,'Резервная копия больше 100 МБ.');
@@ -131,6 +148,27 @@ function site_backup_validate(mixed $value): array {
                 if($table==='files'&&(!site_backup_asset_id((string)$row['id'])||(int)$row['size']<0))fail(422,'Некорректное вложение в копии.');
             }
         }
+        if($section==='documents') {
+            $references=site_backup_template_references($tables['docs']);
+            if($backup['version']===1) {
+                if($references||array_key_exists('templateAssets',$content))fail(422,'Копия версии 1 должна содержать шаблоны внутри документов, без ссылок на отдельные файлы.');
+            } else {
+                $rows=$content['templateAssets']??null;
+                if(!is_array($rows)||!array_is_list($rows))fail(422,'В копии не хватает файлов шаблонов документов.');
+                $seen=[];
+                foreach($rows as $row) {
+                    if(!is_array($row))fail(422,'Некорректный файл шаблона в копии.');
+                    $checked=dta_validate_row($row);
+                    if(isset($seen[$checked['id']]))fail(422,'В копии повторяются файлы шаблонов.');
+                    $seen[$checked['id']]=$checked['bytes'];
+                }
+                $present=array_keys($seen);sort($present,SORT_STRING);
+                if($references!==$present)fail(422,'Состав файлов шаблонов не соответствует документам. Восстановление отменено.');
+                foreach($tables['docs'] as $row)foreach(dta_reference_entries($row['data']===null?null:json_decode($row['data'])) as $entry) {
+                    if(isset($entry->bytes)&&$entry->bytes!==$seen[$entry->asset])fail(422,'Размер шаблона в документах не совпадает с файлом в копии. Восстановление отменено.');
+                }
+            }
+        }
     }
     $assets=[];$bytes=0;
     foreach($backup['assets'] as $asset) {
@@ -149,7 +187,7 @@ function site_backup_summary(array $backup): array {
     foreach($backup['sections'] as $key=>$section) {
         $counts=[];foreach($section['tables'] as $name=>$rows)$counts[$name]=count($rows);
         if($key==='workspace') {$d=json_decode($section['tables']['workspace'][0]['data']??'null');$counts=['projects'=>count($d->projects??[]),'tasks'=>count($d->tasks??[]),'events'=>count($d->events??[])];}
-        if($key==='documents') {$d=json_decode($section['tables']['docs'][0]['data']??'null');$counts=['deals'=>count($d->deals??[]),'parties'=>count($d->parties??[]),'estimates'=>count($d->estimates??[]),'paymentOrders'=>count($d->paymentOrders??[])];}
+        if($key==='documents') {$d=json_decode($section['tables']['docs'][0]['data']??'null');$counts=['deals'=>count($d->deals??[]),'parties'=>count($d->parties??[]),'estimates'=>count($d->estimates??[]),'paymentOrders'=>count($d->paymentOrders??[]),'templates'=>count((array)($d->templates??[]))];if(!empty($section['templateAssets']))$counts['templateAssets']=count($section['templateAssets']);}
         $sections[]=['id'=>$key,'label'=>SITE_BACKUP_SECTIONS[$key]['label'],'counts'=>$counts];
     }
     return ['createdAt'=>$backup['createdAt'],'sections'=>$sections,'backupDigest'=>$backup['digest'],'attachments'=>count($backup['assets'])];
@@ -178,6 +216,9 @@ function site_backup_restore(array $backup,array $sections,string $fingerprint,a
         $current=site_backup_capture();
         if(!hash_equals(site_backup_fingerprint($current),$fingerprint))fail(409,'После проверки копии данные на сайте изменились. Проверьте копию еще раз перед восстановлением.');
         $snapshotId=site_backup_store($current,'before-restore');
+        // Assets and their docs references commit together. Existing immutable
+        // assets, including those outside this backup, are never removed.
+        if(in_array('documents',$sections,true))dta_import($backup['sections']['documents']['templateAssets']??[]);
         if(in_array('discussions',$sections,true)) {
             if(!mkdir($stageDir,0700,true)&&!is_dir($stageDir))fail(503,'Не удалось подготовить восстановление вложений.');
             foreach($backup['assets'] as $asset) {
@@ -201,6 +242,7 @@ function site_backup_restore(array $backup,array $sections,string $fingerprint,a
             }
             if(in_array($table,['workspace','docs'],true)) {
                 $old=one('SELECT revision FROM '.$table.' WHERE id=1');$revision=(int)$old['revision']+1;$row=$rows[0]??['data'=>null];
+                if($table==='docs')dta_validate_references($row['data']===null?null:json_decode($row['data']));
                 q('UPDATE '.$table.' SET data=?,revision=? WHERE id=1',[$row['data'],$revision]);
                 if($table==='workspace') {q('DELETE FROM workspace_revisions');ws_record_revision($revision,$row['data']);}
                 if($table==='docs')q('DELETE FROM document_mutations');

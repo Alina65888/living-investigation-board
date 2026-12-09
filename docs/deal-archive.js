@@ -1,7 +1,8 @@
-import {counterpartyName} from './document-library.js?v=105';
-import {contractDocx,templateName,unzipStored} from './docgen.js?v=105';
-import {projectDocumentYear,resolvedProject} from './project-cards.js?v=105';
-import {templateBytes} from './template-editor.js?v=105';
+import {counterpartyName} from './document-library.js?v=106';
+import {contractDocx,templateName,unzipStored} from './docgen.js?v=106';
+import {projectDocumentYear,resolvedProject} from './project-cards.js?v=106';
+import {templateBytes} from './template-editor.js?v=106';
+import {templateIdentity} from './template-storage.js?v=106';
 
 // Use after copying a deal or choosing a different executor. An explicit archive
 // folder belongs to that executor, even when the remaining deal fields are copied.
@@ -49,7 +50,7 @@ export async function contractSnapshots(data,links,cache){
       if(!folder||!customer||!executor)throw Error('Заполните проект и обе стороны договора.');
       const projectInfo=resolvedProject(folder,projectDocumentYear(deal));
       const template=data.templates?.[templateName('contract',deal,executor)];
-      const signature=cache&&JSON.stringify([deal,projectInfo,customer,executor,template?.data]);
+      const signature=cache&&JSON.stringify([deal,projectInfo,customer,executor,templateIdentity(template)]);
       const previous=cache?.get(link.file);
       if(previous&&previous.signature===signature&&link.state!=='waiting')continue;
       const bytes=template?await templateBytes(template):undefined;
