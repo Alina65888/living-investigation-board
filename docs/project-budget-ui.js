@@ -1,17 +1,18 @@
-import {mountBudgetDrive} from './budget-drive.js?v=106';
-import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults} from './project-cards.js?v=106';
-import {hosted,currentDocsRevision} from './workspace-store.js?v=106';
-import {deliverDocument} from './google-drive.js?v=106';
-import * as G from './docgen.js?v=106';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=106';
-import {estimateDocx,registryDocx} from './project-docx.js?v=106';
-import {projectCode,projectDocumentFilename} from './document-library.js?v=106';
-import {importBudgetDocx} from './project-budget-import.js?v=106';
-import {resolveSourcePrice} from './pearl-budget.js?v=106';
+import {mountBudgetDrive} from './budget-drive.js?v=107';
+import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments} from './project-cards.js?v=107';
+import {hosted,currentDocsRevision} from './workspace-store.js?v=107';
+import {deliverDocument} from './google-drive.js?v=107';
+import * as G from './docgen.js?v=107';
+import {BUDGET_FORMATS,BUDGET_SECTION_SCHEMA_VERSION,SUBSIDY_SECTIONS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount,needsBudgetSectionUpgrade,matchBudgetSection} from './project-budget.js?v=107';
+import {estimateDocx,estimateReferenceDocx,registryDocx} from './project-docx.js?v=107';
+import {renderBudgetSectionReview} from './budget-section-ui.js?v=107';
+import {projectCode,projectDocumentFilename} from './document-library.js?v=107';
+import {importBudgetDocx} from './project-budget-import.js?v=107';
+import {resolveSourcePrice} from './pearl-budget.js?v=107';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
-export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate',persist,flush,back,remove,onView,createDeal,openDeal,openParties,toast,reopen,refresh}){
+export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate',persist,flush,commit,back,remove,onView,createDeal,openDeal,openParties,toast,reopen,refresh}){
  if(synchronizeProjectDocuments(data))persist();
  let selected=new Set(),busy=false;
  let mobileLayout='cards';
@@ -23,12 +24,12 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  main.innerHTML=`<div class="main-scroll docs-page budget-page"><nav class="return-bar" aria-label="Навигация по документам"><button class="btn return-link" data-budget-back>К проекту «${esc(folder.name)}»</button></nav><div class="page-head"><div><small>${esc(folder.organization)} · ${esc(projectCode(folder))} · <span data-doc-save>Сохранено</span></small><h1>${view==='register'?'Реестр документов':'Смета проекта'}</h1><p>${esc(folder.name)} · ${esc(e.year)}</p></div><div class="docs-buttons"><button type="button" class="btn primary" data-budget-download data-destination="computer">Скачать на компьютер</button>
  ${canUseDrive?'<button type="button" class="btn" data-budget-drive data-destination="drive">Сохранить на Google Диск</button>':''}${view==='estimate'?'<button type="button" class="btn danger" data-budget-delete>Удалить смету с сайта</button>':''}</div></div><p class="docs-warn" data-budget-error hidden role="alert"></p><div class="docs-tabs"><button data-budget-view="estimate" class="${view==='estimate'?'active':''}">1. Смета</button><button data-budget-view="deals">2. Договоры</button><button data-budget-view="register" class="${view==='register'?'active':''}">3. Реестр</button></div>
  ${canUseDrive&&view==='estimate'?'<section class="home-panel" data-linked-budget></section>':''}
+ ${view==='estimate'&&e.format!=='grant'?`<section class="home-panel" data-budget-section-settings><div class="home-panel-head"><h2>Разделы субсидии</h2><button type="button" class="btn" data-budget-reference>Скачать эталонную таблицу</button></div><details><summary>Посмотреть все 13 разделов</summary><ol>${SUBSIDY_SECTIONS.map(title=>`<li>${esc(title)}</li>`).join('')}</ol></details>${e.driveFile?'<p class="docs-note">Разделы этой сметы соответствуют связанному Google Документу. Если структура оригинала изменится, нажмите «Сверить сейчас», чтобы обновить ее на сайте.</p>':needsBudgetSectionUpgrade(e)?'<p>Эта смета сохранена с прежними разделами. Проверьте распределение позиций перед переходом на новую структуру.</p><button type="button" class="btn" data-budget-upgrade>Перейти на 13 разделов</button>':''}<div data-budget-upgrade-preview hidden></div></section>`:''}
  <details class="home-panel" ${!e.items.length?'open':''}><summary>Оформление и реквизиты</summary><div class="docs-grid">
  ${field(e,'year','Год проекта','number')}<label class="field"><span>Наша организация</span><select data-budget-field="customerId"><option value="">Выберите организацию</option>${data.parties.filter(p=>p.own&&p.kind==='org').map(p=>`<option value="${esc(p.id)}" ${p.id===e.customerId?'selected':''}>${esc(G.partyShortTitle(p))}</option>`).join('')}</select><small>Реестр включает договоры этой организации в папке проекта за выбранный год. <button class="link" data-budget-parties>Добавить или изменить организацию</button></small></label>
  <label class="field"><span>Вид сметы</span><select data-budget-format>${[['competition','Субсидия'],['grant','Грант']].map(([k,title])=>`<option value="${k}" ${(e.format==='grant'?'grant':'competition')===k?'selected':''}>${title}</option>`).join('')}</select></label>${field(e,'heading','Заголовок сметы')}
  <label class="field wide"><span>Название проекта под заголовком сметы</span><textarea data-budget-field="subtitle" rows="2">${esc(e.subtitle||'')}</textarea></label><label class="field wide"><span>Название проекта в реестре</span><textarea data-budget-field="registryTitle" rows="2">${esc(e.registryTitle||'')}</textarea></label>
  ${field(e,'agreementNumber','Номер соглашения (для приложения)')}${field(e,'agreementDate','Дата соглашения','date')}<label class="check-row wide"><input type="checkbox" data-budget-sign-enabled ${estimateWithProjectCard(e,folder).signerEnabled?'checked':''}> Печатать должность и подпись в смете</label><label class="field"><span>Должность подписанта сметы</span><input data-budget-signer="signerPosition" value="${esc(card().signerPosition??e.signerPosition??'')}"></label><label class="field"><span>Инициалы и фамилия подписанта сметы</span><input data-budget-signer="signerName" value="${esc(card().signerName??e.signerName??'')}"></label><label class="check-row wide" data-second-sign-toggle><input type="checkbox" data-budget-second-sign-enabled ${estimateWithProjectCard(e,folder).secondSignerEnabled?'checked':''}> Добавить вторую подпись справа</label><label class="field"><span>Должность второго подписанта</span><input data-budget-signer="secondSignerPosition" value="${esc(card().secondSignerPosition??e.secondSignerPosition??'')}"></label><label class="field"><span>Инициалы и фамилия второго подписанта</span><input data-budget-signer="secondSignerName" value="${esc(card().secondSignerName??e.secondSignerName??'')}"></label><small class="wide">Организация и соглашение сохраняются в карточке проекта за ${esc(e.year)} год для связанных документов. Настройки подписи относятся только к смете.</small>
- ${!e.driveSections?.length&&['forum','subsidy'].includes(e.format)?'<p class="docs-note wide">Эта смета создана по прежней форме. Строки и разделы сохранены. <button type="button" class="link" data-budget-upgrade>Применить новую форму субсидии</button></p>':''}
  </div></details><div data-budget-summary class="home-panel"></div><div data-budget-content></div></div>`;
  mountBudgetDrive(main.querySelector('[data-linked-budget]'),{estimate:e,flush,reopen,refresh});
  if(e.driveFile){
@@ -51,7 +52,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  const render=()=>{summary();view==='register'?renderRegister():renderEstimate();};
  main.querySelectorAll('[data-budget-field]').forEach(el=>{
   el.oninput=()=>{const key=el.dataset.budgetField;e[key]=el.value;if(['customerId','agreementNumber','agreementDate'].includes(key)){folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)][key]=el.value;delete (e.projectOverrides??={})[key];(e.projectDefaults??={})[key]=el.value;synchronizeProjectDocuments(data);}else if(['subtitle','registryTitle'].includes(key))(e.projectOverrides??={})[key]=true;save();summary();if(view==='register')renderRegister();};
-  if(el.tagName==='SELECT'||el.dataset.budgetField==='year')el.onchange=()=>{el.oninput();selected.clear();if(el.dataset.budgetField==='year')return renderProjectBudget(main,{estimate:e,folder,data,view,persist,flush,back,remove,onView,createDeal,openDeal,openParties,toast,reopen,refresh});render();};
+  if(el.tagName==='SELECT'||el.dataset.budgetField==='year')el.onchange=()=>{el.oninput();selected.clear();if(el.dataset.budgetField==='year')return renderProjectBudget(main,{estimate:e,folder,data,view,persist,flush,commit,back,remove,onView,createDeal,openDeal,openParties,toast,reopen,refresh});render();};
  });
  const saveSigner=(key,value)=>{folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)][key]=value;synchronizeProjectDocuments(data);save();};
  const signatureToggle=main.querySelector('[data-budget-sign-enabled]');
@@ -66,15 +67,38 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  signatureToggle.onchange=()=>{showSignerFields();saveSigner('signerEnabled',signatureToggle.checked);};
  showSignerFields();
  main.querySelectorAll('[data-budget-signer]').forEach(el=>el.oninput=()=>saveSigner(el.dataset.budgetSigner,el.value));
- const changeFormat=(value,upgradeSubsidy=false)=>{
+ const changeFormat=value=>{
   if(e.items.length&&!confirm('В новом виде сметы другие разделы. Вид изменится у всех смет проекта за этот год. Позиции сохранятся; для несовпадающих разделов потребуется выбрать новый. Продолжить?')){main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';return;}
   folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)].fundingType=value==='grant'?'grant':'subsidy';
-  if(upgradeSubsidy)applyEstimateProjectDefaults(e,folder,folder,true);
   synchronizeProjectDocuments(data);e.format=value;e.heading=budgetFormat(e).heading;
-  main.querySelector('[data-budget-field=heading]').value=e.heading;main.querySelector('[data-budget-upgrade]')?.closest('p').remove();save();render();
+  main.querySelector('[data-budget-field=heading]').value=e.heading;save();onView(view);
  };
  main.querySelector('[data-budget-format]').onchange=ev=>changeFormat(ev.target.value);
- main.querySelector('[data-budget-upgrade]')?.addEventListener('click',()=>changeFormat('competition',true));
+ main.querySelector('[data-budget-reference]')?.addEventListener('click',async event=>{
+  if(busy)return;busy=true;const button=event.currentTarget;button.disabled=true;error('');
+  try{toast(await deliverDocument('computer',await estimateReferenceDocx(),'Смета расходов – эталонная таблица.docx'));}
+  catch(cause){error(cause.message,button.closest('.home-panel-head'));}
+  finally{busy=false;button.disabled=false;}
+ });
+ main.querySelector('[data-budget-upgrade]')?.addEventListener('click',async event=>{
+  if(busy)return;busy=true;const button=event.currentTarget;button.disabled=true;error('');
+  try{
+   await flush();
+   renderBudgetSectionReview(main.querySelector('[data-budget-upgrade-preview]'),{estimate:e,onApply:async(draft,original)=>{
+    const controls=[...main.querySelectorAll('[data-budget-content] input,[data-budget-content] select,[data-budget-content] textarea,[data-budget-content] button,[data-budget-field],[data-budget-format],[data-budget-sign-enabled],[data-budget-second-sign-enabled],[data-budget-signer],[data-budget-upgrade],[data-budget-delete],[data-destination],[data-budget-back],[data-budget-view]')].map(control=>[control,control.disabled]);
+    controls.forEach(([control])=>control.disabled=true);
+    try{
+     await commit(next=>{
+      const index=next.estimates.findIndex(item=>item.id===e.id);
+      if(index<0||JSON.stringify(next.estimates[index])!==JSON.stringify(original))throw Object.assign(new Error('Смета изменилась во время проверки разделов. Откройте перенос заново, чтобы сохранить последние правки.'),{status:422});
+      next.estimates[index]={...draft,updatedAt:new Date().toISOString()};
+     });
+    }finally{controls.forEach(([control,disabled])=>{if(control.isConnected)control.disabled=disabled;});}
+    toast('Позиции перенесены в новые разделы. Суммы и связи с договорами сохранены.');onView('estimate');
+   }});
+  }catch(cause){error(cause.message,button);}
+  finally{busy=false;button.disabled=false;}
+ });
  function renderEstimate(){
   const linked=links(),{sections,numbers}=budgetFormat(e),grant=e.format==='grant';
   const content=main.querySelector('[data-budget-content]');
@@ -120,19 +144,24 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
   };
   function showImport(result,filename){
    const preview=content.querySelector('[data-budget-import-preview]');
-   // Keep an existing estimate's format. New estimates adopt the detected one.
-   const targetFormat=e.items.length?e.format:result.format,targetSections=BUDGET_FORMATS[targetFormat].sections;
-   if(targetFormat!==result.format)for(const i of result.items)i.section=-1;
+   // Numeric section indexes belong to a particular schema or Drive original.
+   // Match Word headings against the actual target, even when both use the
+   // historical competition format key.
+   const keepStructure=!!(e.items.length||e.driveFile||e.driveSections?.length);
+   const targetFormat=keepStructure?e.format:result.format;
+   const targetEstimate=keepStructure?e:{...e,format:targetFormat,sectionSchemaVersion:result.sectionSchemaVersion};
+   const targetSections=budgetFormat(targetEstimate).sections;
+   for(const item of result.items)item.section=matchBudgetSection(item.sourceSection,targetSections);
    preview.hidden=false;
-   preview.innerHTML=`<section class="budget-import-panel" aria-label="Проверка загрузки Word"><h3>Проверка перед добавлением</h3><p>${esc(filename)} · Позиций: ${result.items.length} · Сумма по ценам: ${G.money(G.sumItems(result.items))} ₽</p><p>Разделы: ${BUDGET_FORMATS[targetFormat].title}. Проверьте строки и выберите разделы, которые не удалось распознать.</p>${result.warnings.map(w=>`<p class="docs-warn">${esc(w)}</p>`).join('')}<div class="budget-table-scroll" tabindex="0" role="region" aria-label="Предварительный просмотр Word"><table class="budget-table budget-import-table"><thead><tr><th>Наименование и описание</th><th>Раздел</th><th>Ед. изм.</th><th>Кол-во</th><th>Цена, ₽</th><th>Сумма, ₽</th></tr></thead><tbody>${result.items.map((i,n)=>`<tr><td><b>${esc(i.name)}</b><p class="budget-pre">${esc(i.description)}</p>${i.sourceConflict?'<small class="docs-warn">Цена не сходится с суммой в Word</small>':''}</td><td><small>${esc(i.sourceSection||'Раздел не найден')}</small><select data-import-section="${n}" aria-label="Раздел загружаемой позиции ${n+1}"><option value="-1">Выберите раздел</option>${targetSections.map((s,k)=>`<option value="${k}" ${i.section===k?'selected':''}>${budgetFormat(e).numbers?.[k]||k+1}. ${esc(s)}</option>`).join('')}</select></td><td>${esc(i.unit||'Не указана')}</td><td>${i.qty===null?'Не распознано':esc(i.qty)}</td><td>${i.price===null?'Не распознано':G.money(i.price)}</td><td>${i.qty===null||i.price===null?'—':G.money(lineAmount(i))}</td></tr>`).join('')}</tbody></table></div><p data-import-help role="status"></p><div class="docs-buttons"><button class="btn primary" data-import-apply>Добавить ${result.items.length} позиций в смету</button><button class="btn ghost" data-import-cancel>Отмена</button></div><small>${e.items.length?'Новые строки добавятся к текущим. Если файл уже загружали, повторная загрузка создаст дубли.':'До подтверждения данные сметы не меняются.'}</small></section>`;
+   preview.innerHTML=`<section class="budget-import-panel" aria-label="Проверка загрузки Word"><h3>Проверка перед добавлением</h3><p>${esc(filename)} · Позиций: ${result.items.length} · Сумма по ценам: ${G.money(G.sumItems(result.items))} ₽</p><p>Разделы: ${budgetFormat(targetEstimate).title}. Проверьте строки и выберите разделы, которые не удалось распознать.</p>${result.warnings.map(w=>`<p class="docs-warn">${esc(w)}</p>`).join('')}<div class="budget-table-scroll" tabindex="0" role="region" aria-label="Предварительный просмотр Word"><table class="budget-table budget-import-table"><thead><tr><th>Наименование и описание</th><th>Раздел</th><th>Ед. изм.</th><th>Кол-во</th><th>Цена, ₽</th><th>Сумма, ₽</th></tr></thead><tbody>${result.items.map((i,n)=>`<tr><td><b>${esc(i.name)}</b><p class="budget-pre">${esc(i.description)}</p>${i.sourceConflict?'<small class="docs-warn">Цена не сходится с суммой в Word</small>':''}</td><td><small>${esc(i.sourceSection||'Раздел не найден')}</small><select data-import-section="${n}" aria-label="Раздел загружаемой позиции ${n+1}"><option value="-1">Выберите раздел</option>${targetSections.map((s,k)=>`<option value="${k}" ${i.section===k?'selected':''}>${budgetFormat(targetEstimate).numbers?.[k]||k+1}. ${esc(s)}</option>`).join('')}</select></td><td>${esc(i.unit||'Не указана')}</td><td>${i.qty===null?'Не распознано':esc(i.qty)}</td><td>${i.price===null?'Не распознано':G.money(i.price)}</td><td>${i.qty===null||i.price===null?'—':G.money(lineAmount(i))}</td></tr>`).join('')}</tbody></table></div><p data-import-help role="status"></p><div class="docs-buttons"><button class="btn primary" data-import-apply>Добавить ${result.items.length} позиций в смету</button><button class="btn ghost" data-import-cancel>Отмена</button></div><small>${e.items.length?'Новые строки добавятся к текущим. Если файл уже загружали, повторная загрузка создаст дубли.':'До подтверждения данные сметы не меняются.'}</small></section>`;
    const ready=()=>{const missing=result.items.filter(i=>i.section<0).length;preview.querySelector('[data-import-apply]').disabled=!!missing;preview.querySelector('[data-import-help]').textContent=missing?`Осталось выбрать разделы: ${missing}.`:'Можно добавить строки. Ячейки можно будет отредактировать в смете.';};
    preview.querySelectorAll('[data-import-section]').forEach(el=>el.onchange=()=>{result.items[+el.dataset.importSection].section=+el.value;ready();});
    preview.querySelector('[data-import-cancel]').onclick=()=>{preview.hidden=true;preview.innerHTML='';};
    preview.querySelector('[data-import-apply]').onclick=async()=>{
     if(result.items.some(i=>i.section<0))return;
-    if(!e.items.length){e.format=targetFormat;e.heading=budgetFormat(e).heading;main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';main.querySelector('[data-budget-field=heading]').value=e.heading;}
-    e.items.push(...result.items.map(({sourceSection,...item})=>({...item,id:crypto.randomUUID()})));save();render();
-    try{await flush();toast('Позиции из Word сохранены в смете');}catch(err){error(err.message,content.querySelector('.home-panel-head'));}
+    if(!keepStructure){e.format=targetFormat;if(targetFormat==='competition')e.sectionSchemaVersion=BUDGET_SECTION_SCHEMA_VERSION;else delete e.sectionSchemaVersion;e.heading=budgetFormat(e).heading;main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';main.querySelector('[data-budget-field=heading]').value=e.heading;}
+    e.items.push(...result.items.map(({sourceSection,...item})=>({...item,id:crypto.randomUUID()})));save();if(keepStructure)render();else onView(view);
+    try{await flush();toast('Позиции из Word сохранены в смете');}catch(err){if(content.isConnected)error(err.message,content.querySelector('.home-panel-head'));else toast(err.message);}
    };
    ready();preview.scrollIntoView({block:'start',behavior:'smooth'});
   }
@@ -142,6 +171,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
    const item=e.items.find(i=>i.id===row.dataset.budgetItem);
    row.querySelector('[data-budget-it=section]').onchange=ev=>{
     item.section=Number(ev.target.value);
+    if(item.section>=0)delete item.previousSection;
     save();renderEstimate();
     const moved=content.querySelector(`[data-budget-item="${CSS.escape(item.id)}"] [data-budget-it=section]`);
     moved.focus({preventScroll:true});

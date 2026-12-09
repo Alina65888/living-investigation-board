@@ -13,6 +13,7 @@ require_once __DIR__ . '/workspace-merge.php';
 require_once __DIR__ . '/site-backup.php';
 require_once __DIR__ . '/document-mutations.php';
 require_once __DIR__ . '/template-assets.php';
+require_once __DIR__ . '/document-budgets.php';
 
 const SESSION_DAYS = 30;
 const MAX_FILE = 10 * 1024 * 1024;
@@ -497,6 +498,7 @@ function handle_api(string $path, string $method, array $me): void
         $previous=one('SELECT data,revision FROM docs WHERE id=1');
         $previousData=$previous['data']?json_decode($previous['data']):null;
         if((dta_references($previousData)||dta_references($body->data))&&prop($body,'templateProtocol')!==1)fail(409,'Обновлено хранение шаблонов. Сохраните свои изменения в копию и обновите страницу перед записью документов.');
+        validate_budget_protocol($body->data,$previousData,prop($body,'budgetProtocol'));
         if(max((int)($previousData->paymentSchemaVersion??0),(int)($body->data->paymentSchemaVersion??0))>=2&&prop($body,'documentProtocol')!==2)fail(409,'Обновлен реестр ПП: у договора теперь может быть несколько платежей. Сохраните свои изменения в копию и обновите страницу перед записью документов.');
         $mutation=document_mutation($body,$me);
         if($replay=document_mutation_replay($mutation,(int)$previous['revision']))send_json($replay+['contractLinks'=>dc_links(),'driveBindings'=>gd_bindings()]);

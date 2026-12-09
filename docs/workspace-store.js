@@ -1,8 +1,8 @@
-import {mergeWorkspaceState} from './workspace-rebase.js?v=106';
-import {applyConfirmedDocumentChange} from './document-save-queue.js?v=106';
-import {contractSyncMessage} from './document-sync.js?v=106';
-import {contractSnapshots} from './deal-archive.js?v=106';
-import {configureTemplateStorage} from './template-storage.js?v=106';
+import {mergeWorkspaceState} from './workspace-rebase.js?v=107';
+import {applyConfirmedDocumentChange} from './document-save-queue.js?v=107';
+import {contractSyncMessage} from './document-sync.js?v=107';
+import {contractSnapshots} from './deal-archive.js?v=107';
+import {configureTemplateStorage} from './template-storage.js?v=107';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';
@@ -112,7 +112,7 @@ export async function saveDocs(data,driveBinding,{mutationId}={}){
   if(!request){
    const cached=new Map(sentContracts);
    const contractUpdates=contractLinks.length?await contractSnapshots(data,contractLinks,cached):undefined;
-   request={body:{data:structuredClone(data),revision:docsRevision,driveBinding,contractUpdates,mutationId:key,documentProtocol:2,templateProtocol:1},cached};
+   request={body:{data:structuredClone(data),revision:docsRevision,driveBinding,contractUpdates,mutationId:key,documentProtocol:2,templateProtocol:1,budgetProtocol:1},cached};
    documentRequests.set(key,request);
   }
   try{

@@ -1,23 +1,23 @@
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=106';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=106';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=106';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=107';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=107';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=107';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=106';
-import * as G from './docgen.js?v=106';
-import * as PP from './payment-orders.js?v=106';
-import * as PR from './payment-records.js?v=106';
-import * as DT from './document-tools.js?v=106';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=106';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=106';
-import {buildDocumentPreview} from './document-preview.js?v=106';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=106';
-import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=106';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=106';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=107';
+import * as G from './docgen.js?v=107';
+import * as PP from './payment-orders.js?v=107';
+import * as PR from './payment-records.js?v=107';
+import * as DT from './document-tools.js?v=107';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=107';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=107';
+import {buildDocumentPreview} from './document-preview.js?v=107';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=107';
+import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=107';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=107';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=106';
-import {seedPearlBudget} from './pearl-budget.js?v=106';
-import {renderProjectBudget} from './project-budget-ui.js?v=106';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=106';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=107';
+import {seedPearlBudget} from './pearl-budget.js?v=107';
+import {renderProjectBudget} from './project-budget-ui.js?v=107';
+import {BUDGET_FORMATS,BUDGET_SECTION_SCHEMA_VERSION,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=107';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -482,7 +482,7 @@ export function createDocumentsUI(ctx){
     const own=parties().filter(p=>p.own&&p.kind==='org');
     const year=folderYear||today().slice(0,4),card=projectCard(folder,year),format=card.fundingType==='grant'?'grant':'competition';
     const existing=budgetEntries(year).visible[0];if(existing){editing={kind:'estimate',id:existing.id,view:'estimate'};return;}
-    const e={id:uid(),folderId,year,format,signerEnabled:false,heading:BUDGET_FORMATS[format].heading,officialName:card.officialName||'',externalCustomer:card.externalCustomer||'',subtitle:`на реализацию проекта «${folder.name}» в ${year} году`,registryTitle:`по проекту «${folder.name}» в ${year} году`,customerId:own.length===1?own[0].id:'',items:[],createdAt:new Date().toISOString()};
+    const e={id:uid(),folderId,year,format,...(format==='competition'?{sectionSchemaVersion:BUDGET_SECTION_SCHEMA_VERSION}:{}),signerEnabled:false,heading:BUDGET_FORMATS[format].heading,officialName:card.officialName||'',externalCustomer:card.externalCustomer||'',subtitle:`на реализацию проекта «${folder.name}» в ${year} году`,registryTitle:`по проекту «${folder.name}» в ${year} году`,customerId:own.length===1?own[0].id:'',items:[],createdAt:new Date().toISOString()};
     e.projectDefaults={officialName:e.officialName,externalCustomer:e.externalCustomer,customerId:e.customerId};
     applyEstimateProjectDefaults(e,folder);data.estimates.push(e);persist();editing={kind:'estimate',id:e.id,view:'estimate'};
   }
@@ -504,7 +504,7 @@ export function createDocumentsUI(ctx){
     const e=data.estimates.find(e=>e.id===editing.id),folder=data.folders.find(f=>f.id===e?.folderId);
     if(!e||!folder){editing=null;return render(main);}
     route();
-    const result=renderProjectBudget(main,{estimate:e,folder,data,view:editing.view||'estimate',persist,flush,toast:ctx.toast,
+    const result=renderProjectBudget(main,{estimate:e,folder,data,view:editing.view||'estimate',persist,flush,commit:change=>commitDocuments(change),toast:ctx.toast,
       reopen:id=>{const hash=new URLSearchParams(location.hash.slice(1));hash.set('view','docs');hash.set('estimate',id);hash.set('folder',e.folderId);hash.set('year',e.year);history.replaceState(null,'','#'+hash);location.reload();},
       refresh:async()=>{
         const ready=()=>editing?.id===e.id&&!dirty&&!pendingSaves&&!saveFailed&&main.querySelector('[data-linked-budget]')&& !main.contains(document.activeElement?.closest('input,textarea,select'));

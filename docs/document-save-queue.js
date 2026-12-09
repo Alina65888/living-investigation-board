@@ -4,11 +4,39 @@ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const identified=values=>Array.isArray(values)&&values.every(value=>object(value)&&typeof value.id==='string');
 const mergeConflict=(message,path)=>Object.assign(new Error(message),{status:409,committed:true,path});
+const budgetRecord=value=>object(value)&&typeof value.format==='string'&&Array.isArray(value.items);
+const budgetLayout=value=>({format:value?.format,sectionSchemaVersion:value?.sectionSchemaVersion,driveSections:value?.driveSections});
+function budgetLayoutChange(before,after){
+  if(!(budgetRecord(before)||budgetRecord(after))||!(Number(before?.sectionSchemaVersion)>=2||Number(after?.sectionSchemaVersion)>=2))return null;
+  const previous=budgetLayout(before),next=budgetLayout(after);
+  return equal(previous,next)?null:{before:previous,after:next};
+}
+function preflightBudgetLayout(current,before,after,path){
+  const change=budgetLayoutChange(before,after);if(!change)return false;
+  const layout=budgetLayout(current);
+  // An already acknowledged layout is in its new coordinate system. Replaying
+  // old indexes must not overwrite edits made after that acknowledgement.
+  if(equal(layout,change.after))return true;
+  if(!equal(layout,change.before))throw mergeConflict('Сервер подтвердил обновление разделов сметы, но ее структура уже изменена в этой вкладке. Загрузите общую версию и сверьте черновик перед продолжением.',path);
+  const message='Сервер подтвердил обновление разделов сметы, но после отправки появились новые позиции или изменения их разделов. Эти правки остались в этой вкладке. Загрузите общую версию и сверьте черновик перед продолжением.';
+  if(!identified(before.items)||!identified(current.items)){
+    if(!equal(current.items,before.items))throw mergeConflict(message,[...path,'items']);
+    return false;
+  }
+  const previous=new Map(before.items.map(item=>[item.id,item]));
+  for(const item of current.items){
+    const old=previous.get(item.id);
+    if(!old)throw mergeConflict(message,[...path,'items',item.id]);
+    if(!equal(item.section,old.section))throw mergeConflict(message,[...path,'items',item.id,'section']);
+  }
+  return false;
+}
 
 // Validate the whole acknowledgement before applying any field. Otherwise a
 // deleted deal edited during a retry could survive locally while its PP moved
 // to trash, and a subsequent autosave would silently resurrect half a bundle.
 function preflightConfirmedChange(current,before,after,path=[]){
+  if(preflightBudgetLayout(current,before,after,path))return;
   for(const key of new Set([...Object.keys(before||{}),...Object.keys(after||{})])){
     const old=before?.[key],next=after?.[key],live=current[key],at=[...path,key];
     if(equal(old,next))continue;
@@ -39,6 +67,8 @@ export function applyConfirmedDocumentChange(current,before,after){
   return applyConfirmedChange(current,before,after);
 }
 function applyConfirmedChange(current,before,after){
+  const layoutChange=budgetLayoutChange(before,after);
+  if(layoutChange&&equal(budgetLayout(current),layoutChange.after))return current;
   for(const key of new Set([...Object.keys(before||{}),...Object.keys(after||{})])){
     const old=before?.[key],next=after?.[key],live=current[key];
     if(equal(old,next))continue;

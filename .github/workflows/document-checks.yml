@@ -45,7 +45,7 @@ jobs:
           - name: documents
             files: contract-download npd-templates template-limits payment-orders
           - name: projects
-            files: project-budget document-folders project-budget-import history-budget pearl-budget
+            files: project-budget document-folders project-budget-import history-budget pearl-budget subsidy-sections
           - name: reliability
             files: document-tools document-sync-status document-reliability workspace-queue backup drive-files
     steps:

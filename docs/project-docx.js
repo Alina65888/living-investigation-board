@@ -1,7 +1,7 @@
-import * as G from './docgen.js?v=106';
-import {loadTemplate} from './docx-templates.js?v=106';
-import {compactDocumentLayout} from './document-layout.js?v=106';
-import {visibleBudgetGroups,estimateHeading,budgetIssues,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=106';
+import * as G from './docgen.js?v=107';
+import {loadTemplate} from './docx-templates.js?v=107';
+import {compactDocumentLayout} from './document-layout.js?v=107';
+import {SUBSIDY_SECTIONS,visibleBudgetGroups,estimateHeading,budgetIssues,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=107';
 const enc=new TextEncoder(),dec=new TextDecoder();
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const fill=(s,v)=>s.replace(/\{\{(\w+)\}\}/g,(_,k)=>{if(!Object.hasOwn(v,k))throw new Error('Не заполнено поле '+k);return String(v[k]??'').split(/\r?\n/).map(escape).join('</w:t><w:br/><w:t xml:space="preserve">');});
@@ -38,6 +38,19 @@ export async function estimateDocx(e,customer,buffer){
   const section=prototype(xml,'section'),item=prototype(xml,'item'),subtotal=prototype(xml,'subtotal');
   return visibleBudgetGroups(e).map(g=>fill(section,{sectionNumber:g.number,sectionName:g.name})+g.items.map((i,n)=>fill(item,{itemNumber:`${g.number}.${n+1}`,itemText:[i.name,i.description].filter(Boolean).join('\n'),itemName:i.name,itemDescription:i.description||'',itemUnit:i.unit,itemQuantity:G.qty(i.qty),itemPrice:money(i.price),itemTotal:money(G.sumItems([i]))})).join('')+fill(subtotal,{subtotal:money(g.total)})).join('');
  },buffer,e.signerEnabled!==false,e.secondSignerEnabled===true);
+}
+// A fillable reference uses the approved table geometry, with every current
+// section visible. Empty costs are intentional: this is a form, not a budget.
+export async function estimateReferenceDocx(buffer){
+ return generate('estimate-competition',{heading:'Смета расходов',officialName:'',externalCustomer:'',total:''},xml=>{
+  const section=prototype(xml,'section'),item=prototype(xml,'item'),subtotal=prototype(xml,'subtotal');
+  return SUBSIDY_SECTIONS.map((name,index)=>{
+   const number=String(index+1);
+   return fill(section,{sectionNumber:number,sectionName:name})+
+    fill(item,{itemNumber:number+'.1',itemText:'',itemName:'',itemDescription:'',itemUnit:'',itemQuantity:'',itemPrice:'',itemTotal:''})+
+    fill(subtotal,{subtotal:''});
+  }).join('');
+ },buffer,false);
 }
 async function grantDocx(e,customer,buffer){
  const total=G.sumItems(e.items),cofinancing=cofinancingTotal(e.items);

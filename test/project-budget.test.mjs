@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {budgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks} from '../docs/project-budget.js';
+import {BUDGET_FORMATS,LEGACY_BUDGET_FORMATS,SUBSIDY_SECTIONS,BUDGET_SECTION_SCHEMA_VERSION,budgetFormat,budgetGroups,visibleBudgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks,matchBudgetSection,needsBudgetSectionUpgrade,prepareBudgetSectionUpgrade} from '../docs/project-budget.js';
 import {projectCode,fillProjectCodes,projectDocumentFilename} from '../docs/document-library.js';
 import {estimateDocx,registryDocx} from '../docs/project-docx.js';
 import {unzipStored} from '../docs/docgen.js';
@@ -13,6 +13,70 @@ const xml=async blob=>new TextDecoder().decode(unzipStored(await blob.arrayBuffe
 test('budget groups calculate rounded lines and reject missing values or sections',()=>{
  const e=estimate();assert.equal(budgetGroups(e).length,7);assert.equal(budgetGroups(e)[0].total,30.35);assert.deepEqual(budgetIssues(e),[]);
  for(const patch of [{section:-1},{qty:0},{price:null},{name:''},{unit:''}])assert.ok(budgetIssues({...e,items:[{...e.items[0],...patch}]}).length);
+});
+test('new subsidy sections match the approved thirteen titles while unversioned indexes keep their old meaning',()=>{
+ assert.deepEqual(SUBSIDY_SECTIONS,[
+  'Оплата труда штатных сотрудников',
+  'Оплата труда привлеченных специалистов и обслуживающего персонала',
+  'Аренда помещений, приобретение и аренда оборудования',
+  'Программное обеспечение, IT-инфраструктура и трансляции',
+  'Оформление площадок и монтаж конструкций',
+  'Приобретение инвентаря и экипировки',
+  'Изготовление и приобретение полиграфической продукции и канцелярских товаров',
+  'Изготовление и приобретение наградной атрибутики, сувениров и призов',
+  'Информационное сопровождение, фото- и видеосъемка',
+  'Проживание, питание и организация поездок',
+  'Транспортное обслуживание мероприятий',
+  'Медицинское сопровождение и обеспечение безопасности',
+  'Организация церемоний, культурных программ и экскурсий'
+ ]);
+ const old=estimate(),before=structuredClone(old),fresh={...old,sectionSchemaVersion:BUDGET_SECTION_SCHEMA_VERSION};
+ assert.equal(BUDGET_FORMATS.competition.title,'Субсидия');assert.equal(budgetFormat(fresh).sections.length,13);
+ assert.equal(budgetFormat(old).sections[5],'Закупка работ и услуг');assert.equal(budgetFormat(old).sections.length,7);assert.deepEqual(old,before);
+ assert.equal(budgetFormat({...old,format:'subsidy'}).sections.length,4);assert.equal(budgetFormat({...old,format:'forum'}).sections.length,6);
+ assert.equal(budgetFormat({...fresh,format:'grant'}),BUDGET_FORMATS.grant);
+});
+test('upgrade preview preserves every expense value and link while broad old categories require a deliberate selection',()=>{
+ const e={...estimate(),driveSections:['Оплата труда привлеченных специалистов','Закупка работ и услуг','Информационное сопровождение, фото- и видеосъемка'],
+  customField:'согласовано',sourceSeed:'source-1',items:[
+   {...estimate().items[0],section:0,contractName:'руководителя проекта',paymentName:'сопровождение проекта',cofinancing:3,sourceConflict:{price:10.115,total:30,resolved:false}},
+   {...estimate().items[0],id:'broad',section:1,name:'Билеты на экскурсию',description:'Полный исходный текст',price:123},
+   {...estimate().items[0],id:'media',section:2,price:7}
+  ]};
+ const before=structuredClone(e),linked={id:'deal',items:[{estimateId:e.id,estimateItemId:'broad',qty:1,price:123}]},beforeLinked=structuredClone(linked);
+ const next=prepareBudgetSectionUpgrade(e);
+ assert.deepEqual(e,before);assert.deepEqual(linked,beforeLinked);assert.notEqual(next,e);assert.equal(next.format,'competition');assert.equal(next.sectionSchemaVersion,2);assert.equal(next.driveSections,undefined);
+ assert.deepEqual(next.items.map(i=>i.section),[1,-1,8]);assert.equal(next.items[1].previousSection,'Закупка работ и услуг');
+ for(let index=0;index<e.items.length;index++){
+  const {section:oldSection,previousSection:oldPrevious,...original}=e.items[index];
+  const {section:newSection,previousSection:newPrevious,...actual}=next.items[index];
+  assert.deepEqual(actual,original);assert.notEqual(next.items[index],e.items[index]);
+ }
+ assert.equal(next.customField,e.customField);assert.equal(next.sourceSeed,e.sourceSeed);
+ assert.equal(next.items.reduce((sum,i)=>sum+i.qty*i.price,0),e.items.reduce((sum,i)=>sum+i.qty*i.price,0));
+ assert.ok(budgetIssues(next).some(message=>/выберите раздел/.test(message)));
+ assert.deepEqual(prepareBudgetSectionUpgrade(next),next,'reopening or repeated preparation must not interpret new indexes as legacy ones');
+});
+test('only exact section titles and narrow known aliases are accepted without guessing from expense names',()=>{
+ assert.equal(matchBudgetSection('  13. Организация церемоний, культурных программ и экскурсий  ',SUBSIDY_SECTIONS),12);
+ assert.equal(matchBudgetSection('Фото- и видеосъёмка мероприятия',SUBSIDY_SECTIONS),8);
+ assert.equal(matchBudgetSection('Трансфер',SUBSIDY_SECTIONS),10);
+ assert.equal(matchBudgetSection('Оплата труда штатных работников, включая НДФЛ',SUBSIDY_SECTIONS),0);
+ for(const title of ['Оплата труда','Страховые взносы','Закупка работ и услуг','Иные расходы','Аренда и приобретение оборудования и расходных материалов'])assert.equal(matchBudgetSection(title,SUBSIDY_SECTIONS),-1,title);
+ const next=prepareBudgetSectionUpgrade({...estimate(),items:[{...estimate().items[0],section:5,name:'Фото- и видеосъемка'}]});
+ assert.equal(next.items[0].section,-1);assert.equal(next.items[0].previousSection,LEGACY_BUDGET_FORMATS.competition.sections[5]);
+});
+test('a linked original and the grant form cannot be upgraded through the subsidy preview',()=>{
+ const linked={...estimate(),driveFile:'google-doc',driveSections:['Первый раздел','Второй раздел'],items:[{...estimate().items[0],section:1}]},before=structuredClone(linked);
+ assert.deepEqual(budgetFormat(linked).sections,linked.driveSections);assert.equal(needsBudgetSectionUpgrade(linked),true);
+ assert.throws(()=>prepareBudgetSectionUpgrade(linked),/связанной сметы/);assert.deepEqual(linked,before);
+ const grant={...estimate(),format:'grant',sectionSchemaVersion:2};assert.equal(needsBudgetSectionUpgrade(grant),false);assert.throws(()=>prepareBudgetSectionUpgrade(grant),/Форма гранта/);
+ const fresh={...estimate(),sectionSchemaVersion:2};assert.equal(needsBudgetSectionUpgrade(fresh),false);assert.equal(needsBudgetSectionUpgrade(estimate()),true);assert.equal(needsBudgetSectionUpgrade(undefined),false);
+});
+test('new subsidy numbering remains consecutive when only the last or distant sections have expenses',()=>{
+ const e={...estimate(),sectionSchemaVersion:2,items:[{...estimate().items[0],section:12},{...estimate().items[0],id:'other',section:4}]};
+ assert.deepEqual(visibleBudgetGroups(e).map(g=>[g.index,g.number,g.name]),[[4,'1',SUBSIDY_SECTIONS[4]],[12,'2',SUBSIDY_SECTIONS[12]]]);
+ assert.deepEqual(budgetIssues(e),[]);
 });
 test('selected budget positions are copied and refresh is explicit, retaining manual deal positions',()=>{
  const e=estimate(),d=deal();e.items[0].price=100;assert.equal(d.items[0].price,10.115);

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dictionaryKey} from '../docs/subject-grammar.js';
+import {BUDGET_FORMATS,SUBSIDY_SECTIONS,budgetFormat} from '../docs/project-budget.js';
 import {
  nextContractNumber,contractNumberTaken,applyProjectDefaults,projectServiceSubject,
  proposedSubject,enableAutomaticSubject,resetProjectField,projectDocumentYear,
- readProjectCard,projectCardFields,estimateWithProjectCard,synchronizeProjectDocuments
+ readProjectCard,projectCardFields,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults
 } from '../docs/project-cards.js';
 const folder={id:'national',name:'День иностранного студента',code:'НА',profiles:{2026:{startDate:'2026-09-01',endDate:'2026-10-31',contractName:'межвузовского фестиваля «День иностранного студента»',signerEnabled:false,signerPosition:'Председатель',signerName:'И. И. Иванов'}}};
 const autoDeal=patch=>({id:'new',folderId:folder.id,type:'services',date:'2026-11-29',subject:'',subjectMode:'auto',subjectVersion:1,projectDefaults:{date:'2026-11-29',subject:''},items:[{id:'role',name:'Руководитель проекта',qty:1,price:5000}],...patch});
@@ -126,5 +127,36 @@ test('changing funding type updates existing estimate layouts without dropping e
  const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
  const e={id:'e',folderId:'f',year:'2026',format:'grant',heading:'Бюджет',projectInfo:{name:'Проект',fundingType:'grant'},items:[{id:'insurance',section:2,name:'Взносы',qty:1,price:100},{id:'other',section:0,name:'Координатор',qty:2,price:150}]};
  f.profiles[2026].fundingType='subsidy';synchronizeProjectDocuments({folders:[f],deals:[],estimates:[e]});
- assert.equal(e.format,'competition');assert.equal(e.items.length,2);assert.equal(e.items[0].section,1);assert.equal(e.items[1].section,-1);assert.match(e.items[1].previousSection,/Оплата труда штатных/);assert.equal(e.items[1].price,150);
+ assert.equal(e.format,'competition');assert.equal(e.sectionSchemaVersion,2);assert.equal(e.items.length,2);assert.equal(e.items[0].section,-1);assert.equal(e.items[0].previousSection,'Страховые взносы');assert.equal(e.items[1].section,0);assert.equal(e.items[1].previousSection,undefined);assert.equal(e.items[1].price,150);
+});
+
+test('saving the annual subsidy card keeps every legacy section index until an explicit reviewed upgrade',()=>{
+ const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'subsidy',agreementNumber:'Новое соглашение'}}};
+ const estimates=['competition','forum','subsidy'].map((format,index)=>({id:format,folderId:'f',year:'2026',format,items:[{id:'row-'+index,section:2,name:'Согласованная позиция',qty:2,price:123.45}]}));
+ const old=estimates.map(e=>({format:e.format,sections:structuredClone(budgetFormat(e).sections),items:structuredClone(e.items)}));
+ const data={folders:[f],deals:[],estimates};synchronizeProjectDocuments(data);
+ estimates.forEach((e,index)=>{assert.equal(e.format,old[index].format);assert.equal(e.sectionSchemaVersion,undefined);assert.deepEqual(e.items,old[index].items);assert.deepEqual(budgetFormat(e).sections,old[index].sections);});
+ assert.equal(synchronizeProjectDocuments(data),false);
+ const e={id:'explicit',folderId:'f',year:'2026',format:'competition',items:[{id:'broad',section:5,name:'Фото- и видеосъемка',qty:2,price:123.45}]};
+ applyEstimateProjectDefaults(e,f,f,true);assert.equal(e.sectionSchemaVersion,2);assert.equal(e.items[0].section,-1);assert.equal(e.items[0].previousSection,'Закупка работ и услуг');assert.equal(e.items[0].price,123.45);
+});
+
+test('changing to a grant reads the actual old or new subsidy labels and keeps the original grant form',()=>{
+ const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
+ const row={id:'row',section:5,name:'Оборудование',description:'Исходный текст',unit:'комплект',qty:2,price:123.45,cofinancing:10};
+ const old={id:'old',folderId:'f',year:'2026',format:'competition',projectInfo:{fundingType:'subsidy'},items:[structuredClone(row)]};
+ const modern={...structuredClone(old),id:'new',sectionSchemaVersion:2};
+ const originalGrant={id:'grant',folderId:'f',year:'2026',format:'grant',items:[{...row,section:2}]},originalRows=structuredClone(originalGrant.items);
+ synchronizeProjectDocuments({folders:[f],deals:[],estimates:[old,modern,originalGrant]});
+ assert.equal(old.items[0].previousSection,'Закупка работ и услуг');assert.equal(modern.items[0].previousSection,SUBSIDY_SECTIONS[5]);
+ for(const e of [old,modern]){assert.equal(e.format,'grant');assert.equal(e.sectionSchemaVersion,undefined);assert.equal(e.items[0].section,-1);assert.equal(e.items[0].price,row.price);assert.equal(e.items[0].cofinancing,10);assert.equal(budgetFormat(e),BUDGET_FORMATS.grant);}
+ assert.deepEqual(originalGrant.items,originalRows);assert.equal(budgetFormat(originalGrant).sections.length,11);assert.deepEqual(budgetFormat(originalGrant).numbers,['1.1','1.2','1.3','2','3','4','5','6','7','8','9']);
+});
+
+test('changing annual funding cannot replace sections controlled by a Google document',()=>{
+ const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
+ for(const link of [{driveFile:'linked-doc',driveSections:['По оригиналу']},{driveFile:'linked-doc'},{driveSections:['Сохраненный самостоятельный раздел']}]){
+  const e={id:'e',folderId:'f',year:'2026',format:'competition',projectInfo:{fundingType:'subsidy'},items:[{id:'i',section:0,name:'Позиция',qty:2,price:10}],...link},rows=structuredClone(e.items),sections=structuredClone(budgetFormat(e).sections);
+  applyEstimateProjectDefaults(e,f);assert.equal(e.format,'competition');assert.equal(e.sectionSchemaVersion,undefined);assert.deepEqual(e.items,rows);assert.deepEqual(budgetFormat(e).sections,sections);
+ }
 });

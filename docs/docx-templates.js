@@ -1,7 +1,7 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=106';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=107';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=106';
-import * as G from './docgen.js?v=106';
+import {projectReferenceText} from './document-library.js?v=107';
+import * as G from './docgen.js?v=107';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));

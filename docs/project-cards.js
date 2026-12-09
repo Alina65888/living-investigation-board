@@ -1,7 +1,7 @@
-import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=106';
-import {projectCode,dealYear} from './document-library.js?v=106';
-import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=106';
-import {composeSubject} from './subject-grammar.js?v=106';
+import {BUDGET_FORMATS,BUDGET_SECTION_SCHEMA_VERSION,budgetFormat,estimateHeading,matchBudgetSection,needsBudgetSectionUpgrade} from './project-budget.js?v=107';
+import {projectCode,dealYear} from './document-library.js?v=107';
+import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=107';
+import {composeSubject} from './subject-grammar.js?v=107';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -89,13 +89,15 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
  const card=resolvedProject(folder,estimate.year),old=estimate.projectInfo||resolvedProject(oldFolder,estimate.year);
  const format=card.fundingType==='grant'?'grant':card.fundingType==='subsidy'?'competition':null;
  // Older subsidy templates have their own sections. Saving the annual card is not a format upgrade.
- const sameSubsidy=format==='competition'&&['forum','subsidy'].includes(estimate.format);
- if(!estimate.driveSections?.length&&format&&estimate.format!==format&&
+ const sameSubsidy=format==='competition'&&estimate.format!=='grant';
+ const explicitUpgrade=upgradeSubsidy&&format==='competition'&&needsBudgetSectionUpgrade(estimate);
+ if(!estimate.driveFile&&!estimate.driveSections?.length&&format&&(estimate.format!==format||explicitUpgrade)&&
     (upgradeSubsidy||(!sameSubsidy&&(!estimate.projectInfo||old.fundingType!==card.fundingType)))){
-  const previous=BUDGET_FORMATS[estimate.format],next=BUDGET_FORMATS[format];
-  for(const item of estimate.items||[]){const title=previous?.sections[Number(item.section)]||item.previousSection||'';item.section=next.sections.indexOf(title);if(item.section<0)item.previousSection=title;else delete item.previousSection;}
+  const previous=budgetFormat(estimate),next=BUDGET_FORMATS[format];
+  for(const item of estimate.items||[]){const title=previous.sections[Number(item.section)]||item.previousSection||'';item.section=matchBudgetSection(title,next.sections);if(item.section<0)item.previousSection=title;else delete item.previousSection;}
   if(!estimate.heading||estimate.heading===previous?.heading)estimate.heading=next.heading;
   estimate.format=format;
+  if(format==='competition')estimate.sectionSchemaVersion=BUDGET_SECTION_SCHEMA_VERSION;else delete estimate.sectionSchemaVersion;
  }
  for(const key of ['officialName','externalCustomer','customerId','agreementNumber','agreementDate'])if(Object.hasOwn(card,key)&&(key!=='customerId'||card[key]))setLinked(estimate,key,card[key]);
  for(const [key,prefix] of [['subtitle','на реализацию проекта'],['registryTitle','по проекту']]){
