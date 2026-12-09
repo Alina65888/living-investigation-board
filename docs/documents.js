@@ -1,22 +1,22 @@
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=104';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=104';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=104';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=105';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=105';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=105';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=104';
-import * as G from './docgen.js?v=104';
-import * as PP from './payment-orders.js?v=104';
-import * as PR from './payment-records.js?v=104';
-import * as DT from './document-tools.js?v=104';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=104';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=104';
-import {buildDocumentPreview} from './document-preview.js?v=104';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=104';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=104';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=105';
+import * as G from './docgen.js?v=105';
+import * as PP from './payment-orders.js?v=105';
+import * as PR from './payment-records.js?v=105';
+import * as DT from './document-tools.js?v=105';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=105';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=105';
+import {buildDocumentPreview} from './document-preview.js?v=105';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=105';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=105';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=104';
-import {seedPearlBudget} from './pearl-budget.js?v=104';
-import {renderProjectBudget} from './project-budget-ui.js?v=104';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=104';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=105';
+import {seedPearlBudget} from './pearl-budget.js?v=105';
+import {renderProjectBudget} from './project-budget-ui.js?v=105';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=105';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -340,7 +340,7 @@ export function createDocumentsUI(ctx){
   async function updateTemplates(templates){
     return commitDocuments(next=>{
       next.templates=templates;
-      if(new TextEncoder().encode(JSON.stringify(next)).length>5*1024*1024-65536)throw new Error('Не хватает места для шаблона и предыдущей версии. Уменьшите размер файла.');
+      if(new TextEncoder().encode(JSON.stringify(next)).length>5*1024*1024-65536)throw new Error('Не удалось сохранить шаблон: общий объем документов, всех шаблонов и их предыдущих версий достиг предела 5 МБ. Текущий шаблон остается прежним. Уменьшите встроенные изображения или шрифты в обновляемом файле.');
     });
   }
   function route(){ctx.routeChanged?.();}
@@ -787,7 +787,7 @@ export function createDocumentsUI(ctx){
           await flush();
           if(!c||!e||issue)throw Error('Проверьте готовность договора.');
           const entry=data.templates?.[G.templateName('contract',d,e)];
-          const blob=await G.contractDocx({...d,projectInfo:fileProject(d)},c,e,entry?templateBytes(entry):undefined);
+          const blob=await G.contractDocx({...d,projectInfo:fileProject(d)},c,e,entry?await templateBytes(entry):undefined);
           const projection=await contractParagraphs(blob);
           const result=await saveToDrive(blob,documentFilename('contract',d,e,fileProject(d),data.parties),d.folderId,projectDocumentYear(d),{deal:d.id,kind:'contract',revision:currentDocsRevision(),refreshFormatting:true,file:linked.file,...projection});
           if(!result.id||!result.contractLinks)throw Error('Сервер не подтвердил обновление.');
@@ -933,7 +933,7 @@ export function createDocumentsUI(ctx){
   async function generateFile(kind,d,c,e){
     let blob;
     d.projectInfo=fileProject(d);
-    const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?templateBytes(entry):undefined;
+    const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?await templateBytes(entry):undefined;
     if(kind==='payment'){const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
     if(kind==='contract')blob=await G.contractDocx(d,c,e,buffer);
     if(kind==='invoice')blob=await G.invoiceDocx(d,c,e,buffer);

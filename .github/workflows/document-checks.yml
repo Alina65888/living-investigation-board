@@ -43,7 +43,7 @@ jobs:
           - name: subject
             files: subject-automation
           - name: documents
-            files: contract-download npd-templates payment-orders
+            files: contract-download npd-templates template-limits payment-orders
           - name: projects
             files: project-budget document-folders project-budget-import history-budget pearl-budget
           - name: reliability

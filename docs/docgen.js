@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=104';
+import {projectReferenceText} from './document-library.js?v=105';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -149,7 +149,7 @@ export const partyShortTitle = p => p.kind === 'org'
   : partyTitle(p);
 
 // Shared compatibility suggestions; automatic composition lives in subject-grammar.
-export {serviceForm,serviceSubjectFromItems} from './subject-grammar.js?v=104';
+export {serviceForm,serviceSubjectFromItems} from './subject-grammar.js?v=105';
 export const vatPayer = p => (p.kind === 'org' || p.kind === 'ip') && !!p.vat;
 export const vatRate = p => vatPayer(p) ? (+p.vatRate || 20) : 0;
 export function vatAmount(total, p) { const r = vatRate(p); return r ? Math.round(total * r / (100 + r) * 100) / 100 : 0; }
@@ -220,22 +220,37 @@ export function checkDeal(deal, customer, executor) {
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 export const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const enc = new TextEncoder(), dec = new TextDecoder();
-// Stored (uncompressed) zip — valid for Word/Excel/LibreOffice and tiny to implement.
-export function zip(files) {
+function zipEntries(entries) {
   const parts = [], central = []; let offset = 0;
-  for (const [name, data] of Object.entries(files)) {
-    const body = typeof data === 'string' ? enc.encode(data) : data, nm = enc.encode(name), crc = crc32(body);
+  for (const {name, body, packed=body, method=0} of entries) {
+    const nm = enc.encode(name), crc = crc32(body);
     const h = new DataView(new ArrayBuffer(30));
-    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [14, crc, 4], [18, body.length, 4], [22, body.length, 4], [26, nm.length, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
-    parts.push(new Uint8Array(h.buffer), nm, body);
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, method, 2], [14, crc, 4], [18, packed.length, 4], [22, body.length, 4], [26, nm.length, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    parts.push(new Uint8Array(h.buffer), nm, packed);
     const c = new DataView(new ArrayBuffer(46));
-    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [16, crc, 4], [20, body.length, 4], [24, body.length, 4], [28, nm.length, 2], [42, offset, 4]].forEach(([o, v, s]) => s === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, method, 2], [16, crc, 4], [20, packed.length, 4], [24, body.length, 4], [28, nm.length, 2], [42, offset, 4]].forEach(([o, v, s]) => s === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
     central.push(new Uint8Array(c.buffer), nm);
-    offset += 30 + nm.length + body.length;
+    offset += 30 + nm.length + packed.length;
   }
   const size = central.reduce((s, x) => s + x.length, 0), e = new DataView(new ArrayBuffer(22));
-  [[0, 0x06054b50, 4], [8, Object.keys(files).length, 2], [10, Object.keys(files).length, 2], [12, size, 4], [16, offset, 4]].forEach(([o, v, s]) => s === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
+  [[0, 0x06054b50, 4], [8, entries.length, 2], [10, entries.length, 2], [12, size, 4], [16, offset, 4]].forEach(([o, v, s]) => s === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
+}
+const zipBodies=files=>Object.entries(files).map(([name,data])=>({name,body:typeof data==='string'?enc.encode(data):data}));
+// Generators keep their synchronous, stored ZIP format. Uploaded templates use
+// ordinary DOCX compression for persistence, without changing any entry's bytes.
+export function zip(files) { return zipEntries(zipBodies(files)); }
+export async function zipCompressed(files) {
+  const entries=zipBodies(files);
+  for(const entry of entries){
+    let stream;try{stream=new CompressionStream('deflate');}catch{throw new Error('Для сохранения шаблона обновите браузер до последней версии.');}
+    // The standard deflate stream has a two-byte zlib header and four-byte
+    // checksum. ZIP stores the raw DEFLATE payload and its own CRC32 instead.
+    const wrapped=new Uint8Array(await new Response(new Blob([entry.body]).stream().pipeThrough(stream)).arrayBuffer());
+    const packed=wrapped.subarray(2,wrapped.length-4);
+    if(packed.length<entry.body.length)Object.assign(entry,{packed,method:8});
+  }
+  return zipEntries(entries);
 }
 // Reads a stored zip (our template is saved without compression).
 export function unzipStored(buf) {
@@ -252,7 +267,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=104';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=105';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------
