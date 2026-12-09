@@ -47,7 +47,7 @@ jobs:
           - name: projects
             files: project-budget document-folders project-budget-import history-budget pearl-budget
           - name: reliability
-            files: document-tools document-reliability workspace-queue backup drive-files
+            files: document-tools document-sync-status document-reliability workspace-queue backup drive-files
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

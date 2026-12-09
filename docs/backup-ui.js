@@ -1,4 +1,4 @@
-import {api} from './workspace-store.js?v=103';
+import {api} from './workspace-store.js?v=104';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const countNames={projects:'проектов',tasks:'задач',events:'событий',deals:'договоров',parties:'контрагентов',estimates:'смет',paymentOrders:'ПП',letters:'писем',letter_templates:'макетов',letter_signatures:'подписей',letter_template_signatures:'подписей макетов',letter_events:'событий истории',google_drive_state:'привязок',users:'участников',files:'вложений',thread:'комментариев',problems:'вопросов',problem_requests:'запросов',problem_reads:'отметок прочтения',notifications:'уведомлений',festival_diploma_drafts:'черновиков'};

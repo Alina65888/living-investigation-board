@@ -1,6 +1,7 @@
-import {mergeWorkspaceState} from './workspace-rebase.js?v=103';
-import {applyConfirmedDocumentChange} from './document-save-queue.js?v=103';
-import {contractSnapshots} from './deal-archive.js?v=103';
+import {mergeWorkspaceState} from './workspace-rebase.js?v=104';
+import {applyConfirmedDocumentChange} from './document-save-queue.js?v=104';
+import {contractSyncMessage} from './document-sync.js?v=104';
+import {contractSnapshots} from './deal-archive.js?v=104';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';
@@ -68,7 +69,7 @@ export function rememberContractLinks(links){
   dispatchEvent(new CustomEvent('document-drive-status'));
   for(const el of document.querySelectorAll('[data-contract-status]')){
     const link=contractLink(el.dataset.contractStatus);
-    if(link?.message)el.textContent=link.message;
+    if(link)el.textContent=contractSyncMessage(link);
   }
   clearTimeout(contractStatusTimer);
   if(links.some(link=>link.state==='pending')){

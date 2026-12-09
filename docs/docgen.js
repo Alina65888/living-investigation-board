@@ -1,4 +1,4 @@
-import {projectReferenceText} from './document-library.js?v=103';
+import {projectReferenceText} from './document-library.js?v=104';
 // Contracts, invoices, acts and UPD from one set of party cards and a deal.
 // Pure functions (no DOM): grammar for Russian legal preambles, amounts in words, requisites checks,
 // and template filling that preserves the approved Office packages.
@@ -149,7 +149,7 @@ export const partyShortTitle = p => p.kind === 'org'
   : partyTitle(p);
 
 // Shared compatibility suggestions; automatic composition lives in subject-grammar.
-export {serviceForm,serviceSubjectFromItems} from './subject-grammar.js?v=103';
+export {serviceForm,serviceSubjectFromItems} from './subject-grammar.js?v=104';
 export const vatPayer = p => (p.kind === 'org' || p.kind === 'ip') && !!p.vat;
 export const vatRate = p => vatPayer(p) ? (+p.vatRate || 20) : 0;
 export function vatAmount(total, p) { const r = vatRate(p); return r ? Math.round(total * r / (100 + r) * 100) / 100 : 0; }
@@ -252,7 +252,7 @@ export function unzipStored(buf) {
 }
 
 // Word output uses the original, anonymized Office packages.
-export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=103';
+export { contractDocx, invoiceDocx, actDocx, templateName, contractIssue, contractAvailability, contractTemplateInfo } from './docx-templates.js?v=104';
 const x = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ---------- UPD (fills docs/templates/upd.xlsx) ----------

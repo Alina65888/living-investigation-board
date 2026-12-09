@@ -9,9 +9,16 @@ function ok(bool $v,string $m):void{if(!$v)throw new Exception($m);}
 function gd_get(string $k):array{return $GLOBALS['db'][$k]??[];}
 function gd_put(string $k,array $v):void{$GLOBALS['db'][$k]=$v;}
 function gd_token():string{return 'test-token';}
-function bs_source(array $l):array{return ['version'=>(string)$GLOBALS['version']];}
+function bs_source(array $l):array{
+    if(isset($GLOBALS['remoteContracts'][$l['file']]))return ['version'=>(string)$GLOBALS['remoteContracts'][$l['file']]['version']];
+    return ['version'=>(string)$GLOBALS['version']];
+}
 function gd_http(string $url,string $method,?string $body,array $headers):array{
-    if(str_contains($url,'docs.googleapis.com'))return $GLOBALS['doc'];
+    if(str_contains($url,'docs.googleapis.com')){
+        $file=basename((string)parse_url($url,PHP_URL_PATH));
+        if(isset($GLOBALS['remoteContracts'][$file]))return $GLOBALS['remoteContracts'][$file]['doc'];
+        return $GLOBALS['doc'];
+    }
     $meta=json_decode($body,true);$id='folder-'.count($GLOBALS['folders']);
     $GLOBALS['folders'][$id]=$meta+['id'=>$id,'capabilities'=>['canAddChildren'=>true]];
     return ['id'=>$id];
@@ -26,6 +33,16 @@ function gd_api(string $path,array $args):array{
     return ['files'=>$found];
 }
 function bs_docs_api(string $file,array $batch):array{
+    if(isset($GLOBALS['remoteContracts'][$file])){
+        $remote=&$GLOBALS['remoteContracts'][$file];
+        ok($batch['writeControl']['requiredRevisionId']===$remote['doc']['revisionId'],'each contract uses its own atomic revision');
+        $GLOBALS['isolationWrites'][]=$file;
+        ok($file==='isolation-success','conflicting original must not be written');
+        ok(($batch['requests'][1]['insertText']['text']??'')==='2','healthy contract receives its own generated edit');
+        $remote['doc']['revisionId']='saved-v2';$remote['version']++;
+        $remote['doc']['tabs'][0]['documentTab']['body']['content']=[para('Сумма 200 рублей',1)];
+        return ['writeControl'=>['requiredRevisionId'=>'saved-v2']];
+    }
     ok($file==='same-original','file identity');
     ok($batch['writeControl']['requiredRevisionId']===$GLOBALS['doc']['revisionId'],'atomic revision control');
     $GLOBALS['batches'][]=$batch;
@@ -94,3 +111,49 @@ foreach(['contract:','contract-create:','budget:'] as $prefix){
     ok(!gd_get($prefix.hash('sha256','one'))&&gd_get($prefix.hash('sha256','two')),'only selected records detached');
 }
 echo "Passed removal of contract and budget bindings without changing Drive files.\n";
+
+// Two real links in one batch: a changed Drive original must block only itself.
+// Exercise the actual shutdown queue, not merely two hand-written dc_sync calls.
+$db=[];$race=false;$isolationWrites=[];
+$original=doc([para('Сумма 100 рублей',1)]);
+$manual=doc([para('Ручная правка на Диске',1)]);$manual['revisionId']='manual-v2';
+$remoteContracts=[
+    'isolation-conflict'=>['version'=>2,'doc'=>$manual],
+    'isolation-success'=>['version'=>1,'doc'=>$original]
+];
+$conflictId='conflicting-contract';$successId='healthy-contract';$conflictKey=dc_key($conflictId);$successKey=dc_key($successId);
+$isolationData=(object)['deals'=>[
+    (object)['id'=>$conflictId,'folderId'=>'p','date'=>'2026-12-01','executorId'=>'e'],
+    (object)['id'=>$successId,'folderId'=>'p','date'=>'2026-12-01','executorId'=>'e']
+]];
+$isolationUpdates=(object)[
+    $conflictId=>(object)['paragraphs'=>['Сумма 200 рублей'],'rows'=>[]],
+    $successId=>(object)['paragraphs'=>['Сумма 200 рублей'],'rows'=>[]]
+];
+$isolationLink=fn(string $id,string $file)=>[
+    'deal'=>$id,'file'=>$file,'state'=>'ready','version'=>'1','stamp'=>dc_stamp($original),
+    'source'=>['Сумма 100 рублей'],'project'=>'p','year'=>'2026','party'=>'e'
+];
+gd_put($conflictKey,$isolationLink($conflictId,'isolation-conflict')+['message'=>'']);
+gd_put($successKey,$isolationLink($successId,'isolation-success'));
+$blocked=gd_get($conflictKey);$blocked['state']='blocked';$blocked['message']='Сверьте этот оригинал.';gd_put($conflictKey,$blocked);
+$onlyHealthy=dc_stage($isolationData,$isolationData,$isolationUpdates);
+ok($onlyHealthy===[$successKey],'an already blocked contract does not prevent staging the other contract');
+ok(gd_get($conflictKey)['message']==='Сверьте этот оригинал.','staging preserves the specific conflict');
+// Start with two pending jobs, so the first conflict is discovered in the queue.
+gd_put($conflictKey,$isolationLink($conflictId,'isolation-conflict'));
+gd_put($successKey,$isolationLink($successId,'isolation-success'));
+$jobs=dc_stage($isolationData,$isolationData,$isolationUpdates);
+ok($jobs===[$conflictKey,$successKey],'both edits queued before checking the remote originals');
+$siteData=json_encode($isolationData,JSON_FLAGS);
+dc_after_save($jobs,null);
+ok($isolationWrites===[],'scheduling the shutdown queue does not synchronously write to Google');
+register_shutdown_function(static function()use($conflictKey,$successKey,$manual,$siteData,$isolationData){
+    ok(gd_get($conflictKey)['state']==='blocked','only changed original is blocked');
+    ok(gd_get($successKey)['state']==='ready','the following healthy contract completes in the same shutdown batch');
+    ok($GLOBALS['isolationWrites']===['isolation-success'],'no write to the conflicted original');
+    ok($GLOBALS['remoteContracts']['isolation-conflict']['doc']===$manual,'remote manual edit is preserved');
+    ok(gd_get($successKey)['source']===['Сумма 200 рублей'],'healthy link records its acknowledged source');
+    ok(json_encode($isolationData,JSON_FLAGS)===$siteData,'Drive conflict does not change the saved site snapshot');
+    echo "PASS isolated contract sync: one conflict, one successful update, preserved remote edit and site snapshot, independent blocked state.\n";
+});

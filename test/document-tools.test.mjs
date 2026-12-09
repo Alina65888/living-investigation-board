@@ -95,6 +95,6 @@ test('readiness and sync states distinguish incomplete data, pending Drive sync,
   assert.equal(paymentReadiness({...data.paymentOrders[0],paymentNumber:''},data).state,'incomplete');
   const saved=documentSyncStatus({site:'saved',drive:{state:'pending'}});assert.equal(saved.siteLabel,'Сохранено на сайте');assert.equal(saved.state,'syncing');assert.match(saved.driveLabel,/Синхронизация/);
   const failed=documentSyncStatus({site:'error',drive:{state:'ready'},error:'Не удалось сохранить'});assert.equal(failed.state,'error');assert.equal(failed.siteLabel,'Не сохранено на сайте');assert.equal(failed.detail,'Не удалось сохранить');
-  const conflict=documentSyncStatus({site:'saved',drive:{state:'blocked',message:'Файл изменен на Диске'}});assert.equal(conflict.state,'review');assert.match(conflict.driveLabel,/требуется проверка/);
+  const conflict=documentSyncStatus({site:'saved',drive:{state:'blocked',message:'Файл изменен на Диске'}});assert.equal(conflict.state,'review');assert.equal(conflict.siteState,'saved');assert.equal(conflict.driveState,'review');assert.match(conflict.driveLabel,/нужно сверить 1 договор/);
   assert.equal(documentSyncStatus({local:true}).siteLabel,'Сохранено в этом браузере');
 });

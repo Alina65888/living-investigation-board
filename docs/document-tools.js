@@ -1,7 +1,9 @@
-import * as G from './docgen.js?v=103';
-import {paymentIssues} from './payment-orders.js?v=103';
-import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=103';
-import {safeFilename,shortCounterpartyName} from './document-library.js?v=103';
+import * as G from './docgen.js?v=104';
+import {paymentIssues} from './payment-orders.js?v=104';
+import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=104';
+import {safeFilename,shortCounterpartyName} from './document-library.js?v=104';
+import {documentSyncStatus,contractSyncMessage,contractCount} from './document-sync.js?v=104';
+export {documentSyncStatus,contractSyncMessage};
 
 // Document tools operate on an explicit snapshot. The caller owns persistence,
 // revision checks and opening the existing editors; nothing here writes to Drive.
@@ -51,17 +53,6 @@ export function paymentReadiness(record,data){
   const {deal,customer,executor,project}=paymentContext(data,record);
   const issues=paymentIssues(deal,customer,executor,project);
   return {state:issues.length?'incomplete':'ready',label:issues.length?'Нужно заполнить':'Готово к скачиванию',issues};
-}
-
-// Show separate facts for the site and Drive. A successful site save never
-// implies that an asynchronous Drive request has already completed.
-export function documentSyncStatus({site='saved',drive=null,local=false,error=''}={}){
-  const siteStates={saving:'Сохраняем на сайте…',saved:local?'Сохранено в этом браузере':'Сохранено на сайте',offline:'Нет связи · изменения ожидают сохранения',error:'Не сохранено на сайте',conflict:'Есть конфликт изменений'};
-  const links=Array.isArray(drive)?drive:drive?[drive]:[];
-  const states=links.map(link=>typeof link==='string'?link:link.state);
-  let driveLabel=local?'Google Диск недоступен в локальном режиме':!links.length?'Нет связанного файла на Google Диске':states.some(state=>['blocked','error','conflict'].includes(state))?'Google Диск: требуется проверка':states.some(state=>['pending','waiting','syncing'].includes(state))?'Синхронизация с Google Диском…':states.every(state=>state==='ready'||state==='saved')?'Синхронизировано с Google Диском':'Статус Google Диска неизвестен';
-  const state=['error','offline','conflict'].includes(site)?site:site==='saving'?'saving':states.some(state=>['blocked','error','conflict'].includes(state))?'review':states.some(state=>['pending','waiting','syncing'].includes(state))?'syncing':'saved';
-  return {state,siteLabel:siteStates[site]||siteStates.saved,driveLabel,detail:error||links.map(link=>typeof link==='object'?link.message:'').filter(Boolean).join(' ')};
 }
 
 function searchRecord(data,kind,entry){
@@ -304,9 +295,24 @@ export async function chooseDocumentBundle(documents,{trigger=document.activeEle
   });
 }
 
-export function renderDocumentStatus(element,status){
-  element.className='document-sync-status';element.dataset.state=status.state;element.setAttribute('role','status');
-  element.innerHTML=`<span class="document-sync-dot" aria-hidden="true"></span><span><strong>${esc(status.siteLabel)}</strong><small>${esc(status.driveLabel)}</small>${status.detail?`<small class="document-tools-error">${esc(status.detail)}</small>`:''}</span>`;
+export function renderDocumentStatus(element,status,{open}={}){
+  const wasOpen=element.querySelector('[data-sync-review]')?.getAttribute('aria-expanded')==='true';
+  const focused=element.contains(document.activeElement)?document.activeElement:null;
+  const focusKey=focused?.hasAttribute('data-sync-review')?{kind:'review'}:focused?.dataset.syncOpen?{kind:'open',id:focused.dataset.syncOpen}:focused?.hasAttribute('data-sync-file')?{kind:'file',id:focused.closest('[data-sync-issue]')?.dataset.syncIssue}:null;
+  const issues=(status.issues||[]).filter(issue=>issue.deal),panelId=element.dataset.syncPanelId||'document-sync-'+uid();element.dataset.syncPanelId=panelId;
+  element.className='document-sync-status';element.dataset.state=status.state;element.removeAttribute('role');
+  element.innerHTML=`<div class="document-sync-fact" data-sync-site data-state="${esc(status.siteState||status.site||'saved')}" role="status"><span class="document-sync-dot" aria-hidden="true"></span><span><strong>${esc(status.siteLabel)}</strong>${status.detail?`<small class="document-tools-error">${esc(status.detail)}</small>`:''}</span></div>
+    <div class="document-sync-fact" data-sync-drive data-state="${esc(status.driveState||'unknown')}"><span class="document-sync-dot" aria-hidden="true"></span><span><small role="status">${esc(status.driveLabel)}</small>${status.driveDetail?`<small class="document-sync-note">${esc(status.driveDetail)}</small>`:''}${issues.length?`<button type="button" class="document-sync-review" data-sync-review aria-expanded="${wasOpen}" aria-controls="${esc(panelId)}">${status.single?'Сверить договор':'Показать договоры'} <span aria-hidden="true">${wasOpen?'⌃':'⌄'}</span></button>`:''}</span></div>
+    ${issues.length?`<section class="document-sync-issues" data-sync-issues id="${esc(panelId)}" ${wasOpen?'':'hidden'} aria-label="Договоры для сверки"><p data-sync-scope-note>${status.single?'Проверка касается только этого договора.':'Проверка касается только перечисленных договоров.'} Другие договоры обрабатываются независимо.${status.counts?.pending?' Ожидают отправки: '+contractCount(status.counts.pending)+'.':''}</p>${issues.map(issue=>{
+      const url=/^[A-Za-z0-9_-]{10,200}$/.test(issue.file||'')?'https://docs.google.com/document/d/'+issue.file+'/edit':'';
+      return `<article data-sync-issue="${esc(issue.deal)}"><strong>${esc(issue.title||'Договор без номера')}</strong>${issue.context?`<small>${esc(issue.context)}</small>`:''}<p>${esc(issue.reason||contractSyncMessage(issue))}</p><div class="document-sync-actions">${open?`<button type="button" class="btn" data-sync-open="${esc(issue.deal)}">Открыть на сайте</button>`:''}${url?`<a class="btn" data-sync-file href="${esc(url)}" target="_blank" rel="noopener">Открыть на Google Диске ↗</a>`:''}</div></article>`;
+    }).join('')}</section>`:''}`;
+  const review=element.querySelector('[data-sync-review]'),panel=element.querySelector('[data-sync-issues]');
+  review?.addEventListener('click',()=>{const expanded=review.getAttribute('aria-expanded')!=='true';review.setAttribute('aria-expanded',String(expanded));panel.hidden=!expanded;review.querySelector('span').textContent=expanded?'⌃':'⌄';});
+  element.querySelectorAll('[data-sync-open]').forEach(button=>button.onclick=()=>{const issue=issues.find(item=>item.deal===button.dataset.syncOpen);if(issue)open?.({kind:'deal',id:issue.deal,folderId:issue.folderId,year:issue.year});});
+  if(focusKey?.kind==='review')review?.focus({preventScroll:true});
+  else if(focusKey?.kind==='open')[...element.querySelectorAll('[data-sync-open]')].find(button=>button.dataset.syncOpen===focusKey.id)?.focus({preventScroll:true});
+  else if(focusKey?.kind==='file')[...element.querySelectorAll('[data-sync-issue]')].find(row=>row.dataset.syncIssue===focusKey.id)?.querySelector('[data-sync-file]')?.focus({preventScroll:true});
 }
 
 export function mountDocumentTools(host,{getData,open,commit,onRestored,toast,entityId='',getStatus,generateBundle,onRetry}={}){
@@ -321,7 +327,7 @@ export function mountDocumentTools(host,{getData,open,commit,onRestored,toast,en
   function refresh(){
     const current=getData?.()||{},count=current.documentTrash?.length||0;bar.querySelector('[data-document-tool=trash]').textContent='Корзина'+(count?' · '+count:'');
     const status=getStatus?.();bar.querySelector('[data-document-sync]').hidden=!status;
-    if(status){renderDocumentStatus(bar.querySelector('[data-document-sync]'),status.siteLabel?status:documentSyncStatus(status));const retry=bar.querySelector('[data-document-tool=retry]');if(retry)retry.hidden=!['error','offline'].includes(status.site||status.state);}
+    if(status){renderDocumentStatus(bar.querySelector('[data-document-sync]'),status.siteLabel?status:documentSyncStatus(status),{open});const retry=bar.querySelector('[data-document-tool=retry]');if(retry)retry.hidden=!['error','offline'].includes(status.site||status.state);}
   }
   refresh();return {element:bar,refresh,dispose:()=>bar.remove()};
 }

@@ -1,22 +1,22 @@
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=103';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=103';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=103';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=104';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=104';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=104';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=103';
-import * as G from './docgen.js?v=103';
-import * as PP from './payment-orders.js?v=103';
-import * as PR from './payment-records.js?v=103';
-import * as DT from './document-tools.js?v=103';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=103';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=103';
-import {buildDocumentPreview} from './document-preview.js?v=103';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=103';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=103';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=104';
+import * as G from './docgen.js?v=104';
+import * as PP from './payment-orders.js?v=104';
+import * as PR from './payment-records.js?v=104';
+import * as DT from './document-tools.js?v=104';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=104';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=104';
+import {buildDocumentPreview} from './document-preview.js?v=104';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=104';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=104';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=103';
-import {seedPearlBudget} from './pearl-budget.js?v=103';
-import {renderProjectBudget} from './project-budget-ui.js?v=103';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=103';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=104';
+import {seedPearlBudget} from './pearl-budget.js?v=104';
+import {renderProjectBudget} from './project-budget-ui.js?v=104';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=104';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -136,18 +136,29 @@ export function createDocumentsUI(ctx){
     if(result.kind==='folder'){folderId=result.id;folderYear='';editing=null;tab='deals';}
     else if(result.kind==='payment'){editing={kind:'deal',id:result.dealId,step:3,paymentId:result.id};}
     else editing={kind:result.kind,id:result.id,...(result.kind==='deal'?{step:3}:{})};
+    if(['deal','payment','estimate'].includes(result.kind))tab='deals';
     if(lastMain)render(lastMain);
   }
   function documentStatus(selected){
-    const links=(selected?[contractLink(selected.id)]:data.deals.map(d=>contractLink(d.id))).filter(Boolean);
-    const exported=generatedFileLinks().filter(file=>!selected||file.deal===selected.id);
-    const status=DT.documentSyncStatus({site:saveFailed?'conflict':lastSaveError?(transientSaveError(lastSaveError)?'offline':'error'):dirty||pendingSaves?'saving':'saved',drive:links,local:!hosted,error:loadError});
+    const scopedDeals=selected?[selected]:folderDeals(),ids=new Set(scopedDeals.map(deal=>deal.id));
+    const workspaceProject=workspace().projects.find(project=>project.id===currentProject());
+    const workspaceFolders=['all','inbox'].includes(currentProject())?null:new Set(workspaceProject?boardDocumentFolders(workspaceProject,data).map(folder=>folder.id):[]);
+    const links=scopedDeals.map(deal=>{
+      const link=contractLink(deal.id);if(!link)return null;
+      const folder=data.folders.find(item=>item.id===deal.folderId),executor=party(deal.executorId),year=projectDocumentYear(deal);
+      return {...link,folderId:deal.folderId||'unfiled',year,
+        title:['Договор'+(deal.number?' № '+deal.number:' без номера')+(deal.date?' от '+G.shortDate(deal.date):''),executor?shortCounterpartyName(executor):'Контрагент не выбран'].join(' · '),
+        context:[folder?.name||'Без проекта',folder?.organization,year].filter(Boolean).join(' · ')};
+    }).filter(Boolean);
+    const exported=generatedFileLinks().filter(file=>file.deal?ids.has(file.deal):!selected&&(!workspaceFolders||workspaceFolders.has(file.project))&&(!folderId||file.project===folderId)&&(!folderYear||String(file.year)===folderYear)&&(!folderOrg||data.folders.find(folder=>folder.id===file.project)?.organization===folderOrg));
+    const status=DT.documentSyncStatus({site:saveFailed?'conflict':lastSaveError?(transientSaveError(lastSaveError)?'offline':'error'):dirty||pendingSaves?'saving':'saved',drive:links,local:!hosted,error:loadError,single:!!selected});
     if(exported.length){
       const times=exported.map(file=>file.savedAt).filter(Boolean).sort(),last=times.at(-1),date=last?new Date(last):null;
       const sent='На Google Диске сохранено файлов: '+exported.length+(date&&Number.isFinite(date.getTime())?' · последняя отправка '+date.toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'}):'');
-      if(!links.length)status.driveLabel=sent;else status.detail=[status.detail,sent].filter(Boolean).join(' · ');
-      status.detail=[status.detail,'Изменения счета, акта, УПД и ПП отправляются кнопкой «Сохранить на Google Диск».'].filter(Boolean).join(' ');
-    }else if(!links.length&&hosted&&(!driveStatusLoaded||driveStatusError))status.driveLabel=driveStatusError?'Статус Google Диска пока недоступен':'Проверяем файлы на Google Диске…';
+      if(!links.length){status.driveLabel=sent;status.driveState='saved';}
+      else if(selected&&!status.issues.length)status.driveDetail=sent;
+      if(selected)status.driveDetail=[status.driveDetail,'Изменения счета, акта, УПД и ПП отправляются кнопкой «Сохранить на Google Диск».'].filter(Boolean).join(' ');
+    }else if(!links.length&&hosted&&(!driveStatusLoaded||driveStatusError)){status.driveLabel=driveStatusError?'Статус Google Диска пока недоступен':'Проверяем файлы на Google Диске…';status.driveState=driveStatusError?'unknown':'syncing';}
     return status;
   }
   function mountDocumentChrome(main){
@@ -742,7 +753,7 @@ export function createDocumentsUI(ctx){
       const canUseDrive=hosted && folder?.organization==='МАНТ',canPaymentDrive=hosted&&ppProject?.organization==='МАНТ';
       const output=main.querySelector('[data-out]');
       const linked=contractLink(d.id);
-      const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(linked.message||'Изменения сохраняются в этот Google Документ автоматически.')}</p><button type="button" class="btn" data-refresh-contract>Обновить оформление на Google Диске</button><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
+      const linkedControls=linked?`<div class="drive-contract-controls"><a target="_blank" rel="noopener" href="https://docs.google.com/document/d/${esc(linked.file)}/edit">Открыть связанный договор ↗</a><p role="status" data-contract-status="${esc(d.id)}">${esc(DT.contractSyncMessage(linked))}</p><button type="button" class="btn" data-refresh-contract>Обновить оформление на Google Диске</button><button type="button" class="link" data-unlink-contract>Отвязать договор</button></div>`:'';
       if (set.length && (c||payment&&pc)) {
         const documents=set.filter(doc=>doc.id==='payment'?(payment?pc&&pe:c&&e):c&&e&&(doc.id!=='contract'||!issue));
         output.innerHTML=(issue?`<div class="docs-contract-issue" role="status"><b>Договор пока недоступен</b><p>${esc(issue)}</p><button class="btn" data-fix-contract>${esc(availability.action)}</button></div>`:'')+
