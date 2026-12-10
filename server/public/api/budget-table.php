@@ -28,7 +28,7 @@ function bt_parse(array $doc): array {
         if (!$rows || count($rows[0]['tableCells'])!==6) continue;
         $head = array_map(fn($c)=>bt_key(bt_cell($c)['text']),$rows[0]['tableCells']);
         if (!str_contains($head[1],'наименован') || !str_contains($head[2],'ед') ||
-            !preg_match('/^(?:кол|колво|количество)$/u',$head[3]) || !preg_match('/цен|стоимость/u',$head[4]) || !str_contains($head[5],'сумм')) continue;
+            !preg_match('/колво|количество|^кол$/u',$head[3]) || !preg_match('/цен|стоимость/u',$head[4]) || !str_contains($head[5],'сумм')) continue;
         $table=['start'=>$block['startIndex'],'sections'=>[],'items'=>[],'totals'=>[],'numbers'=>[]];
         $section=null;
         foreach (array_slice($rows,1,null,true) as $r=>$row) {
@@ -47,7 +47,7 @@ function bt_parse(array $doc): array {
             // A merged section row can contain "2. Section" in one cell instead of
             // separate number and title cells. Accept both official table layouts.
             $sectionNumber=null; $sectionName=null;
-            if (count($v)>=2 && preg_match('/^([1-9]\d*)[.]?$/D',$v[0],$sectionMatch) &&
+            if (count($v)>=2 && preg_match('/^(\d+)[.]?$/D',$v[0],$sectionMatch) &&
                 $v[1]!=='' && !array_filter(array_slice($v,2),fn($s)=>$s!=='')) {
                 $sectionNumber=$sectionMatch[1]; $sectionName=$v[1];
             } else {
