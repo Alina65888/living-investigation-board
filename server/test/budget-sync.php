@@ -21,6 +21,20 @@ function fixture(array $lines): array {
 $lines=[['№','Наименование','Ед. изм.','Кол-во','Цена','Сумма'],['1','Материалы','','','',''],
     ['1.1',"Печать\nОписание",'шт.','2','10,25','20,50'],['','Всего:','','','','20,50'],['Общий ИТОГ:','','','','','20,50']];
 $t=bt_parse(fixture($lines)); bt_initial_check($t);
+// Production subsidy templates can abbreviate quantity as "Кол." and place
+// the full section title in a merged cell after conversion from Word to Docs.
+foreach ([
+    'full title with empty merged placeholders'=>['2. Оплата труда привлеченных специалистов','','','','',''],
+    'single merged cell'=>['2. Оплата труда привлеченных специалистов'],
+    'full title repeated in merged cells'=>array_fill(0,6,'2. Оплата труда привлеченных специалистов'),
+] as $variant=>$heading) {
+    $word=$lines; $word[0][3]='Кол.'; $word[1]=$heading; $word[2][0]='2.1';
+    $parsed=bt_parse(fixture($word));
+    bt_initial_check($parsed);
+    expect_sync(isset($parsed['items']['2.1']) &&
+        ($parsed['sections']['Оплата труда привлеченных специалистов']['prefix']??'')==='2',
+        'Word-to-Docs six-column table import: '.$variant);
+}
 $v=$t['items']['1.1']['value']; $base=['id-one'=>['num'=>'1.1','value'=>$v]];
 [$next,$ops]=bt_plan($t,$base,['id-one'=>$v]);
 expect_sync($next==$base && !$ops,'idempotent poll');
