@@ -28,7 +28,7 @@ function bt_parse(array $doc): array {
         if (!$rows || count($rows[0]['tableCells'])!==6) continue;
         $head = array_map(fn($c)=>bt_key(bt_cell($c)['text']),$rows[0]['tableCells']);
         if (!str_contains($head[1],'наименован') || !str_contains($head[2],'ед') ||
-            !preg_match('/колво|количество/u',$head[3]) || !preg_match('/цен|стоимость/u',$head[4]) || !str_contains($head[5],'сумм')) continue;
+            !preg_match('/^(?:кол|колво|количество)$/u',$head[3]) || !preg_match('/цен|стоимость/u',$head[4]) || !str_contains($head[5],'сумм')) continue;
         $table=['start'=>$block['startIndex'],'sections'=>[],'items'=>[],'totals'=>[],'numbers'=>[]];
         $section=null;
         foreach (array_slice($rows,1,null,true) as $r=>$row) {
@@ -44,9 +44,23 @@ function bt_parse(array $doc): array {
                 }
                 $table['totals'][$section]=end($c); continue;
             }
-            if (count($v)>=2 && preg_match('/^\d+[.]?$/D',$v[0]) && $v[1]!=='' && !array_filter(array_slice($v,2),fn($s)=>$s!=='')) {
-                $section=$v[1]; if (isset($table['sections'][$section])) fail(422,'В смете повторяется название раздела.');
-                $table['sections'][$section]=['prefix'=>rtrim($v[0],'.'),'anchor'=>null]; continue;
+            // A merged section row can contain "2. Section" in one cell instead of
+            // separate number and title cells. Accept both official table layouts.
+            $sectionNumber=null; $sectionName=null;
+            if (count($v)>=2 && preg_match('/^([1-9]\d*)[.]?$/D',$v[0],$sectionMatch) &&
+                $v[1]!=='' && !array_filter(array_slice($v,2),fn($s)=>$s!=='')) {
+                $sectionNumber=$sectionMatch[1]; $sectionName=$v[1];
+            } else {
+                $nonempty=array_values(array_filter($v,fn($s)=>$s!==''));
+                if ($nonempty && count(array_unique($nonempty))===1 &&
+                    preg_match('/^([1-9]\d*)\.\s+(.+)$/us',$nonempty[0],$sectionMatch)) {
+                    $sectionNumber=$sectionMatch[1]; $sectionName=trim($sectionMatch[2]);
+                }
+            }
+            if ($sectionNumber!==null) {
+                $section=$sectionName;
+                if (isset($table['sections'][$section])) fail(422,'В смете повторяется название раздела.');
+                $table['sections'][$section]=['prefix'=>$sectionNumber,'anchor'=>null]; continue;
             }
             if ($section===null || count($v)!==6 || !preg_match('/^\d+\.\d+[.]?$/D',$v[0]) || $v[1]==='' || $v[2]==='' || bt_number($v[3])===null || bt_number($v[4])===null || bt_number($v[3])<=0)
                 fail(422,'Проверьте наименование, номер, единицу, количество и цену в строке '.($r+1).' Google Документа.');
