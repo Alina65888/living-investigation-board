@@ -832,9 +832,14 @@ export function createDocumentsUI(ctx){
           try {
             let deal,customer,executor;
             if(kind==='payment'){
-              if(!payment)throw Error('Сначала создайте платежное поручение.');
+              if(!payment){
+                ppPanel.open=true;ppPanel.scrollIntoView({block:'start'});
+                main.querySelector('[data-create-payment]')?.focus();
+                ctx.toast('Сначала создайте платежное поручение.');
+                return;
+              }
               let record=data.paymentOrders.find(p=>p.id===payment.id);
-              if(PR.paymentRequisitesChanged(data,record)){
+              if(button.dataset.destination==='drive'&&PR.paymentRequisitesChanged(data,record)){
                 // Evaluate the current cards without changing this payment's signed snapshot.
                 const candidate=structuredClone(data);
                 PR.refreshPaymentRecord(candidate,candidate.paymentOrders.find(p=>p.id===record.id));
