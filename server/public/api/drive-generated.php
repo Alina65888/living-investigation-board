@@ -428,11 +428,15 @@ function gd_upload_native_act(array $context,string $target,string $name,string 
             return gd_native_act_result($state,true);
         }
     }
-    $createKey='native-act-create:'.$identity;
-    $pending=gd_get($createKey);
+    // Copies need independent upload reservations; never reuse an old native
+    // document ID after a user explicitly chose to preserve that original.
+    $createKey='native-act-create:'.hash('sha256',$identity.'|'.($state['copySuffix']??''));
+    $pending=gd_get($createKey);$created=null;
     if(!empty($pending['file'])){
         $created=gd_generated_meta($pending['file']);
-    }else{
+        if(!$created){$pending=[];gd_put($createKey,[]);}
+    }
+    if(!$created){
         $meta=['name'=>$nativeName,'mimeType'=>DC_NATIVE,'parents'=>[$target],'appProperties'=>['hqDocument'=>$identity]];
         // Resumable import survives interrupted uploads. Native title only avoids
         // confusing an older "Акт.docx" with the new "Акт" Google Document.
