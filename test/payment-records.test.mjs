@@ -61,3 +61,14 @@ test('payment upload can detect freshly completed party details without mutating
  assert.equal(a.paymentNumber,'12');assert.equal(a.paymentPurpose,'Ручная оплата');
  assert.equal(paymentRecordParties(data,b).executor.account,'456','other payment stays frozen');
 });
+
+test('historical PP keeps its original parties and project when contract is reassigned',()=>{
+ const data=fixture();migratePaymentOrders(data);
+ const original=createPaymentRecord(data,data.deals[0],{id:'old-pp'});
+ data.parties[1].account='new-bank-account';
+ assert.equal(paymentRequisitesChanged(data,original),true);
+ data.deals[0].customerId='';data.deals[0].folderId='different-project';
+ assert.equal(paymentRequisitesChanged(data,original),false,'do not refresh an unrelated live contract into historical payment');
+ assert.equal(paymentRecordView(data,original).folderId,'f');
+ assert.equal(paymentRecordParties(data,original).executor.account,'456');
+});
