@@ -1,15 +1,62 @@
 // Budget values are planning data; copying into a deal never changes the source.
 import * as G from './docgen.js?v=106';
 import {dealYear} from './document-library.js?v=106';
+// The currently approved subsidy form. Grant sections are unchanged.
+export const SUBSIDY_13_SECTIONS=[
+ 'Оплата труда штатных сотрудников',
+ 'Оплата труда привлеченных специалистов и обслуживающего персонала',
+ 'Аренда помещений, приобретение и аренда оборудования',
+ 'Программное обеспечение, IT-инфраструктура и трансляции',
+ 'Оформление площадок и монтаж конструкций',
+ 'Приобретение инвентаря и экипировки',
+ 'Изготовление и приобретение полиграфической продукции и канцелярских товаров',
+ 'Изготовление и приобретение наградной атрибутики, сувениров и призов',
+ 'Информационное сопровождение, фото- и видеосъемка',
+ 'Проживание, питание и организация поездок',
+ 'Транспортное обслуживание мероприятий',
+ 'Медицинское сопровождение и обеспечение безопасности',
+ 'Организация церемоний, культурных программ и экскурсий'
+];
+// Older seven-section estimates keep their original meaning until a user upgrades.
+export const LEGACY_COMPETITION_SECTIONS=[
+ 'Оплата труда','Страховые взносы','Командировочные расходы',
+ 'Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств',
+ 'Уплата налогов, сборов и иных платежей в бюджеты бюджетной системы Российской Федерации',
+ 'Закупка работ и услуг','Иные расходы'
+];
 export const BUDGET_FORMATS={
  grant:{title:'Грант',heading:'Бюджет',numbers:['1.1','1.2','1.3','2','3','4','5','6','7','8','9'],sections:['Оплата труда штатных работников, включая НДФЛ','Выплаты физическим лицам за оказание ими услуг (выполнение работ) по гражданско-правовым договорам','Страховые взносы','Командировочные расходы, а также аналогичные расходы по гражданско-правовым договорам','Офисные расходы (аренда нежилого помещения, коммунальные услуги, услуги связи, услуги банков, электронный документооборот, почтовые услуги, компьютерное оборудование и программное обеспечение (включая справочные информационные системы, бухгалтерское программное обеспечение), канцтовары и расходные материалы)','Приобретение, аренда специализированного оборудования, инвентаря и сопутствующие расходы','Разработка и поддержка сайтов, информационных систем и иные аналогичные расходы','Оплата юридических, информационных, консультационных услуг и иные аналогичные расходы','Расходы на проведение мероприятий','Издательские, полиграфические и сопутствующие расходы','Прочие прямые расходы']},
  forum:{title:'Форум — 6 разделов',heading:'Смета расходов',sections:['Изготовление раздаточной и полиграфической продукции','Фото- и видеосъемка мероприятия','Оплата труда привлеченных специалистов','Услуги по обеспечению проведения мероприятия','Призы','Трансфер']},
- competition:{title:'Конкурсная процедура',heading:'Смета расходов',sections:['Оплата труда','Страховые взносы','Командировочные расходы','Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств','Уплата налогов, сборов и иных платежей в бюджеты бюджетной системы Российской Федерации','Закупка работ и услуг','Иные расходы']},
+ competition:{title:'Субсидия – 13 разделов',heading:'Смета расходов',sections:SUBSIDY_13_SECTIONS},
  subsidy:{title:'Субсидия',heading:'Смета расходов',sections:['Оплата труда привлеченных специалистов','Аренда и приобретение оборудования и расходных материалов','Услуги по содействию в организации мероприятия','Издательские, полиграфические и сопутствующие расходы']}
 };
 export function budgetFormat(e){
  const format=BUDGET_FORMATS[e.format]||BUDGET_FORMATS.competition;
- return e.driveSections?.length?{...format,sections:e.driveSections}:format;
+ if(e.driveSections?.length)return {...format,sections:e.driveSections};
+ if(e.format==='competition'&&e.items?.length&&e.sectionSchemaVersion!==2)
+  return {...format,sections:LEGACY_COMPETITION_SECTIONS};
+ return format;
+}
+// Do not silently relabel old costs. Unmatched old categories are kept in
+// previousSection and must be assigned explicitly before exporting.
+export function remapBudgetFormat(e,nextFormat){
+ if(e.driveSections?.length)throw Error('Разделы связанной сметы определяются оригиналом на Google Диске.');
+ const previous=budgetFormat(e).sections,next=BUDGET_FORMATS[nextFormat]?.sections;
+ if(!next)throw Error('Неизвестный вид сметы.');
+ for(const item of e.items||[]){
+  const oldName=previous[Number(item.section)]||item.previousSection||'';
+  const idx=next.indexOf(oldName);
+  item.section=idx;
+  if(idx===-1)item.previousSection=oldName;
+  else delete item.previousSection;
+ }
+ e.format=nextFormat;
+ if(nextFormat==='competition')e.sectionSchemaVersion=2;
+ else delete e.sectionSchemaVersion;
+}
+export function subsidyUpgradeAvailable(e){
+ return !e.driveSections?.length&&(e.format==='forum'||e.format==='subsidy'||
+  e.format==='competition'&&e.items?.length&&e.sectionSchemaVersion!==2);
 }
 // Expense titles are labels; a single sentence-ending period belongs to the source text.
 export function estimateItemName(value){
