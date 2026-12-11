@@ -14,7 +14,7 @@ test('Word rows map sections, split descriptions, skip subtotals and detect disc
 test('Word supports reordered columns, separate descriptions and repeated headers',()=>{
  const h=['Наименование','Описание','Цена','Количество','Единица измерения','Всего'];
  const result=parseBudgetTables([[h,['Оплата труда'],['Ведущий','Проведение','1 500','3','час','4500'],h,['1','2','3','4','5','6'],['Фотограф','Съемка','2000','1','час','2000']]]);
- assert.equal(result.items.length,2);assert.equal(result.items[0].price,1500);assert.equal(result.items[0].description,'Проведение');assert.equal(result.items[1].section,0);
+ assert.equal(result.items.length,2);assert.equal(result.items[0].price,1500);assert.equal(result.items[0].description,'Проведение');assert.equal(result.items[1].section,-1,'generic old category must be assigned in 13-section subsidy');
 });
 test('unknown sections require mapping; missing numeric values remain empty',()=>{
  const result=parseBudgetTables([[header,['9','Мой раздел'],['9.1','Печать','штука','не указано','','']]]);
