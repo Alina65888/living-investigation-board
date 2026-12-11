@@ -482,7 +482,7 @@ export function createDocumentsUI(ctx){
     const own=parties().filter(p=>p.own&&p.kind==='org');
     const year=folderYear||today().slice(0,4),card=projectCard(folder,year),format=card.fundingType==='grant'?'grant':'competition';
     const existing=budgetEntries(year).visible[0];if(existing){editing={kind:'estimate',id:existing.id,view:'estimate'};return;}
-    const e={id:uid(),folderId,year,format,signerEnabled:false,heading:BUDGET_FORMATS[format].heading,officialName:card.officialName||'',externalCustomer:card.externalCustomer||'',subtitle:`на реализацию проекта «${folder.name}» в ${year} году`,registryTitle:`по проекту «${folder.name}» в ${year} году`,customerId:own.length===1?own[0].id:'',items:[],createdAt:new Date().toISOString()};
+    const e={id:uid(),folderId,year,format,sectionSchemaVersion:format==='competition'?2:undefined,signerEnabled:false,heading:BUDGET_FORMATS[format].heading,officialName:card.officialName||'',externalCustomer:card.externalCustomer||'',subtitle:`на реализацию проекта «${folder.name}» в ${year} году`,registryTitle:`по проекту «${folder.name}» в ${year} году`,customerId:own.length===1?own[0].id:'',items:[],createdAt:new Date().toISOString()};
     e.projectDefaults={officialName:e.officialName,externalCustomer:e.externalCustomer,customerId:e.customerId};
     applyEstimateProjectDefaults(e,folder);data.estimates.push(e);persist();editing={kind:'estimate',id:e.id,view:'estimate'};
   }
