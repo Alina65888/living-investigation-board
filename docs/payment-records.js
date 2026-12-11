@@ -82,6 +82,10 @@ export function paymentRequisitesChanged(data,record){
  if(!record?.source)return false;
  const deal=data.deals?.find(d=>d.id===record.dealId);
  if(!deal)return false;
+ // A historical PP must not inherit a different payer, payee or project from
+ // a later reassignment of the contract. Only compare the same party cards.
+ const original=record.source.deal;
+ if(!original||deal.customerId!==original.customerId||deal.executorId!==original.executorId||deal.folderId!==original.folderId)return false;
  const keys=['id','kind','name','fio','inn','kpp','account','bik','corr','bank','vatRate'];
  const comparable=p=>keys.map(k=>String(p?.[k]??'').trim());
  return [['customer','customerId'],['executor','executorId']].some(([role,key])=>{
