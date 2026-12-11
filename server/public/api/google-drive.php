@@ -272,6 +272,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
             $context??=gd_generated_context($b);
             $expected=['payment'=>'xls','upd'=>'xlsx'][$context['kind']]??'docx';
             if($ext!==$expected)fail(400,'Проверьте формат сохраняемого документа.');
+            if($context['kind']==='act')send_json(gd_upload_native_act($context,$target,$name,$raw,$type,$b));
             send_json(gd_upload_generated($context,$target,$name,$raw,$type,$b));
         }
         $hash=$native?hash('sha256','contract:'.$deal->id):hash('sha256',$raw.$name.$target);
