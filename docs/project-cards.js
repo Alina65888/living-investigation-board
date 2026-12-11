@@ -1,4 +1,4 @@
-import {BUDGET_FORMATS,estimateHeading} from './project-budget.js?v=106';
+import {BUDGET_FORMATS,estimateHeading,remapBudgetFormat} from './project-budget.js?v=106';
 import {projectCode,dealYear} from './document-library.js?v=106';
 import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=106';
 import {composeSubject} from './subject-grammar.js?v=106';
@@ -92,10 +92,10 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
  const sameSubsidy=format==='competition'&&['forum','subsidy'].includes(estimate.format);
  if(!estimate.driveSections?.length&&format&&estimate.format!==format&&
     (upgradeSubsidy||(!sameSubsidy&&(!estimate.projectInfo||old.fundingType!==card.fundingType)))){
-  const previous=BUDGET_FORMATS[estimate.format],next=BUDGET_FORMATS[format];
-  for(const item of estimate.items||[]){const title=previous?.sections[Number(item.section)]||item.previousSection||'';item.section=next.sections.indexOf(title);if(item.section<0)item.previousSection=title;else delete item.previousSection;}
-  if(!estimate.heading||estimate.heading===previous?.heading)estimate.heading=next.heading;
-  estimate.format=format;
+  const before=estimate.heading;
+  const previousHeading=BUDGET_FORMATS[estimate.format]?.heading;
+  remapBudgetFormat(estimate,format);
+  if(!before||before===previousHeading)estimate.heading=BUDGET_FORMATS[format].heading;
  }
  for(const key of ['officialName','externalCustomer','customerId','agreementNumber','agreementDate'])if(Object.hasOwn(card,key)&&(key!=='customerId'||card[key]))setLinked(estimate,key,card[key]);
  for(const [key,prefix] of [['subtitle','на реализацию проекта'],['registryTitle','по проекту']]){

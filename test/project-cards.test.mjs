@@ -126,5 +126,5 @@ test('changing funding type updates existing estimate layouts without dropping e
  const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
  const e={id:'e',folderId:'f',year:'2026',format:'grant',heading:'Бюджет',projectInfo:{name:'Проект',fundingType:'grant'},items:[{id:'insurance',section:2,name:'Взносы',qty:1,price:100},{id:'other',section:0,name:'Координатор',qty:2,price:150}]};
  f.profiles[2026].fundingType='subsidy';synchronizeProjectDocuments({folders:[f],deals:[],estimates:[e]});
- assert.equal(e.format,'competition');assert.equal(e.items.length,2);assert.equal(e.items[0].section,1);assert.equal(e.items[1].section,-1);assert.match(e.items[1].previousSection,/Оплата труда штатных/);assert.equal(e.items[1].price,150);
+ assert.equal(e.format,'competition');assert.equal(e.items.length,2);assert.equal(e.items[0].section,-1);assert.equal(e.items[0].previousSection,'Страховые взносы');assert.equal(e.items[1].section,-1);assert.match(e.items[1].previousSection,/Оплата труда штатных/);assert.equal(e.items[1].price,150);
 });
