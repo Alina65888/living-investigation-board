@@ -3,7 +3,7 @@ import {projectCard,estimateWithProjectCard,synchronizeProjectDocuments,applyEst
 import {hosted,currentDocsRevision} from './workspace-store.js?v=106';
 import {deliverDocument} from './google-drive.js?v=106';
 import * as G from './docgen.js?v=106';
-import {BUDGET_FORMATS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount} from './project-budget.js?v=106';
+import {BUDGET_FORMATS,budgetFormat,budgetGroups,visibleBudgetGroups,budgetItemLinks,lineAmount,projectDeals,registryRows,cofinancingTotal,requestedAmount,remapBudgetFormat,subsidyUpgradeAvailable} from './project-budget.js?v=106';
 import {estimateDocx,registryDocx} from './project-docx.js?v=106';
 import {projectCode,projectDocumentFilename} from './document-library.js?v=106';
 import {importBudgetDocx} from './project-budget-import.js?v=106';
@@ -12,7 +12,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const units=['услуга','штука','комплект','набор','час','день','месяц','поездка','экземпляр','рубль'];
 const field=(e,key,label,type='text')=>`<label class="field"><span>${label}</span><input data-budget-field="${key}" type="${type}" value="${esc(e[key]||'')}"></label>`;
 export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate',persist,flush,back,remove,onView,createDeal,openDeal,openParties,toast,reopen,refresh}){
- if(synchronizeProjectDocuments(data))persist();
+ const currentEmptySubsidy=e.format==='competition'&&!e.items?.length&&!e.driveSections?.length&&e.sectionSchemaVersion!==2;
+ if(currentEmptySubsidy)e.sectionSchemaVersion=2;
+ if(synchronizeProjectDocuments(data)||currentEmptySubsidy)persist();
  let selected=new Set(),busy=false;
  let mobileLayout='cards';
  const canUseDrive=hosted && folder.organization==='МАНТ';
@@ -28,7 +30,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  <label class="field"><span>Вид сметы</span><select data-budget-format>${[['competition','Субсидия'],['grant','Грант']].map(([k,title])=>`<option value="${k}" ${(e.format==='grant'?'grant':'competition')===k?'selected':''}>${title}</option>`).join('')}</select></label>${field(e,'heading','Заголовок сметы')}
  <label class="field wide"><span>Название проекта под заголовком сметы</span><textarea data-budget-field="subtitle" rows="2">${esc(e.subtitle||'')}</textarea></label><label class="field wide"><span>Название проекта в реестре</span><textarea data-budget-field="registryTitle" rows="2">${esc(e.registryTitle||'')}</textarea></label>
  ${field(e,'agreementNumber','Номер соглашения (для приложения)')}${field(e,'agreementDate','Дата соглашения','date')}<label class="check-row wide"><input type="checkbox" data-budget-sign-enabled ${estimateWithProjectCard(e,folder).signerEnabled?'checked':''}> Печатать должность и подпись в смете</label><label class="field"><span>Должность подписанта сметы</span><input data-budget-signer="signerPosition" value="${esc(card().signerPosition??e.signerPosition??'')}"></label><label class="field"><span>Инициалы и фамилия подписанта сметы</span><input data-budget-signer="signerName" value="${esc(card().signerName??e.signerName??'')}"></label><label class="check-row wide" data-second-sign-toggle><input type="checkbox" data-budget-second-sign-enabled ${estimateWithProjectCard(e,folder).secondSignerEnabled?'checked':''}> Добавить вторую подпись справа</label><label class="field"><span>Должность второго подписанта</span><input data-budget-signer="secondSignerPosition" value="${esc(card().secondSignerPosition??e.secondSignerPosition??'')}"></label><label class="field"><span>Инициалы и фамилия второго подписанта</span><input data-budget-signer="secondSignerName" value="${esc(card().secondSignerName??e.secondSignerName??'')}"></label><small class="wide">Организация и соглашение сохраняются в карточке проекта за ${esc(e.year)} год для связанных документов. Настройки подписи относятся только к смете.</small>
- ${!e.driveSections?.length&&['forum','subsidy'].includes(e.format)?'<p class="docs-note wide">Эта смета создана по прежней форме. Строки и разделы сохранены. <button type="button" class="link" data-budget-upgrade>Применить новую форму субсидии</button></p>':''}
+ ${subsidyUpgradeAvailable(e)?'<p class="docs-note wide">Эта смета создана по прежней форме. Позиции и суммы сохранятся, а старые категории без прямого соответствия нужно будет распределить по новым разделам. <button type="button" class="link" data-budget-upgrade>Перейти на 13 разделов субсидии</button></p>':''}
  </div></details><div data-budget-summary class="home-panel"></div><div data-budget-content></div></div>`;
  mountBudgetDrive(main.querySelector('[data-linked-budget]'),{estimate:e,flush,reopen,refresh});
  if(e.driveFile){
@@ -67,11 +69,20 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
  showSignerFields();
  main.querySelectorAll('[data-budget-signer]').forEach(el=>el.oninput=()=>saveSigner(el.dataset.budgetSigner,el.value));
  const changeFormat=(value,upgradeSubsidy=false)=>{
-  if(e.items.length&&!confirm('В новом виде сметы другие разделы. Вид изменится у всех смет проекта за этот год. Позиции сохранятся; для несовпадающих разделов потребуется выбрать новый. Продолжить?')){main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';return;}
-  folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)].fundingType=value==='grant'?'grant':'subsidy';
-  if(upgradeSubsidy)applyEstimateProjectDefaults(e,folder,folder,true);
-  synchronizeProjectDocuments(data);e.format=value;e.heading=budgetFormat(e).heading;
-  main.querySelector('[data-budget-field=heading]').value=e.heading;main.querySelector('[data-budget-upgrade]')?.closest('p').remove();save();render();
+  const nextFormat=value==='grant'?'grant':'competition';
+  if(e.driveSections?.length){error('У связанной сметы разделы задаются оригиналом Google Документа.');return;}
+  if(upgradeSubsidy&&!subsidyUpgradeAvailable(e))return;
+  const willChange=e.format!==nextFormat||upgradeSubsidy;
+  if(willChange&&e.items.length&&!confirm('Применить новые разделы? Суммы и позиции сохранятся. Для старых категорий без точного совпадения потребуется вручную выбрать раздел. Продолжить?')){
+   main.querySelector('[data-budget-format]').value=e.format==='grant'?'grant':'competition';return;
+  }
+  folder.profiles??={};folder.profiles[String(e.year)]??={};folder.profiles[String(e.year)].fundingType=nextFormat==='grant'?'grant':'subsidy';
+  if(willChange)remapBudgetFormat(e,nextFormat);
+  if(nextFormat==='competition'&&!e.items.length)e.sectionSchemaVersion=2;
+  synchronizeProjectDocuments(data);e.format=nextFormat;e.heading=budgetFormat(e).heading;
+  main.querySelector('[data-budget-field=heading]').value=e.heading;
+  main.querySelector('[data-budget-upgrade]')?.closest('p').remove();save();render();
+  if(e.items.some(item=>Number(item.section)<0))error('Часть позиций осталась без раздела. Выберите для них подходящий раздел из новой структуры.');
  };
  main.querySelector('[data-budget-format]').onchange=ev=>changeFormat(ev.target.value);
  main.querySelector('[data-budget-upgrade]')?.addEventListener('click',()=>changeFormat('competition',true));
@@ -81,7 +92,7 @@ export function renderProjectBudget(main,{estimate:e,folder,data,view='estimate'
   if(content.contains(errorPanel)){main.querySelector('.page-head').after(errorPanel);error('');}
   const sectionLabel=index=>sections[index];
   const sectionPicker=(item,index)=>{
-   const current=sections[item.section]===undefined?'Выберите раздел':sectionLabel(Number(item.section));
+   const current=sections[item.section]===undefined?'Выберите раздел'+(item.previousSection?' (раньше: '+item.previousSection+')':''):sectionLabel(Number(item.section));
    return `<label class="budget-section-picker">
     <span class="budget-section-caption" aria-hidden="true">Раздел</span>
     <span class="budget-section-value" aria-hidden="true">${esc(current)}</span>
