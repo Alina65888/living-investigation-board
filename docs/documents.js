@@ -830,18 +830,39 @@ export function createDocumentsUI(ctx){
           button.disabled=true;
           const kind=button.dataset.make||button.dataset.makeDrive;
           try {
-            if (kind==='payment' && ppIssues.length) {
-              ppPanel.open=true;
-              ppPanel.scrollIntoView({block:'start'});
-              main.querySelector(payment?'[data-f=paymentNumber]':'[data-create-payment]').focus();
-              ctx.toast('Заполните реквизиты платежного поручения.');
-              return;
+            let deal,customer,executor;
+            if(kind==='payment'){
+              if(!payment)throw Error('Сначала создайте платежное поручение.');
+              let record=data.paymentOrders.find(p=>p.id===payment.id);
+              if(PR.paymentRequisitesChanged(data,record)){
+                // Evaluate the current cards without changing this payment's signed snapshot.
+                const candidate=structuredClone(data);
+                PR.refreshPaymentRecord(candidate,candidate.paymentOrders.find(p=>p.id===record.id));
+                const fresh=candidate.paymentOrders.find(p=>p.id===record.id);
+                const freshView=PR.paymentRecordView(candidate,fresh),freshParties=PR.paymentRecordParties(candidate,fresh);
+                const freshIssues=PP.paymentIssues(freshView,freshParties.customer,freshParties.executor,freshView.projectInfo,PR.paymentRegistryRows(candidate),candidate.parties);
+                if(!freshIssues.length&&confirm('В карточках сторон есть обновленные реквизиты. Применить их к этому ПП и сохранить файл? Номер, дата, сумма и ручное назначение сохранятся.')){
+                  await commitDocuments(next=>PR.refreshPaymentRecord(next,next.paymentOrders.find(p=>p.id===record.id)));
+                  record=data.paymentOrders.find(p=>p.id===payment.id);
+                }
+              }
+              deal=PR.paymentRecordView(data,record);
+              ({customer,executor}=PR.paymentRecordParties(data,record));
+              const issues=PP.paymentIssues(deal,customer,executor,deal.projectInfo,PR.paymentRegistryRows(data),data.parties);
+              if(issues.length){
+                ppPanel.open=true;
+                ppPanel.scrollIntoView({block:'start'});
+                main.querySelector(PR.paymentRequisitesChanged(data,record)?'[data-refresh-payment]':'[data-f=paymentNumber]')?.focus();
+                ctx.toast('ПП не сохранено: '+issues.slice(0,3).join(' ')+(PR.paymentRequisitesChanged(data,record)?' Нажмите «Обновить реквизиты из договора».':''));
+                return;
+              }
+            }else{
+              deal=d;customer=c;executor=e;
             }
-
-            const deal=structuredClone(kind==='payment'?pv:d), customer=structuredClone(kind==='payment'?pc:c), executor=structuredClone(kind==='payment'?pe:e);
             await flush();
-            await make(kind,deal,customer,executor,w,button.dataset.destination);
+            await make(kind,structuredClone(deal),structuredClone(customer),structuredClone(executor),w,button.dataset.destination);
             if(button.dataset.destination==='drive'&&kind==='contract')changed(false);
+            if(kind==='payment')renderDeal(main,id);
           } catch (err) {
             ctx.toast(err.message);
           } finally {
