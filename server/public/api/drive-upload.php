@@ -33,7 +33,7 @@ function gd_uploaded_file(string $key,array $state,string $body): array {
     gd_put($key,$state);
     return $file;
 }
-function gd_upload_contract(string $key,array $state,array $meta,string $raw,string $type,array $source,array $rows,string $name): array {
+function gd_upload_contract(string $key,array $state,array $meta,string $raw,string $type,array $source,array $rows,string $name,bool $nativeTitleOnly=false): array {
     $auth='Authorization: Bearer '.gd_token();
     $account=gd_get('connection')['account']??'';
     $target=$meta['parents'][0];
@@ -57,7 +57,7 @@ function gd_upload_contract(string $key,array $state,array $meta,string $raw,str
     }
     if(!isset($url)){
         // This also recovers reservations from the old malformed multipart uploader.
-        $names=array_unique([$name,substr($name,0,-5),$meta['name']]);
+        $names=$nativeTitleOnly?[$meta['name']]:array_unique([$name,substr($name,0,-5),$meta['name']]);
         $parts=array_map(static fn($v)=>"name='".str_replace(["\\","'"],["\\\\","\\'"],$v)."'", $names);
         if(gd_upload_matches("'$target' in parents and trashed=false and (".implode(' or ',$parts).")"))
             fail(409,'В папке уже есть файл с таким названием. Для готового Google Документа выберите «Привязать существующий Google Документ».');
