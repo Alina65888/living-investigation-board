@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {migratePaymentOrders,createPaymentRecord,paymentsForDeal,paymentRecordView,paymentRecordParties,refreshPaymentRecord,paymentRegistryRows} from '../docs/payment-records.js';
+import {migratePaymentOrders,createPaymentRecord,paymentsForDeal,paymentRecordView,paymentRecordParties,refreshPaymentRecord,paymentRegistryRows,paymentRequisitesChanged} from '../docs/payment-records.js';
 
 const fixture=()=>({parties:[{id:'c',kind:'org',name:'Плательщик',account:'123'},{id:'e',kind:'ip',fio:'Иванов Иван Иванович',account:'456'}],
   folders:[{id:'f',name:'Проект',code:'П',profiles:{2026:{}}}],
@@ -43,4 +43,21 @@ test('new fields in a contract cannot leak into an older payment snapshot',()=>{
   assert.equal(paymentRecordView(data,record).invoiceDate,undefined);
   assert.equal(paymentRecordView(data,record).invoiceNumber,undefined);
   record.source.customer=null;assert.equal(paymentRecordParties(data,record).customer,null);
+});
+
+test('payment upload can detect freshly completed party details without mutating saved snapshots',()=>{
+ const data=fixture();migratePaymentOrders(data);
+ const a=createPaymentRecord(data,data.deals[0],{id:'one'});
+ const b=createPaymentRecord(data,data.deals[0],{id:'two'});
+ assert.equal(paymentRequisitesChanged(data,a),false);
+ data.parties[0].bik='044525225';data.parties[0].bank='Банк';
+ data.parties[1].account='40702810900000000001';
+ assert.equal(paymentRequisitesChanged(data,a),true);
+ assert.equal(paymentRecordParties(data,a).executor.account,'456');
+ a.paymentNumber='12';a.paymentPurpose='Ручная оплата';
+ refreshPaymentRecord(data,a);
+ assert.equal(paymentRequisitesChanged(data,a),false);
+ assert.equal(paymentRecordParties(data,a).executor.account,'40702810900000000001');
+ assert.equal(a.paymentNumber,'12');assert.equal(a.paymentPurpose,'Ручная оплата');
+ assert.equal(paymentRecordParties(data,b).executor.account,'456','other payment stays frozen');
 });
