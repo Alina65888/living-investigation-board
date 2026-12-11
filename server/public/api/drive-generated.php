@@ -345,3 +345,105 @@ function gd_upload_generated(array $context,string $target,string $name,string $
     $state=gd_generated_remember($key,$state,$saved,$name,$digest);
     return gd_generated_result($state);
 }
+
+
+// Acts are created as editable native Google Docs, not Office files in Drive.
+// Keep the original DOCX payload for the import, and never overwrite an old
+// Word act or a Google Doc manually edited after the last site save.
+function gd_native_act_remember(string $key,array $state,array $file,string $name,string $digest): array {
+    if(($file['mimeType']??'')!==DC_NATIVE||empty($file['version'])||empty($file['id']))fail(502,'Google не подтвердил создание редактируемого акта.');
+    $stamp=dc_stamp(dc_document($file['id']));
+    unset($state['pending'],$state['checksum']);
+    $state=array_merge($state,[
+        'file'=>$file['id'],'name'=>$file['name'],'sourceName'=>$name,
+        'version'=>(string)$file['version'],'digest'=>$digest,'stamp'=>$stamp,
+        'nativeAct'=>true,'savedAt'=>gmdate('c')
+    ]);
+    gd_put($key,$state);
+    return $state;
+}
+function gd_native_act_result(array $state,bool $updated=false,bool $unchanged=false):array {
+    $out=gd_generated_result($state,$updated,$unchanged);
+    $out['webViewLink']='https://docs.google.com/document/d/'.$state['file'].'/edit';
+    return $out;
+}
+function gd_upload_native_act(array $context,string $target,string $name,string $raw,string $type,object $request):array {
+    if(($context['kind']??'')!=='act'||!preg_match('/\.docx$/i',$name))fail(400,'Для преобразования акта нужен DOCX.');
+    $identity=hash('sha256',json_encode([$context,$target],JSON_FLAGS));
+    $key='generated:'.$identity;$account=gd_get('connection')['account']??'';
+    $state=gd_get($key);
+    if($state&&($state['account']??'')!==$account)fail(409,'Акт сохранялся из другого Google-аккаунта. Подключите прежний рабочий аккаунт.');
+    $state=$state+$context+['parent'=>$target,'account'=>$account];
+    $digest=hash('sha256',$raw);$file=null;
+    if(!empty($state['file'])){
+        $file=gd_generated_meta($state['file']);
+        if(!$file){
+            $state['previousFiles']=array_values(array_unique([...($state['previousFiles']??[]),$state['file']]));
+            unset($state['file'],$state['version'],$state['digest'],$state['stamp'],$state['checksum']);
+        }elseif(($file['mimeType']??'')!==DC_NATIVE){
+            // Preserve an act uploaded before native conversion became available.
+            gd_generated_check($file,$target);
+            $state['previousFiles']=array_values(array_unique([...($state['previousFiles']??[]),$file['id']]));
+            unset($state['file'],$state['version'],$state['digest'],$state['stamp'],$state['checksum'],$state['pending']);
+            $file=null;
+        }
+    }
+    $nativeName=preg_replace('/\.docx$/i','',gd_generated_name($name,$state));
+    if($file){
+        gd_generated_check($file,$target);
+        $resolution=$request->resolveConflict??null;
+        $approved=is_object($resolution)&&($resolution->file??'')===$file['id']&&hash_equals(gd_generated_stamp($file),(string)($resolution->version??''));
+        // Drive version plus the Google Docs content signature protect hand edits.
+        $sameVersion=($state['version']??'')===(string)($file['version']??'');
+        $sameStamp=$sameVersion&&!empty($state['stamp'])&&hash_equals($state['stamp'],dc_stamp(dc_document($file['id'])));
+        if(!$sameStamp){
+            if(!$approved||($resolution->action??'')!=='copy')gd_generated_conflict($file,'Акт изменился на Google Диске. Ручная редакция сохранена. Можно создать отдельную Google-копию.',false);
+        }
+        if($approved&&($resolution->action??'')==='copy'){
+            $state['previousFiles']=array_values(array_unique([...($state['previousFiles']??[]),$file['id']]));
+            $state['copySuffix']=' (редакция сайта '.(new DateTimeImmutable('now',new DateTimeZone('Europe/Moscow')))->format('Y.m.d H.i.s').')';
+            unset($state['file'],$state['version'],$state['digest'],$state['stamp'],$state['pending']);
+            $file=null;
+            $nativeName=preg_replace('/\.docx$/i','',gd_generated_name($name,$state));
+        }elseif($sameStamp){
+            if(($state['digest']??'')===$digest&&($file['name']??'')===$nativeName){
+                $state=gd_native_act_remember($key,$state,$file,$name,$digest);
+                return gd_native_act_result($state,false,true);
+            }
+            if(empty($file['capabilities']['canEdit'])||empty($file['_etag']))
+                gd_generated_conflict($file,'Google не подтвердил безопасное обновление акта. Оригинал сохранен; можно создать отдельную копию.',false);
+            $fresh=gd_generated_meta($file['id']);
+            if(!$fresh||($fresh['version']??'')!==($file['version']??'')||($fresh['name']??'')!==($file['name']??'')||
+                ($fresh['parents']??[])!==($file['parents']??[])||empty($fresh['_etag'])||
+                !hash_equals($state['stamp'],dc_stamp(dc_document($file['id']))))
+                gd_generated_conflict($fresh??$file,'Акт изменился во время проверки. Оригинал сохранен.',false);
+            $meta=['name'=>$nativeName,'mimeType'=>DC_NATIVE,'appProperties'=>['hqDocument'=>$identity]];
+            [$status,,$body]=gd_generated_patch($file['id'],$meta,$type,$raw,$fresh['_etag']);
+            if($status===412)gd_generated_conflict(gd_generated_meta($file['id'])??$file,'Акт изменился во время сохранения.',false);
+            $saved=gd_response('https://www.googleapis.com/upload/drive/v3/files/'.$file['id'],$status,$body);
+            if(($saved['id']??'')!==$file['id'])fail(502,'Google не подтвердил обновление акта.');
+            $confirmed=gd_generated_meta($file['id']);
+            if(!$confirmed)fail(502,'Google обрабатывает акт. Повторите сохранение для проверки.');
+            $state=gd_native_act_remember($key,$state,$confirmed,$name,$digest);
+            return gd_native_act_result($state,true);
+        }
+    }
+    $createKey='native-act-create:'.$identity;
+    $pending=gd_get($createKey);
+    if(!empty($pending['file'])){
+        $created=gd_generated_meta($pending['file']);
+    }else{
+        $meta=['name'=>$nativeName,'mimeType'=>DC_NATIVE,'parents'=>[$target],'appProperties'=>['hqDocument'=>$identity]];
+        // Resumable import survives interrupted uploads. Native title only avoids
+        // confusing an older "Акт.docx" with the new "Акт" Google Document.
+        $made=gd_upload_contract($createKey,$pending,$meta,$raw,$type,[],[],$name,true);
+        $created=gd_generated_meta($made['id']);
+    }
+    if(!$created)fail(503,'Google еще обрабатывает акт. Повторите сохранение.');
+    gd_generated_check($created,$target);
+    if(($created['appProperties']['hqDocument']??'')!==$identity)
+        gd_generated_conflict($created,'Найден посторонний файл вместо акта. Исходные документы не изменены.',false);
+    if(($created['mimeType']??'')!==DC_NATIVE)fail(502,'Google сохранил акт без преобразования. Проверьте права и настройки Google Drive API.');
+    $state=gd_native_act_remember($key,$state,$created,$name,$digest);
+    return gd_native_act_result($state);
+}
