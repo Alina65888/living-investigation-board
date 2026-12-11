@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {budgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks} from '../docs/project-budget.js';
+import {budgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks,BUDGET_FORMATS,budgetFormat,subsidyUpgradeAvailable,remapBudgetFormat} from '../docs/project-budget.js';
 import {projectCode,fillProjectCodes,projectDocumentFilename} from '../docs/document-library.js';
 import {estimateDocx,registryDocx} from '../docs/project-docx.js';
 import {unzipStored} from '../docs/docgen.js';
@@ -98,4 +98,31 @@ test('legacy copied wording without provenance is preserved, missing source rows
  const updated=refreshEstimateItems({items:[old,removed]},e);
  assert.equal(updated[0].contractName,old.contractName);assert.equal(updated[0].name,e.items[0].name);assert.deepEqual(updated[1],removed);
  assert.throws(()=>refreshEstimateItems({items:[removed]},e),/больше не найдены/);
+});
+
+test('new subsidy has exactly 13 approved sections while legacy and grant stay intact',()=>{
+ assert.equal(BUDGET_FORMATS.competition.sections.length,13);
+ assert.deepEqual(BUDGET_FORMATS.competition.sections.slice(0,3),[
+  'Оплата труда штатных сотрудников',
+  'Оплата труда привлеченных специалистов и обслуживающего персонала',
+  'Аренда помещений, приобретение и аренда оборудования']);
+ assert.equal(BUDGET_FORMATS.grant.sections.length,11,'grant does not change');
+ const fresh={...estimate(),sectionSchemaVersion:2};
+ assert.equal(budgetFormat(fresh).sections.length,13);
+ const legacy=estimate();assert.equal(budgetFormat(legacy).sections.length,7);
+ assert.equal(subsidyUpgradeAvailable(legacy),true);
+ const before=structuredClone(legacy.items);
+ remapBudgetFormat(legacy,'competition');
+ assert.equal(budgetFormat(legacy).sections.length,13);
+ assert.equal(legacy.items[0].section,-1,'ambiguous legacy category cannot be silently reclassified');
+ assert.equal(legacy.items[0].previousSection,'Оплата труда');
+ assert.equal(legacy.items[0].price,before[0].price);
+ assert.equal(legacy.items[0].qty,before[0].qty);
+ const oldSubsidy={...estimate(),format:'subsidy'};
+ assert.equal(budgetFormat(oldSubsidy).sections.length,4);
+ remapBudgetFormat(oldSubsidy,'competition');
+ assert.equal(budgetFormat(oldSubsidy).sections.length,13);
+ const linked={...legacy,driveSections:['Оригинальный раздел']};
+ assert.equal(budgetFormat(linked).sections.length,1);
+ assert.throws(()=>remapBudgetFormat(linked,'competition'));
 });
