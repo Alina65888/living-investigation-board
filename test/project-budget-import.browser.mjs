@@ -74,7 +74,7 @@ try{
  const mobile=await setup('admin',390),p=mobile.page;
  await p.locator('[data-view="docs"]').click();await p.locator('[data-folder="mant-mt"]').click();await p.locator('[data-new-estimate]').click();
  const item={id:'source',section:0,name:'Руководитель <проекта>',description:'Координация команды & подрядчиков.',unit:'месяц',qty:2,price:10000};
- const bytes=await p.evaluate(async item=>{const {estimateDocx}=await import('./project-docx.js');return [...new Uint8Array(await (await estimateDocx({year:2026,format:'competition',heading:'Смета',items:[{...item,name:item.name+'.'}]},{})).arrayBuffer())];},item);
+ const bytes=await p.evaluate(async item=>{const {estimateDocx}=await import('./project-docx.js');return [...new Uint8Array(await (await estimateDocx({year:2026,format:'competition',sectionSchemaVersion:2,heading:'Смета',items:[{...item,name:item.name+'.'}]},{})).arrayBuffer())];},item);
  const word=await compressedDocx(unzipStored(new Uint8Array(bytes).buffer));
  await p.locator('[data-budget-file]').setInputFiles({name:'Смета.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:word});
  await p.locator('[data-import-apply]').waitFor();assert.equal(await p.locator('[data-budget-item]').count(),0);assert.equal(await p.locator('[data-import-section]').count(),1);assert.equal(await p.locator('[data-import-section]').inputValue(),'0');
