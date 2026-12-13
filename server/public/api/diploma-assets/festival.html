@@ -571,6 +571,15 @@ function useMode(){
   $('members-field').hidden=solo;
   document.querySelector('input[name=mode][value='+data.mode+']').checked=true;
 }
+function paintOrder(row,put,cx){
+  if(row.orderNumber?.trim()||row.orderDate){
+    const months=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+    const [year,month,day]=(row.orderDate||'').split('-');
+    const when=day?'«'+day+'» '+months[Number(month)-1]+' '+year+' г.':'«____» ________________ 20___ г.';
+    const order='Приказ № '+(row.orderNumber?.trim()||'_____')+' от '+when;
+    put('Приказ',order,cx,822,530,16,11.5,{family:'Body,Arial,sans-serif',min:9,keepLines:true});
+  }
+}
 function wrap(text,width){
   const linked=String(text).replace(
     /(\p{Lu}\.)(?:\s*(\p{Lu}\.))?\s*(\p{Lu}\p{Ll}+(?:[-‑]\p{Lu}?\p{Ll}+)*)/gu,
@@ -686,13 +695,7 @@ function paint(row,ink){
   put('Должность подписанта',row.position,23.74,735,323,72,16,{anchor:'start',leading:1.125});
   put('Имя подписанта',row.signer,567,735,206,50,16,{anchor:'end'});
   put('Место и год вручения',row.place,cx,800,535,34,18,{family:'Body,Arial,sans-serif',baseline:806.9});
-  if(row.orderNumber?.trim()||row.orderDate){
-    const months=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
-    const [year,month,day]=(row.orderDate||'').split('-');
-    const when=day?'«'+day+'» '+months[Number(month)-1]+' '+year+' г.':'«____» ________________ 20___ г.';
-    const order='Приказ № '+(row.orderNumber?.trim()||'_____')+' от '+when;
-    put('Приказ',order,cx,822,530,16,11.5,{family:'Body,Arial,sans-serif',min:9,keepLines:true});
-  }
+  paintOrder(row,put,cx);
   paintStamp(ink);
   return issues;
 }
