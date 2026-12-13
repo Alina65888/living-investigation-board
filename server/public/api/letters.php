@@ -257,7 +257,7 @@ function letter_change(array $me,object $b): array {
             if(!hash_equals($state['version'],(string)prop($b,'signatureVersion','')))fail(409,'Подпись макета изменилась. Проверьте ее и согласуйте документ заново.');
             $placement=letter_placement($signature['placement']??null,$signature,$template);
             if($placement===null)fail(400,'Сначала настройте подпись для этого макета в библиотеке. Это нужно сделать один раз.');
-            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>2];
+            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>3];
             $approval=json_encode($snapshot,JSON_FLAGS);$status='approved';$note='';$recipients=[$r['author']];
         } elseif($action==='return'){
             require_admin($me);if($status!=='pending')fail(409,'Письмо сейчас не на согласовании');$note=trim(clip(prop($b,'note',''),2000));if(!$note)fail(400,'Напишите, что нужно исправить');$status='returned';$approval=null;$recipients=[$r['author']];
@@ -304,6 +304,27 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
         $css.='<style>.certificate [data-field="order"]{top:84%;font-weight:400;font-size:14px}.student-certificate [data-field="order"]{top:88.1%;font-size:17px;background:transparent}.letter-paper [data-field="order"]{white-space:nowrap}</style>';
     }
     $body=$d->getElementsByTagName('body')->item(0);$fragment=$body?letter_inner($body):'';
+    // Give the order its own line below the existing artwork. Never move a saved signature.
+    // Previously approved copies keep the original footer, including those from layout 2.
+    if(!isset($approval['signedRevision'])||($approval['printLayout']??0)>=3){
+        if($template['id']==='forum-certificate-v1'){
+            $css.='<style>
+.certificate [data-field="order"]{top:87.9%;min-height:0;height:3%;background:#faf3e7}
+.certificate .forum-place{position:absolute;left:35%;width:30%;top:90.9%;background:#faf3e7;text-align:center;font-size:15px;line-height:20px}
+</style>';
+            $fragment=str_replace('<div class="certificate">','<div class="certificate"><div class="forum-place">Казань, 2026 г.</div>',$fragment);
+        }elseif($template['id']==='student-day-certificate-v1'){
+            $css.='<style>
+.student-certificate [data-field="order"]{top:92.5%;min-height:0;height:20px;line-height:20px}
+.student-certificate .place{top:95.35%;line-height:24px;font-size:23px}
+</style>';
+        }elseif($template['id']==='golosa-povolzhya-thank-you-v1'){
+            $css.='<style>
+.letter-golosa [data-field="order"]{top:685px;line-height:20px}
+.letter-golosa .place{top:713px;line-height:24px}
+</style>';
+        }
+    }
     $placement=$approval['placement']??null;
     $defaults=json_decode($template['defaults_json'],true);if($thankYou&&trim($fields['body'])==='')$fields['body']=$defaults['body']??'';
     $names=$fields['recipients']?:['Иван Иванов'];if(!$print)$names=array_slice($names,0,1);

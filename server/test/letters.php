@@ -116,3 +116,13 @@ $p->exec("UPDATE letter_templates SET id='manual-dis',created_by='user',name='Б
 letters_migrate($p,false);
 expect((int)$p->query("SELECT count(*) FROM letter_templates WHERE id='student-day-thank-you-v1'")->fetchColumn()===0,'do not duplicate preexisting manually uploaded project letter');
 echo "PASS template previews, orders, project mapping and duplicate checking\n";
+
+
+foreach([[$certificate,'top:87.9%'],[$student,'top:92.5%'],[$golosa,'top:685px']] as [$template,$orderLine]){
+    $newPrint=letter_render($template,$fields,$sig+['signedRevision'=>3,'printLayout'=>3],true)['html'];
+    $previousPrint=letter_render($template,$fields,$sig+['signedRevision'=>3,'printLayout'=>2],true)['html'];
+    expect(str_contains($newPrint,$orderLine)&&!str_contains($previousPrint,$orderLine),'updated order position is only used for new documents');
+    expect(substr_count($newPrint,'Казань, 2026 г.')===2,'one city and year per page');
+    expect(substr_count($newPrint,'Приказ № 15 от «02» марта 2026 г.')===2,'one independent order per page');
+}
+echo "PASS separate footer lines and preservation of approved documents\n";
