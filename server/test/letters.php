@@ -4,7 +4,7 @@ require __DIR__.'/../public/api/lib.php';
 function expect(bool $ok,string $message): void {if(!$ok)throw new RuntimeException($message);}
 function rejects(callable $fn,int $status): void {try{$fn();throw new RuntimeException('Expected rejection');}catch(HttpError $e){expect($e->status===$status,'HTTP status');}}
 $p=new PDO('sqlite::memory:');$p->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);letters_migrate($p,false);letters_migrate($p,false);
-expect((int)$p->query('SELECT COUNT(*) FROM letter_templates')->fetchColumn()===5,'built-ins are installed once');
+expect((int)$p->query('SELECT COUNT(*) FROM letter_templates')->fetchColumn()===6,'built-ins are installed once');
 $thanks=$p->query("SELECT * FROM letter_templates WHERE id='student-day-thank-you-v1'")->fetch(PDO::FETCH_ASSOC);
 $golosa=$p->query("SELECT * FROM letter_templates WHERE id='golosa-povolzhya-thank-you-v1'")->fetch(PDO::FETCH_ASSOC);
 expect(str_contains($thanks['html'],'class="letter-dis"'),'student-day thanks imported from PDF');
