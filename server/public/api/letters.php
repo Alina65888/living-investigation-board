@@ -24,8 +24,8 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
     }
     // Refresh built-in layouts without changing recipients or shared signatures.
     foreach([
-        ['forum-certificate-v1','forum-certificate','certificate-v3'],
-        ['student-day-certificate-v1','student-day-certificate','student-certificate-v2']
+        ['forum-certificate-v1','forum-certificate','certificate-v4'],
+        ['student-day-certificate-v1','student-day-certificate','student-certificate-v3']
     ] as [$id,$asset,$version]){
         $st=$pdo->prepare("SELECT id FROM letter_templates WHERE id=? AND created_by='system' AND html NOT LIKE ?");
         $st->execute([$id,'%/* '.$version.' */%']);
