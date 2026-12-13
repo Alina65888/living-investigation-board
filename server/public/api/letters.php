@@ -235,6 +235,7 @@ function letter_spacing(string $s): string {
     $s=preg_replace('/ *\n */u',"\n",$s);
     $s=preg_replace('/ +([,;:!?»])/u','$1',$s);
     $s=preg_replace('/([,;:!?])(?=[а-яА-ЯёЁ«])/u','$1 ',$s);
+    $s=preg_replace('/(?<=\p{L}),(?=\d{4}\b)/u',', ',$s);
     return preg_replace('/(?<=\b[А-ЯЁ])\.(?=[А-ЯЁ])/u','. ',$s);
 }
 // Delivery runs after commit. No mail is sent by CLI tests or by a failed/stale submission.

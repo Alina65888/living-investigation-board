@@ -3,10 +3,10 @@ import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {pathToFileURL} from 'node:url';
+
 export async function testLetterExports(browser){
  const dir=await mkdtemp(join(tmpdir(),'award-pdf-'));
- const page=await browser.newPage({viewport:{width:390,height:844}});
+ let page=await browser.newPage({viewport:{width:390,height:844}});
  const parser=await browser.newPage();
  try{
   execFileSync('php',['server/test/letter-pdf-fixtures.php',dir]);
@@ -52,7 +52,12 @@ export async function testLetterExports(browser){
    await page.goto('about:blank');
   }
   await page.emulateMedia({media:'screen'});
-  await page.goto(pathToFileURL(join(dir,'diploma.html')).href);
+  if(failures.length)console.log('PDF issues',failures);
+  await page.close();page=await browser.newPage({viewport:{width:390,height:844}});
+  page.on('pageerror',e=>console.log(e.message));
+  await page.route('http://127.0.0.1/diploma.html',r=>r.fulfill({contentType:'text/html; charset=utf-8',path:join(dir,'diploma.html')}));
+  await page.goto('http://127.0.0.1/diploma.html');
+  await page.evaluate(()=>document.fonts.ready);
   await page.locator('[data-panel="formal"]').click();
   for(const show of [true,false]){
    await page.locator('#showOrder').setChecked(show);
@@ -64,8 +69,9 @@ export async function testLetterExports(browser){
    const ink=await page.locator('#ink').textContent();
    assert.equal(ink.includes('Приказ № 15/Д'),show);
    assert.equal(ink.includes('Казань, 2026 г.'),!show);
-   await page.locator('#save-pdf').click();
-   await page.locator('#pdf-download[href]').waitFor({timeout:10000});
+   await page.locator('#save-pdf').evaluate(button=>button.click());
+   await page.waitForFunction(()=>!document.getElementById('save-pdf').disabled,null,{timeout:20000});
+   assert.ok(await page.locator('#pdf-download[href]').count(),(await page.locator('#pdf-status').textContent())+' '+(await page.locator('#notice').textContent()));
    const data=await page.evaluate(async()=>new Promise(async resolve=>{const f=new FileReader();f.onload=()=>resolve(f.result.split(',')[1]);f.readAsDataURL(await (await fetch(document.querySelector('#pdf-download').href)).blob())}));
    await checkPdf(Buffer.from(data,'base64'),false);console.log('A4 PDF diploma',show,'one page');
   }

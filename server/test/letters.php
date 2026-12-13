@@ -148,7 +148,7 @@ $count=letter_review_mail(['a@example.org','B@example.org','b@example.org','c@ex
     return $to!=='b@example.org';
 });
 expect($sent===['b@example.org','c@example.org']&&$count===1,'skip submitter, deduplicate, continue on mail failure');
-expect(letter_spacing(" В.В.Шаталов,  Казань,2026 г. ")==='В. В. Шаталов, Казань,2026 г.','initials and spacing');
+expect(letter_spacing(" В.В.Шаталов,  Казань,2026 г. ")==='В. В. Шаталов, Казань, 2026 г.','initials and spacing');
 foreach([$thanks,$student,$golosa,$certificate] as $t){
     $blank=['recipients'=>['Иван   Иванов'],'orderNumber'=>'','orderDate'=>'','body'=>'','showOrder'=>true];
     $on=letter_render($t,$blank,null)['html'];
