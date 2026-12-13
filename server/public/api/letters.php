@@ -129,6 +129,15 @@ function letter_sanitize(string $html): array {
     $clean=$styles.letter_inner($body);if(strlen($clean)>3*1024*1024)fail(413,'После обработки макет слишком большой. Уменьшите встроенные изображения.');
     return ['html'=>$clean,'defaults'=>$defaults,'fields'=>array_values(array_unique($fields))];
 }
+function letter_project(string $name): string {
+    $value=mb_strtolower($name,'UTF-8');
+    if (str_contains($value,'день иностранного студента')) return 'День иностранного студента — 2026';
+    if (str_contains($value,'дружба народов')) return 'Дружба народов — богатство Татарстана';
+    if (str_contains($value,'голоса поволжья')) return 'Голоса Поволжья — 2026';
+    if (str_contains($value,'многоликий татарстан')) return 'Многоликий Татарстан';
+    if (str_contains($value,'жемчужина мира')) return 'Жемчужина мира';
+    return 'Общие макеты';
+}
 function letter_template(string $id): array {return one('SELECT * FROM letter_templates WHERE id=?',[$id])??fail(404,'Макет не найден');}
 function letter_access(array $me,string $id): array {$r=one('SELECT * FROM letters WHERE id=?',[$id])??fail(404,'Письмо не найдено');if($me['role']!=='admin'&&$r['author']!==$me['email'])fail(403,'Письмо доступно автору и администратору');return $r;}
 function letter_fields(object $body): array {
@@ -245,7 +254,7 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
     $d=letter_dom($template['html']);$css='';foreach(iterator_to_array($d->getElementsByTagName('style')) as $s){$css.=$d->saveHTML($s);$s->parentNode->removeChild($s);}
     $body=$d->getElementsByTagName('body')->item(0);$fragment=$body?letter_inner($body):'';
     $placement=$approval['placement']??null;
-    $defaults=json_decode($template['defaults_json'],true);$names=$fields['recipients']?:['Ивану Иванову'];if(!$print)$names=array_slice($names,0,1);
+    $defaults=json_decode($template['defaults_json'],true);$names=$fields['recipients']?:['Иван Иванов'];if(!$print)$names=array_slice($names,0,1);
     $pages='';foreach($names as $index=>$name){
         $page=letter_dom('<html><body>'.$fragment.'</body></html>');
         $values=['recipient'=>$name,'body'=>$fields['body'],'order'=>letter_order($fields),'orderNumber'=>$fields['orderNumber'],'orderDate'=>$fields['orderDate'],'signerName'=>$approval['signerName']??$defaults['signerName']??'','signerRole'=>$approval['signerRole']??$defaults['signerRole']??''];
@@ -281,9 +290,9 @@ function handle_letters(string $path,string $method,array $me): void {
     letters_migrate(db(),is_mysql());
     if($path==='/api/letter-templates'){
         if($method==='GET'){
-            $out=[];foreach(all('SELECT id,name,defaults_json,orientation,created_at,created_by FROM letter_templates ORDER BY created_at DESC') as $t){$t['defaults']=json_decode($t['defaults_json'],true);unset($t['defaults_json']);$state=letter_template_signature($t);$t['signatureReady']=isset($state['signature']['placement']);$t['signatureVersion']=$state['version'];$out[]=$t;}send_json($out);
+            $out=[];foreach(all('SELECT id,name,defaults_json,orientation,created_at,created_by FROM letter_templates ORDER BY created_at DESC') as $t){$t['defaults']=json_decode($t['defaults_json'],true);unset($t['defaults_json']);$t['project']=trim((string)($t['defaults']['_project']??''))?:letter_project($t['name']);$state=letter_template_signature($t);$t['signatureReady']=isset($state['signature']['placement']);$t['signatureVersion']=$state['version'];$out[]=$t;}send_json($out);
         }
-        if($method==='POST'){require_admin($me);$b=read_json();$name=trim(clip(prop($b,'name'),200));if(!$name)fail(400,'Назовите макет');$clean=letter_sanitize((string)prop($b,'html',''));$id=uid();$orientation=prop($b,'orientation')==='portrait'?'portrait':'landscape';q('INSERT INTO letter_templates VALUES (?,?,?,?,?,?,?)',[$id,$name,$clean['html'],json_encode($clean['defaults']+['_fields'=>$clean['fields']],JSON_FLAGS),$orientation,$me['email'],now()]);send_json(['id'=>$id]);}
+        if($method==='POST'){require_admin($me);$b=read_json();$name=trim(clip(prop($b,'name'),200));if(!$name)fail(400,'Назовите макет');$clean=letter_sanitize((string)prop($b,'html',''));$project=trim(clip(prop($b,'project',''),120));$id=uid();$orientation=prop($b,'orientation')==='portrait'?'portrait':'landscape';q('INSERT INTO letter_templates VALUES (?,?,?,?,?,?,?)',[$id,$name,$clean['html'],json_encode($clean['defaults']+['_fields'=>$clean['fields'],'_project'=>$project],JSON_FLAGS),$orientation,$me['email'],now()]);send_json(['id'=>$id]);}
     }
     if($path==='/api/letter-signature'){
         require_admin($me);
@@ -325,7 +334,7 @@ function handle_letters(string $path,string $method,array $me): void {
         $state=letter_template_signature($template,$me);$sig=$state['signature'];if(!$sig)fail(400,'Сначала загрузите подпись.');
         $sig['placement']=letter_placement($sig['placement']??null,$sig,$template);
         $defaults=json_decode($template['defaults_json'],true);
-        $fields=['recipients'=>['Ивану Иванову'],'body'=>$defaults['body']??'','orderNumber'=>'1','orderDate'=>'2026-01-01'];
+        $fields=['recipients'=>['Иван Иванов'],'body'=>$defaults['body']??'','orderNumber'=>'1','orderDate'=>'2026-01-01'];
         $out=letter_render($template,$fields,$sig,false,$template['name'],true);
         send_json(['html'=>$out['html'],'signatureVersion'=>$state['version'],'orientation'=>$template['orientation']]);
     }
