@@ -19,6 +19,7 @@ function festival_validate(object $b): array {
             if(!is_string($date)||($date!==''&&(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4)))))fail(400,'Проверьте дату приказа');
             $row['orderNumber']=trim($number);$row['orderDate']=$date;
         }
+        if(isset($r->showOrder))$row['showOrder']=(bool)$r->showOrder;
         $records[]=$row;
     }
     $active=$b->active??0;if(!is_int($active)||$active<0||$active>=count($records))fail(400,'Некорректный номер диплома');

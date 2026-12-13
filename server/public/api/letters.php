@@ -176,7 +176,7 @@ function letter_fields(object $body): array {
     foreach($names as $i=>$name)if(!is_string($name)||mb_strlen($name)>200)fail(400,'Проверьте ФИО в строке '.($i+1).': не более 200 символов.');
     $names=array_values(array_filter(array_map('trim',$names),fn($n)=>$n!==''));
     $date=clip(prop($x,'orderDate',''),10);if($date!==''&&(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4))))fail(400,'Проверьте дату приказа');
-    return ['recipients'=>$names,'body'=>clip(prop($x,'body',''),2200),'orderNumber'=>clip(prop($x,'orderNumber',''),80),'orderDate'=>$date];
+    return ['recipients'=>$names,'body'=>clip(prop($x,'body',''),2200),'orderNumber'=>clip(prop($x,'orderNumber',''),80),'orderDate'=>$date,'showOrder'=>(bool)prop($x,'showOrder',$date!==''||trim((string)prop($x,'orderNumber',''))!=='')];
 }
 function letter_public(array $r): array {
     $r['fields']=json_decode($r['fields_json'],true);$r['revision']=(int)$r['revision'];$approval=json_decode($r['approval_json']??'null',true);
@@ -257,7 +257,7 @@ function letter_change(array $me,object $b): array {
             if(!hash_equals($state['version'],(string)prop($b,'signatureVersion','')))fail(409,'Подпись макета изменилась. Проверьте ее и согласуйте документ заново.');
             $placement=letter_placement($signature['placement']??null,$signature,$template);
             if($placement===null)fail(400,'Сначала настройте подпись для этого макета в библиотеке. Это нужно сделать один раз.');
-            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>3];
+            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>4];
             $approval=json_encode($snapshot,JSON_FLAGS);$status='approved';$note='';$recipients=[$r['author']];
         } elseif($action==='return'){
             require_admin($me);if($status!=='pending')fail(409,'Письмо сейчас не на согласовании');$note=trim(clip(prop($b,'note',''),2000));if(!$note)fail(400,'Напишите, что нужно исправить');$status='returned';$approval=null;$recipients=[$r['author']];
@@ -327,10 +327,21 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
     }
     $placement=$approval['placement']??null;
     $defaults=json_decode($template['defaults_json'],true);if($thankYou&&trim($fields['body'])==='')$fields['body']=$defaults['body']??'';
+    // Keep the previously approved printout and ignore disabled details only while rendering.
+    $legacyFooter=isset($approval['signedRevision'])&&($approval['printLayout']??1)<4;
+    $showOrder=$legacyFooter||($fields['showOrder']??($fields['orderNumber']!==''||$fields['orderDate']!==''));
+    if(!$showOrder)$fields['orderNumber']=$fields['orderDate']='';
+    $hidePlace=!$legacyFooter&&$showOrder&&$fields['orderDate']!==''&&isset(LETTER_ARTWORK[$template['id']]);
+    // The forum backgrounds contain a printed year. Keep their opaque covers even with no text.
+    if($hidePlace){
+        $footer=letter_dom('<html><body>'.$fragment.'</body></html>');
+        foreach(letter_nodes($footer,'//*[@class="place" or @class="forum-place" or @class="thanks-place"]') as $node)$node->textContent='';
+        $fragment=letter_inner($footer->getElementsByTagName('body')->item(0));
+    }
     $names=$fields['recipients']?:['Иван Иванов'];if(!$print)$names=array_slice($names,0,1);
     $pages='';foreach($names as $index=>$name){
         $page=letter_dom('<html><body>'.$fragment.'</body></html>');
-        $values=['recipient'=>$name,'body'=>$fields['body'],'order'=>letter_order($fields),'orderNumber'=>$fields['orderNumber'],'orderDate'=>$fields['orderDate'],'signerName'=>$approval['signerName']??$defaults['signerName']??'','signerRole'=>$approval['signerRole']??$defaults['signerRole']??''];
+        $values=['recipient'=>$name,'body'=>$fields['body'],'order'=>$showOrder?letter_order($fields):'','orderNumber'=>$fields['orderNumber'],'orderDate'=>$fields['orderDate'],'signerName'=>$approval['signerName']??$defaults['signerName']??'','signerRole'=>$approval['signerRole']??$defaults['signerRole']??''];
         foreach(letter_nodes($page,'//*[@data-field]') as $n){$key=$n->getAttribute('data-field');while($n->firstChild)$n->removeChild($n->firstChild);
             if($key==='signature'){if($approval){$im=$page->createElement('img');$im->setAttribute('data-letter-signature','');$im->setAttribute('alt','Подпись');$im->setAttribute('style','max-width:100%;max-height:70px;object-fit:contain');$n->appendChild($im);}}
             else $n->appendChild($page->createTextNode($values[$key]??''));
@@ -418,7 +429,7 @@ function handle_letters(string $path,string $method,array $me): void {
             $rows=all('SELECT id,template_id,author,title,status,fields_json,revision,note,created_at,updated_at FROM letters'.($me['role']==='admin'?'':' WHERE author=?').' ORDER BY updated_at DESC',$me['role']==='admin'?[]:[$me['email']]);send_json(array_map('letter_public',$rows));
         }
         if($method==='POST'){$b=read_json();$action=prop($b,'action');if($action==='create'){
-            $t=letter_template((string)prop($b,'templateId'));$id=uid();$defaults=json_decode($t['defaults_json'],true);$fields=['recipients'=>[],'body'=>$defaults['body']??'','orderNumber'=>'','orderDate'=>''];
+            $t=letter_template((string)prop($b,'templateId'));$id=uid();$defaults=json_decode($t['defaults_json'],true);$fields=['recipients'=>[],'body'=>$defaults['body']??'','orderNumber'=>'','orderDate'=>'','showOrder'=>false];
             q('INSERT INTO letters VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$id,$t['id'],$me['email'],$t['name'],'draft',json_encode($fields,JSON_FLAGS),1,null,'',now(),now()]);
             send_json(letter_public(letter_access($me,$id)));
         }send_json(letter_change($me,$b));}

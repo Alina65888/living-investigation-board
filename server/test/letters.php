@@ -82,7 +82,7 @@ $student=$p->query("SELECT * FROM letter_templates WHERE id='student-day-certifi
 $studentSignature=json_decode($p->query("SELECT data_json FROM letter_template_signatures WHERE template_id='student-day-certificate-v1'")->fetchColumn(),true);
 expect($studentSignature['signerName']==='В. В. Шаталов','student certificate reuses shared MANT signature');
 expect(letter_placement($studentSignature['placement'],$studentSignature,$student)!==null,'student signature fits');
-$studentPrint=letter_render($student,$fields,$studentSignature,true);
+$studentPrint=letter_render($student,$fields,$studentSignature+['signedRevision'=>1,'printLayout'=>3],true);
 expect(substr_count($studentPrint['html'],'class="letter-wrap"')===2,'student certificate batch');
 expect(str_contains($studentPrint['html'],'Казань, 2026 г.'),'student certificate footer matches diplomas');
 expect(str_contains($studentPrint['html'],'Иванову Ивану Ивановичу'),'student certificate recipient');
@@ -96,7 +96,7 @@ expect(json_decode($p->query("SELECT data_json FROM letter_template_signatures W
 foreach (LETTER_ARTWORK as $id=>$asset){
     $st=$p->prepare('SELECT * FROM letter_templates WHERE id=?');$st->execute([$id]);$t=$st->fetch(PDO::FETCH_ASSOC);
     $fields['body']=json_decode($t['defaults_json'],true)['body']??'';
-    $output=letter_render($t,$fields,$sig,true)['html'];
+    $output=letter_render($t,$fields,$sig+['signedRevision'=>1,'printLayout'=>3],true)['html'];
     expect(substr_count($output,'Приказ № 15 от «02» марта 2026 г.')===2,'one order footer per recipient for '.$id);
     expect(substr_count($output,'class="letter-wrap"')===2,'two pages for '.$id);
     $thumb=letter_thumbnail($t);
@@ -112,6 +112,20 @@ foreach (LETTER_ARTWORK as $id=>$asset){
 $oldSigned=letter_render($thanks,$fields,$sig+['signedRevision'=>3],true);
 expect(str_contains($oldSigned['html'],'data:image/webp;base64,'),'existing signed letters still use original artwork');
 expect(letter_project('Благодарность ДИС')==='День иностранного студента — 2026','DIS alias');
+foreach($p->query('SELECT * FROM letter_templates')->fetchAll(PDO::FETCH_ASSOC) as $t){
+    foreach([true,false] as $show){
+        $raw=$fields;$raw['showOrder']=$show;
+        $checked=letter_fields((object)['fields'=>(object)$raw]);
+        expect($checked['showOrder']===$show&&$checked['orderNumber']==='15','retain order details when toggled');
+        foreach([false,true] as $print){
+            $out=letter_render($t,$checked,$print?$sig+['signedRevision'=>5,'printLayout'=>4]:null,$print)['html'];
+            expect(str_contains($out,'Приказ №')===$show,'order toggle '.$t['id']);
+            if($t['id']!=='mant-v1')expect(str_contains($out,'Казань, 2026 г.')!==$show,'city and year '.$t['id']);
+        }
+    }
+}
+echo "PASS optional order in preview and print\n";
+
 $p->exec("UPDATE letter_templates SET id='manual-dis',created_by='user',name='Благодарность ДИС' WHERE id='student-day-thank-you-v1'");
 letters_migrate($p,false);
 expect((int)$p->query("SELECT count(*) FROM letter_templates WHERE id='student-day-thank-you-v1'")->fetchColumn()===0,'do not duplicate preexisting manually uploaded project letter');

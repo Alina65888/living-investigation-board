@@ -64,3 +64,6 @@
  .gallery-controls input,.gallery-controls select{font-size:16px!important}
  .gallery-controls .field{gap:4px}
 }
+
+.order-choice{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer}
+.fields .order-choice input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
