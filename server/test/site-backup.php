@@ -50,7 +50,7 @@ check(file_get_contents(data_dir().'/files/file-1')==='hello world'&&count(all('
 $fingerprint=site_backup_fingerprint(site_backup_capture());site_backup_restore($backup,array_keys(SITE_BACKUP_SECTIONS),$fingerprint,$admin);
 check(one('SELECT pw_hash FROM users WHERE email=?',[$admin['email']])['pw_hash']==='never-export-password-hash','full restore preserves administrator credentials');
 check(one('SELECT data FROM festival_diploma_drafts')['data']==='{"title":"Draft"}','drafts restored');
-check(count(all('SELECT * FROM letter_templates'))===5,'letter templates restore');
+check(count(all('SELECT * FROM letter_templates'))===6,'letter templates restore');
 // Old portable copies retain their inline bytes and do not require new fields.
 $legacy=$backup;$legacy['version']=1;unset($legacy['sections']['documents']['templateAssets']);$legacy=backup_with_digest($legacy);
 check(site_backup_validate(json_decode(json_encode($legacy,JSON_FLAGS)))===$legacy,'version 1 inline backup remains readable');
