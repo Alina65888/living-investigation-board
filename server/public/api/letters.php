@@ -262,13 +262,17 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
             if($key==='signature'){if($approval){$im=$page->createElement('img');$im->setAttribute('data-letter-signature','');$im->setAttribute('alt','Подпись');$im->setAttribute('style','max-width:100%;max-height:70px;object-fit:contain');$n->appendChild($im);}}
             else $n->appendChild($page->createTextNode($values[$key]??''));
         }
-        $pages.='<div class="letter-wrap"><div class="letter-paper">'.letter_inner($page->getElementsByTagName('body')->item(0)).(($signatureEditor||$draftSignature)?'<div class="letter-draft">Предпросмотр подписи · не согласовано</div>':(!$approval?'<div class="letter-draft">Черновик · без подписи</div>':'')).'</div></div>';
+        $pageContent=letter_inner($page->getElementsByTagName('body')->item(0));
+        if (!letter_nodes($page,'//*[@data-field="order"]') && (($fields['orderNumber']??'')!==''||($fields['orderDate']??'')!=='')) {
+            $pageContent.='<div class="letter-auto-order">'.htmlspecialchars(letter_order($fields),ENT_QUOTES,'UTF-8').'</div>';
+        }
+        $pages.='<div class="letter-wrap"><div class="letter-paper">'.$pageContent.(($signatureEditor||$draftSignature)?'<div class="letter-draft">Предпросмотр подписи · не согласовано</div>':(!$approval?'<div class="letter-draft">Черновик · без подписи</div>':'')).'</div></div>';
         if(strlen($pages)>24*1024*1024)fail(413,'Комплект слишком большой. Разделите получателей на несколько писем.');
     }
     $land=$template['orientation']==='landscape';$w=$land?1123:794;$h=$land?794:1123;$pageSize=$land?'297mm 210mm':'210mm 297mm';$pageW=$land?'297mm':'210mm';$pageH=$land?'210mm':'297mm';
     $metaCsp=str_replace('; sandbox allow-scripts allow-modals','',$csp);
     $head='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'.htmlspecialchars($metaCsp,ENT_QUOTES).'">';
-    $html=$head.'<title>'.htmlspecialchars($title).'</title>'.$css.'<style>html,body{margin:0;background:#e9e6df} .letter-wrap{position:relative;margin:16px auto;overflow:hidden;background:white} .letter-paper{position:absolute;left:0;top:0;width:'.$w.'px;height:'.$h.'px;transform-origin:0 0;overflow:hidden} .letter-draft{position:absolute;bottom:6px;left:0;right:0;text-align:center;font:12px Arial;color:#6c6257;z-index:2147483647} [data-field="recipient"]{max-width:94%;white-space:nowrap} [data-field="body"]{white-space:pre-line} [data-field="signature"] img{max-width:100%;max-height:70px} #letter-tools{padding:14px;font:15px/1.5 Arial;background:#fff;position:sticky;top:0;z-index:2147483647} #letter-tools button{font:inherit;padding:10px 16px;cursor:pointer} @page{size:'.$pageSize.';margin:0} @media print{html,body{background:white}#letter-tools{display:none!important}.letter-wrap{width:'.$pageW.'!important;height:'.$pageH.'!important;margin:0;break-after:page;page-break-after:always}.letter-wrap:last-child{break-after:auto;page-break-after:auto}.letter-paper{transform:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>'.($print?'<div id="letter-tools"><button id="letter-print">Печать / сохранить в PDF</button> А4 · '.($land?'альбомная':'книжная').' · поля «Нет» · масштаб 100% · фоновая графика включена<span id="letter-overflow" role="alert"></span></div>':'').$pages;
+    $html=$head.'<title>'.htmlspecialchars($title).'</title>'.$css.'<style>html,body{margin:0;background:#e9e6df} .letter-wrap{position:relative;margin:16px auto;overflow:hidden;background:white} .letter-paper{position:absolute;left:0;top:0;width:'.$w.'px;height:'.$h.'px;transform-origin:0 0;overflow:hidden} .letter-auto-order{position:absolute;left:5%;top:89%;width:48%;box-sizing:border-box;padding:4px 8px;border-radius:4px;background:#ffffffdd;color:#252525;font:16px/1.2 Arial,sans-serif;z-index:10} .letter-draft{position:absolute;bottom:6px;left:0;right:0;text-align:center;font:12px Arial;color:#6c6257;z-index:2147483647} [data-field="recipient"]{max-width:94%;white-space:nowrap} [data-field="body"]{white-space:pre-line} [data-field="signature"] img{max-width:100%;max-height:70px} #letter-tools{padding:14px;font:15px/1.5 Arial;background:#fff;position:sticky;top:0;z-index:2147483647} #letter-tools button{font:inherit;padding:10px 16px;cursor:pointer} @page{size:'.$pageSize.';margin:0} @media print{html,body{background:white}#letter-tools{display:none!important}.letter-wrap{width:'.$pageW.'!important;height:'.$pageH.'!important;margin:0;break-after:page;page-break-after:always}.letter-wrap:last-child{break-after:auto;page-break-after:auto}.letter-paper{transform:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>'.($print?'<div id="letter-tools"><button id="letter-print">Печать / сохранить в PDF</button> А4 · '.($land?'альбомная':'книжная').' · поля «Нет» · масштаб 100% · фоновая графика включена<span id="letter-overflow" role="alert"></span></div>':'').$pages;
     $js='const w='.$w.',h='.$h.';const signatureImage='.json_encode($approval['image']??null,JSON_FLAGS|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';document.querySelectorAll("img[data-letter-signature]").forEach(i=>i.src=signatureImage);'.<<<'JS'
 let fits=true,ready=false;
 function fit(){
@@ -292,7 +296,21 @@ function handle_letters(string $path,string $method,array $me): void {
         if($method==='GET'){
             $out=[];foreach(all('SELECT id,name,defaults_json,orientation,created_at,created_by FROM letter_templates ORDER BY created_at DESC') as $t){$t['defaults']=json_decode($t['defaults_json'],true);unset($t['defaults_json']);$t['project']=trim((string)($t['defaults']['_project']??''))?:letter_project($t['name']);$state=letter_template_signature($t);$t['signatureReady']=isset($state['signature']['placement']);$t['signatureVersion']=$state['version'];$out[]=$t;}send_json($out);
         }
-        if($method==='POST'){require_admin($me);$b=read_json();$name=trim(clip(prop($b,'name'),200));if(!$name)fail(400,'Назовите макет');$clean=letter_sanitize((string)prop($b,'html',''));$project=trim(clip(prop($b,'project',''),120));$id=uid();$orientation=prop($b,'orientation')==='portrait'?'portrait':'landscape';q('INSERT INTO letter_templates VALUES (?,?,?,?,?,?,?)',[$id,$name,$clean['html'],json_encode($clean['defaults']+['_fields'=>$clean['fields'],'_project'=>$project],JSON_FLAGS),$orientation,$me['email'],now()]);send_json(['id'=>$id]);}
+        if($method==='POST'){require_admin($me);$b=read_json();$name=trim(clip(prop($b,'name'),200));if(!$name)fail(400,'Назовите макет');$clean=letter_sanitize((string)prop($b,'html',''));$project=trim(clip(prop($b,'project',''),120));$id=uid();$orientation=prop($b,'orientation')==='portrait'?'portrait':'landscape';q('INSERT INTO letter_templates VALUES (?,?,?,?,?,?,?)',[$id,$name,$clean['html'],json_encode($clean['defaults']+['_fields'=>$clean['fields'],'_project'=>$project],JSON_FLAGS),$orientation,$me['email'],now()]);
+            // Reuse the previously configured signature for these two known layouts.
+            // New letters still require their normal approval.
+            $isDis=str_contains($clean['html'],'class="letter-dis"');
+            $isGolosa=str_contains($clean['html'],'class="letter-golosa"');
+            if(($isDis||$isGolosa)&&preg_replace('/[\\s.]+/u','',$clean['defaults']['signerName']??'')==='ВВШаталов'){
+                $source=one("SELECT data_json FROM letter_template_signatures WHERE template_id='mant-v1'");
+                $oldSignature=json_decode($source['data_json']??'null',true);
+                if(!empty($oldSignature['image'])&&str_starts_with($oldSignature['image'],'data:image/')){
+                    $sig=['image'=>$oldSignature['image'],'signerName'=>$clean['defaults']['signerName'],'signerRole'=>$clean['defaults']['signerRole']];
+                    $sig['placement']=letter_placement($isDis?['x'=>60.0,'y'=>75.0,'width'=>15.0]:['x'=>50.0,'y'=>71.0,'width'=>16.0],$sig,['orientation'=>$orientation]);
+                    q('INSERT INTO letter_template_signatures VALUES (?,?,?)',[$id,json_encode($sig,JSON_FLAGS),1]);
+                }
+            }
+            send_json(['id'=>$id]);}
     }
     if($path==='/api/letter-signature'){
         require_admin($me);
