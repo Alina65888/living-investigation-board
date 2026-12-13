@@ -70,7 +70,7 @@ function templateCard(t){
    <div class="template-info">
      <h3>${esc(cardTitle(t))}</h3>
      <p class="template-project">${esc(caption)}</p>
-     <p class="template-meta muted" data-signature-status="${esc(t.id)}">А4 · ${t.orientation==='landscape'?'альбомный':'книжный'} · ${isDiploma?'без согласования':t.signatureReady?'подпись настроена':'подпись не настроена'}</p>
+     <p class="template-meta muted" data-signature-status="${esc(t.id)}">А4 · ${t.orientation==='landscape'?'альбомный':'книжный'} · ${isDiploma?'без согласования':t.signatureReady?'Общая подпись настроена':'Подпись не настроена'}</p>
      <div class="actions">${useAction(t)}</div>
      ${!isDiploma&&admin()?`<details class="template-settings" ${reviewLetterId?'open':''}><summary>Настройки подписи</summary><button data-template-signature="${esc(t.id)}">Настроить подпись</button><button data-template-signature-image="${esc(t.id)}">Заменить изображение подписи</button></details>`:''}
    </div>
