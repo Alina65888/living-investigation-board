@@ -11,3 +11,25 @@
 .letter-return {position:sticky;top:0;z-index:3;margin-bottom:14px;pointer-events:none}
 .letter-return .back {min-height:44px;margin:0;border-color:#c7c6bf;font-weight:600;pointer-events:auto}
 .dialog .error:empty {display:none}
+
+/* Visual template library */
+.library-tools{align-items:center;justify-content:flex-start}
+.library-tools [data-library-project],.list-tools [data-project]{max-width:330px}
+.library-tools [data-library-count]{margin-left:auto}
+.library-grid{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.library-grid .letter-card{gap:10px}
+.library-grid .letter-card>h2{font-size:19px;line-height:1.28}
+.template-thumb{width:100%;aspect-ratio:297/210;position:relative;background:#e9e6df;overflow:hidden;border:1px solid #d5cfc4;border-radius:12px;isolation:isolate}
+.template-thumb.is-portrait{aspect-ratio:210/297}
+.template-thumb iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:#fff}
+.template-thumb-placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;background:linear-gradient(145deg,#f6f1e7,#ebe5d7);color:#70695f;font-size:13px}
+.template-thumb.is-loaded .template-thumb-placeholder{display:none}
+.template-thumb-open{position:absolute;right:9px;bottom:9px;min-height:36px;font-size:12px;padding:7px 10px;background:#fffdf9ed;border-color:#bdb5a8;box-shadow:0 2px 6px #0001;z-index:2}
+.template-thumb-open:focus-visible{outline-offset:0}
+.diploma-thumb{background:linear-gradient(135deg,#dce5eb 0%,#f4f3ef 48%,#ecdac4 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;color:#703044;padding:20px}
+.diploma-thumb:before,.diploma-thumb:after{content:"";position:absolute;width:37%;height:140%;border:1px solid #cfa86a;transform:rotate(32deg);pointer-events:none;opacity:.5}
+.diploma-thumb:before{left:-20%}.diploma-thumb:after{right:-20%}
+.diploma-thumb span{font:18px Georgia,serif;letter-spacing:.14em;text-transform:uppercase}
+.diploma-thumb strong{font:700 19px/1.3 Arial,sans-serif}
+.diploma-thumb small{font-size:12px}
+@media(max-width:600px){.library-tools [data-library-search],.library-tools [data-library-project]{max-width:none;width:100%}.library-tools [data-library-count]{margin-left:0}.library-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}}
