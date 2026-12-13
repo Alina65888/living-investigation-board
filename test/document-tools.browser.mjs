@@ -94,5 +94,6 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'toolbar fits mobile viewport');
     assert.deepEqual(errors,[]);await page.close();
   }
+  await (await import('./letter-exports.mjs')).testLetterExports(browser);
   console.log('Document tools browser: search, history, atomic restore retry, ZIP and status passed at 1440/390/320 px.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

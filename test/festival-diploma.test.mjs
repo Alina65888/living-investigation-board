@@ -14,7 +14,7 @@ test('Festival source: all 24 filled records and embedded artwork/fonts are pres
 });
 
 test('Festival typography uses two-line long recipient names and a centered signer',()=>{
- const render=html.slice(html.indexOf('function wrap('),html.indexOf("$('showOrder').addEventListener")).replace("if(!row.orderDate||row.showOrder===false)put('Место и год вручения'", "put('Место и год вручения'").replace('  paintOrder(row,put,cx);\n  paintStamp(ink);\n','');
+ const render=html.slice(html.indexOf('function wrap('),html.indexOf("$('showOrder').addEventListener")).replace(/  row=Object\.fromEntries[^\n]*\n/,'').replace("if(!(row.showOrder??!!(row.orderNumber?.trim()||row.orderDate)))put('Место и год вручения'", "put('Место и год вручения'").replace('  paintOrder(row,put,cx);\n  paintStamp(ink);\n','');
  assert.equal(createHash('sha256').update(render).digest('hex'),'b99e782ffe79464a1a62c44ab7c24fbc304f63a46bbfc0ac9388b93dcf4ee236');
 });
 

@@ -230,6 +230,30 @@ function letter_store_template_signature(string $id,array $signature,int $revisi
     $st=q('UPDATE letter_template_signatures SET data_json=?,revision=revision+1 WHERE template_id=? AND revision=?',[json_encode($signature,JSON_FLAGS),$id,$revision]);
     if ($st->rowCount()!==1) fail(409,'Подпись макета изменена другим пользователем. Откройте настройки заново.');
 }
+function letter_spacing(string $s): string {
+    $s=preg_replace('/\h+/u',' ',trim(str_replace(["\r\n","\r"],"\n",$s)));
+    $s=preg_replace('/ *\n */u',"\n",$s);
+    $s=preg_replace('/ +([,;:!?»])/u','$1',$s);
+    $s=preg_replace('/([,;:!?])(?=[а-яА-ЯёЁ«])/u','$1 ',$s);
+    return preg_replace('/(?<=\b[А-ЯЁ])\.(?=[А-ЯЁ])/u','. ',$s);
+}
+// Delivery runs after commit. No mail is sent by CLI tests or by a failed/stale submission.
+function letter_review_mail(array $admins,array $sender,string $title,string $id,?callable $transport=null): int {
+    $clean=static fn(string $s):string=>trim(preg_replace('/[\p{C}\s]+/u',' ',$s));
+    $body="На согласование поступил документ.\r\n\r\nАвтор: ".$clean($sender['name']??'')."\r\nДокумент: ".$clean($title).
+        "\r\n\r\nОткрыть на сайте\r\nhttps://zadachimantckd.ru/letters.html?letter=".rawurlencode($id);
+    $subject='=?UTF-8?B?'.base64_encode('Документ на согласовании').'?=';
+    $headers="From: noreply@zadachimantckd.ru\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+    $send=$transport??static fn($to,$subject,$content,$headers)=>PHP_SAPI!=='cli'&&PHP_SAPI!=='cli-server'&&function_exists('mail')&&@mail($to,$subject,$content,$headers);
+    $failed=0;
+    foreach(array_unique(array_map('norm_email',$admins)) as $email){
+        if($email===norm_email($sender['email']))continue;
+        try{
+            if(!filter_var($email,FILTER_VALIDATE_EMAIL)||!$send($email,$subject,chunk_split(base64_encode($body)),$headers))$failed++;
+        }catch(Throwable $e){$failed++;}
+    }
+    return $failed;
+}
 function letter_change(array $me,object $b): array {
     $action=(string)prop($b,'action','');$pdo=db();$pdo->beginTransaction();
     try {
@@ -257,7 +281,7 @@ function letter_change(array $me,object $b): array {
             if(!hash_equals($state['version'],(string)prop($b,'signatureVersion','')))fail(409,'Подпись макета изменилась. Проверьте ее и согласуйте документ заново.');
             $placement=letter_placement($signature['placement']??null,$signature,$template);
             if($placement===null)fail(400,'Сначала настройте подпись для этого макета в библиотеке. Это нужно сделать один раз.');
-            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>4];
+            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>5];
             $approval=json_encode($snapshot,JSON_FLAGS);$status='approved';$note='';$recipients=[$r['author']];
         } elseif($action==='return'){
             require_admin($me);if($status!=='pending')fail(409,'Письмо сейчас не на согласовании');$note=trim(clip(prop($b,'note',''),2000));if(!$note)fail(400,'Напишите, что нужно исправить');$status='returned';$approval=null;$recipients=[$r['author']];
@@ -270,7 +294,13 @@ function letter_change(array $me,object $b): array {
         q('INSERT INTO letter_events VALUES (?,?,?,?,?,?,?)',[uid(),$r['id'],$revision,$me['email'],$action,$action==='return'?$note:'',now()]);
         $labels=['submit'=>'На согласовании','approve'=>'Согласовано и подписано','return'=>'Нужны правки','revise'=>'Возвращено в черновики'];
         foreach(array_unique($recipients) as $email)if($email!==$me['email'])flush_notes([[$email,($labels[$action]??'Обновлено').': благодарственное письмо «'.$title.'». Меню → Благодарственные письма.',null]]);
-        $pdo->commit();return letter_public(letter_access($me,$r['id']));
+        $pdo->commit();
+        $result=letter_public(letter_access($me,$r['id']));
+        if($action==='submit'&&letter_review_mail($recipients,$me,$title,$r['id'])>0){
+            $result['mailWarning']=true;
+            error_log('Letter review notification could not be handed to the mail server');
+        }
+        return $result;
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
 function letter_order(array $f): string {
@@ -331,7 +361,22 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
     $legacyFooter=isset($approval['signedRevision'])&&($approval['printLayout']??1)<4;
     $showOrder=$legacyFooter||($fields['showOrder']??($fields['orderNumber']!==''||$fields['orderDate']!==''));
     if(!$showOrder)$fields['orderNumber']=$fields['orderDate']='';
-    $hidePlace=!$legacyFooter&&$showOrder&&$fields['orderDate']!==''&&isset(LETTER_ARTWORK[$template['id']]);
+    $newFooter=!isset($approval['signedRevision'])||($approval['printLayout']??0)>=5;
+    $hidePlace=!$legacyFooter&&$showOrder&&($newFooter||$fields['orderDate']!=='')&&isset(LETTER_ARTWORK[$template['id']]);
+    if($newFooter){
+        $css.='<style>
+.letter-paper .letter-draft{top:3px;bottom:auto;font-size:10px}
+.sheet .js-order{align-self:flex-start;margin-left:121px;max-width:333px;line-height:16px;text-align:left}
+.letter-dis [data-field="order"],.student-certificate [data-field="order"]{top:92.9%;height:26px;line-height:26px}
+.letter-dis .place,.student-certificate .place{top:92.9%;font-size:23px;line-height:26px}
+.letter-golosa [data-field="signerRole"]{font-size:17px}
+.letter-golosa [data-field="order"]{top:703px;line-height:24px}
+.forum-thanks [data-field="order"],.certificate [data-field="order"]{top:88.6%;height:4%;font-size:14px;font-weight:400;background:#faf3e7}
+.forum-thanks .thanks-place,.certificate .forum-place{top:88.6%;height:4%;line-height:31px}
+.forum-thanks [data-field="order"]:empty,.certificate [data-field="order"]:empty{visibility:hidden}
+</style>';
+        $fields['orderNumber']=preg_replace('/^№\s*/u','',letter_spacing($fields['orderNumber']));
+    }
     // The forum backgrounds contain a printed year. Keep their opaque covers even with no text.
     if($hidePlace){
         $footer=letter_dom('<html><body>'.$fragment.'</body></html>');
@@ -342,6 +387,10 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
     $pages='';foreach($names as $index=>$name){
         $page=letter_dom('<html><body>'.$fragment.'</body></html>');
         $values=['recipient'=>$name,'body'=>$fields['body'],'order'=>$showOrder?letter_order($fields):'','orderNumber'=>$fields['orderNumber'],'orderDate'=>$fields['orderDate'],'signerName'=>$approval['signerName']??$defaults['signerName']??'','signerRole'=>$approval['signerRole']??$defaults['signerRole']??''];
+        if($newFooter){
+            $values=array_map('letter_spacing',$values);
+            if(!$showOrder&&$template['id']==='mant-v1')$values['order']='Казань, 2026 г.';
+        }
         foreach(letter_nodes($page,'//*[@data-field]') as $n){$key=$n->getAttribute('data-field');while($n->firstChild)$n->removeChild($n->firstChild);
             if($key==='signature'){if($approval){$im=$page->createElement('img');$im->setAttribute('data-letter-signature','');$im->setAttribute('alt','Подпись');$im->setAttribute('style','max-width:100%;max-height:70px;object-fit:contain');$n->appendChild($im);}}
             else $n->appendChild($page->createTextNode($values[$key]??''));
@@ -358,15 +407,29 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
     $head='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'.htmlspecialchars($metaCsp,ENT_QUOTES).'">';
     $html=$head.'<title>'.htmlspecialchars($title).'</title>'.$css.'<style>html,body{margin:0;background:#e9e6df} .letter-wrap{position:relative;margin:16px auto;overflow:hidden;background:white} .letter-paper{position:absolute;left:0;top:0;width:'.$w.'px;height:'.$h.'px;transform-origin:0 0;overflow:hidden} .letter-auto-order{position:absolute;left:5%;top:89%;width:48%;box-sizing:border-box;padding:4px 8px;border-radius:4px;background:#ffffffdd;color:#252525;font:16px/1.2 Arial,sans-serif;z-index:10} .letter-draft{position:absolute;bottom:6px;left:0;right:0;text-align:center;font:12px Arial;color:#6c6257;z-index:2147483647} [data-field="recipient"]{max-width:94%;white-space:nowrap} [data-field="body"]{white-space:pre-line} [data-field="signature"] img{max-width:100%;max-height:70px} #letter-tools{padding:14px;font:15px/1.5 Arial;background:#fff;position:sticky;top:0;z-index:2147483647} #letter-tools button{font:inherit;padding:10px 16px;cursor:pointer} @page{size:'.$pageSize.';margin:0} @media print{html,body{background:white}#letter-tools{display:none!important}.letter-wrap{width:'.$pageW.'!important;height:'.$pageH.'!important;margin:0;break-after:page;page-break-after:always}.letter-wrap:last-child{break-after:auto;page-break-after:auto}.letter-paper{transform:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>'.($print?'<div id="letter-tools"><button id="letter-print">Печать / сохранить в PDF</button> А4 · '.($land?'альбомная':'книжная').' · поля «Нет» · масштаб 100% · фоновая графика включена<span id="letter-overflow" role="alert"></span></div>':'').$pages;
     if($thumbnail)$html=str_replace('</head>','<style>html,body{overflow:hidden;background:transparent}.letter-wrap{margin:0 auto}</style></head>',$html);
-    $js='const thumbnail='.($thumbnail?'true':'false').';const w='.$w.',h='.$h.';const signatureImage='.json_encode($approval['image']??null,JSON_FLAGS|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';document.querySelectorAll("img[data-letter-signature]").forEach(i=>i.src=signatureImage);'.<<<'JS'
+    $js='const checkClearance='.($newFooter&&!$signatureEditor?'true':'false').';const thumbnail='.($thumbnail?'true':'false').';const w='.$w.',h='.$h.';const signatureImage='.json_encode($approval['image']??null,JSON_FLAGS|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';document.querySelectorAll("img[data-letter-signature]").forEach(i=>i.src=signatureImage);'.<<<'JS'
 let fits=true,ready=false;
+function signatureTouchesText(p){
+ const image=p.querySelector('img[data-letter-signature]');
+ if(!image||image.parentElement!==p)return false;
+ const a=image.getBoundingClientRect(),gap=2*p.getBoundingClientRect().width/w;
+ const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT),range=document.createRange();
+ for(let node;node=walker.nextNode();){
+  if(!node.nodeValue.trim()||node.parentElement.closest('svg,.letter-draft'))continue;
+  range.selectNodeContents(node);
+  for(const b of range.getClientRects())if(b.width&&b.height&&b.right+gap>a.left&&b.left-gap<a.right&&b.bottom+gap>a.top&&b.top-gap<a.bottom)return true;
+ }
+ return false;
+}
 function fit(){
  document.querySelectorAll('[data-field=recipient]').forEach(n=>{let size=parseFloat(getComputedStyle(n).fontSize);while(n.scrollWidth>Math.min(w-100,n.clientWidth)&&size>15)n.style.fontSize=(--size)+'px';if(n.scrollWidth>Math.min(w-100,n.clientWidth)){n.style.whiteSpace='normal';n.style.overflowWrap='anywhere'}});
  document.querySelectorAll('[data-field=order]').forEach(n=>{if(!n.clientWidth)return;let size=parseFloat(getComputedStyle(n).fontSize);while(n.scrollWidth>n.clientWidth&&size>10)n.style.fontSize=(--size)+'px'});
  document.querySelectorAll('.letter-wrap').forEach(n=>{const k=thumbnail?Math.min(innerWidth/w,innerHeight/h):Math.min(1,Math.max(.08,(innerWidth-24)/w));n.style.width=w*k+'px';n.style.height=h*k+'px';n.firstElementChild.style.transform='scale('+k+')'});
  fits=[...document.querySelectorAll('.letter-paper')].every(p=>{const r=p.getBoundingClientRect();return [...p.querySelectorAll('[data-field]')].every(n=>{const b=n.getBoundingClientRect();if(n.matches('[data-field=order],.letter-golosa [data-field=body],.letter-dis [data-field=body]')&&n.clientWidth&&(n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1))return false;return b.bottom<=r.bottom+2&&b.top>=r.top-2&&b.right<=r.right+2&&b.left>=r.left-2})});
- const note=document.getElementById('letter-overflow'),btn=document.getElementById('letter-print');if(note)note.textContent=fits?'':' Текст не помещается на лист. Вернитесь к письму, сократите текст и согласуйте правки.';if(btn)btn.disabled=!fits;
- if(parent!==window)parent.postMessage({type:'letter-layout',fits,ready},'*');
+ const collision=checkClearance&&[...document.querySelectorAll('.letter-paper')].some(signatureTouchesText);
+ if(collision)fits=false;
+ const note=document.getElementById('letter-overflow'),btn=document.getElementById('letter-print');if(note)note.textContent=collision?' Подпись пересекает текст. Проверьте макет перед печатью.':fits?'':' Текст не помещается на лист. Вернитесь к письму, сократите текст и согласуйте правки.';if(btn)btn.disabled=!fits;
+ if(parent!==window)parent.postMessage({type:'letter-layout',fits,ready,collision},'*');
 }
 window.addEventListener('resize',fit);Promise.all([document.fonts.ready,...[...document.images].map(i=>i.decode().catch(()=>{}))]).then(()=>{ready=true;fit()});fit();
 document.getElementById('letter-print')?.addEventListener('click',async()=>{await signatureLayoutReady;await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));fit();if(fits)window.print()});
@@ -429,7 +492,7 @@ function handle_letters(string $path,string $method,array $me): void {
             $rows=all('SELECT id,template_id,author,title,status,fields_json,revision,note,created_at,updated_at FROM letters'.($me['role']==='admin'?'':' WHERE author=?').' ORDER BY updated_at DESC',$me['role']==='admin'?[]:[$me['email']]);send_json(array_map('letter_public',$rows));
         }
         if($method==='POST'){$b=read_json();$action=prop($b,'action');if($action==='create'){
-            $t=letter_template((string)prop($b,'templateId'));$id=uid();$defaults=json_decode($t['defaults_json'],true);$fields=['recipients'=>[],'body'=>$defaults['body']??'','orderNumber'=>'','orderDate'=>'','showOrder'=>false];
+            $t=letter_template((string)prop($b,'templateId'));$id=uid();$defaults=json_decode($t['defaults_json'],true);$fields=['recipients'=>[],'body'=>$defaults['body']??'','orderNumber'=>'','orderDate'=>'','showOrder'=>true];
             q('INSERT INTO letters VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$id,$t['id'],$me['email'],$t['name'],'draft',json_encode($fields,JSON_FLAGS),1,null,'',now(),now()]);
             send_json(letter_public(letter_access($me,$id)));
         }send_json(letter_change($me,$b));}
