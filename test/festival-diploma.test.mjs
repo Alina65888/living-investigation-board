@@ -14,6 +14,18 @@ test('Festival source: all 24 filled records and embedded artwork/fonts are pres
 });
 
 test('Festival typography uses two-line long recipient names and a centered signer',()=>{
- const render=html.slice(html.indexOf('function wrap('),html.indexOf('function render()')).replace('  paintStamp(ink);\n','');
+ const render=html.slice(html.indexOf('function wrap('),html.indexOf('function render()')).replace('  paintOrder(row,put,cx);\n  paintStamp(ink);\n','');
  assert.equal(createHash('sha256').update(render).digest('hex'),'b99e782ffe79464a1a62c44ab7c24fbc304f63a46bbfc0ac9388b93dcf4ee236');
+});
+
+test('Order is optional, uses a dedicated footer and leaves the original diploma intact',()=>{
+ const drawOrder=vm.runInNewContext('('+html.slice(html.indexOf('function paintOrder('),html.indexOf('function wrap('))+')');
+ const labels=[];
+ const record=(...args)=>labels.push(args);
+ drawOrder({},record,297.6);
+ assert.equal(labels.length,0);
+ drawOrder({orderNumber:'15/Д',orderDate:'2026-11-25'},record,297.6);
+ assert.equal(labels.length,1);
+ assert.deepEqual(labels[0].slice(0,4),['Приказ','Приказ № 15/Д от «25» ноября 2026 г.',297.6,822]);
+ assert.match(html,/paintOrder\(row,put,cx\);\s+paintStamp\(ink\);/);
 });

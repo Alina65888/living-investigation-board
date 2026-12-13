@@ -27,3 +27,10 @@ $b->records=array_fill(0,500,$b->records[0]);check(count(festival_validate($b)['
 $b->records[]=$b->records[0];reject(fn()=>festival_validate($b));
 $b->records=[];reject(fn()=>festival_validate($b));
 echo "Festival diploma source preservation and input guards passed.\n";
+
+$b=json_decode(json_encode($catalog));$b->stamp=(object)['image'=>'','x'=>125,'y'=>246,'width'=>38];
+$b->records[0]->orderNumber='15/Д';$b->records[0]->orderDate='2026-11-25';
+$withOrder=festival_validate($b);
+check($withOrder['records'][0]['orderNumber']==='15/Д'&&$withOrder['records'][0]['orderDate']==='2026-11-25','diploma order saved');
+check($withOrder['records'][1]===$catalog['records'][1],'order stays with the selected diploma');
+$b->records[0]->orderDate='2026-02-31';reject(fn()=>festival_validate($b));

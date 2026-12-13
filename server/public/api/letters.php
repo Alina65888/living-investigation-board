@@ -2,6 +2,14 @@
 declare(strict_types=1);
 // Letter content is kept separate from task and contract data. Templates never run their own scripts.
 const LETTER_FIELDS = ['recipient','body','order','orderNumber','orderDate','signerName','signerRole','signature'];
+const LETTER_ARTWORK=[
+    'mant-v1'=>'mant',
+    'forum-certificate-v1'=>'forum-certificate',
+    'forum-thank-you-v1'=>'forum-certificate',
+    'student-day-certificate-v1'=>'student-day-certificate',
+    'student-day-thank-you-v1'=>'student-day-thank-you',
+    'golosa-povolzhya-thank-you-v1'=>'golosa-povolzhya-thank-you'
+];
 function letters_migrate(PDO $pdo, bool $mysql): void {
     $long=$mysql?'LONGTEXT':'TEXT';
     foreach ([
@@ -29,7 +37,9 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
                 $duplicate=false;
                 foreach ($existing as $existingName) {
                     $lower=mb_strtolower((string)$existingName,'UTF-8');
-                    if (str_contains($lower,'благодар')&&str_contains($lower,$subject)){$duplicate=true;break;}
+                    if(preg_match('~20(?!26)\d{2}~u',$lower))continue;
+                    $matches=str_contains($lower,$subject)||($asset==='student-day-thank-you'&&preg_match('~\bдис\b~u',$lower))||($asset==='forum-thank-you'&&preg_match('~\bднбт\b~u',$lower));
+                    if ($matches&&preg_match('~благодар|\bблаг\b|\bбп\b~u',$lower)){$duplicate=true;break;}
                 }
                 if ($duplicate) continue;
             }
@@ -40,13 +50,15 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
     // Refresh built-in layouts without changing recipients or shared signatures.
     foreach([
         ['forum-certificate-v1','forum-certificate','certificate-v4'],
-        ['student-day-certificate-v1','student-day-certificate','student-certificate-v3']
+        ['student-day-certificate-v1','student-day-certificate','student-certificate-v3'],
+        ['student-day-thank-you-v1','student-day-thank-you','student-day-thank-you-v2'],
+        ['golosa-povolzhya-thank-you-v1','golosa-povolzhya-thank-you','volga-letter-v1']
     ] as [$id,$asset,$version]){
         $st=$pdo->prepare("SELECT id FROM letter_templates WHERE id=? AND created_by='system' AND html NOT LIKE ?");
         $st->execute([$id,'%/* '.$version.' */%']);
         if($st->fetchColumn()){
-            $st=$pdo->prepare("UPDATE letter_templates SET html=? WHERE id=? AND created_by='system'");
-            $st->execute([file_get_contents(__DIR__.'/letter-assets/'.$asset.'.html'),$id]);
+            $st=$pdo->prepare("UPDATE letter_templates SET html=?,defaults_json=? WHERE id=? AND created_by='system'");
+            $st->execute([file_get_contents(__DIR__.'/letter-assets/'.$asset.'.html'),file_get_contents(__DIR__.'/letter-assets/'.$asset.'.json'),$id]);
         }
     }
     // Migrate each template once. Prefer the signer of its most recent approval
@@ -149,8 +161,8 @@ function letter_sanitize(string $html): array {
 }
 function letter_project(string $name): string {
     $value=mb_strtolower($name,'UTF-8');
-    if (str_contains($value,'день иностранного студента')) return 'День иностранного студента — 2026';
-    if (str_contains($value,'дружба народов')) return 'Дружба народов — богатство Татарстана';
+    if (str_contains($value,'день иностранного студента')||preg_match('~\bдис\b~u',$value)) return 'День иностранного студента — 2026';
+    if (str_contains($value,'дружба народов')||preg_match('~\bднбт\b~u',$value)) return 'Дружба народов — богатство Татарстана';
     if (str_contains($value,'голоса поволжья')) return 'Голоса Поволжья — 2026';
     if (str_contains($value,'многоликий татарстан')) return 'Многоликий Татарстан';
     if (str_contains($value,'жемчужина мира')) return 'Жемчужина мира';
@@ -245,7 +257,7 @@ function letter_change(array $me,object $b): array {
             if(!hash_equals($state['version'],(string)prop($b,'signatureVersion','')))fail(409,'Подпись макета изменилась. Проверьте ее и согласуйте документ заново.');
             $placement=letter_placement($signature['placement']??null,$signature,$template);
             if($placement===null)fail(400,'Сначала настройте подпись для этого макета в библиотеке. Это нужно сделать один раз.');
-            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1];
+            $snapshot=array_intersect_key($signature,array_flip(['image','signerName','signerRole']))+['placement'=>$placement,'approvedBy'=>$me['email'],'approvedName'=>$me['name'],'approvedAt'=>now(),'signedRevision'=>(int)$r['revision']+1,'printLayout'=>2];
             $approval=json_encode($snapshot,JSON_FLAGS);$status='approved';$note='';$recipients=[$r['author']];
         } elseif($action==='return'){
             require_admin($me);if($status!=='pending')fail(409,'Письмо сейчас не на согласовании');$note=trim(clip(prop($b,'note',''),2000));if(!$note)fail(400,'Напишите, что нужно исправить');$status='returned';$approval=null;$recipients=[$r['author']];
@@ -266,13 +278,35 @@ function letter_order(array $f): string {
     $date=$date?('«'.substr($date,8,2).'» '.$months[(int)substr($date,5,2)-1].' '.substr($date,0,4).' г.'):'«____» ________________ 20___ г.';
     return 'Приказ № '.(($f['orderNumber']??'')?:'_____').' от '.$date;
 }
-function letter_render(array $template,array $fields,?array $approval,bool $print=false,string $title='Благодарственное письмо',bool $signatureEditor=false,bool $draftSignature=false): array {
+function letter_thumbnail(array $t): string {
+    $defaults=json_decode($t['defaults_json'],true);
+    $asset=LETTER_ARTWORK[$t['id']]??null;
+    if($asset&&$t['created_by']==='system'){
+        $file=__DIR__.'/letter-assets/'.$asset.'-small.webp';
+        if(is_file($file)){
+            $small='data:image/webp;base64,'.base64_encode(file_get_contents($file));
+            $t['html']=preg_replace('~data:image/(?:jpeg|png);base64,[a-zA-Z0-9+/=]+~',$small,$t['html'],1);
+        }
+    }
+    $fields=['recipients'=>['Имя Фамилия'],'body'=>$defaults['body']??'','orderNumber'=>'','orderDate'=>''];
+    return letter_render($t,$fields,null,false,$t['name'],false,false,true)['html'];
+}
+function letter_render(array $template,array $fields,?array $approval,bool $print=false,string $title='Благодарственное письмо',bool $signatureEditor=false,bool $draftSignature=false,bool $thumbnail=false): array {
+    $oldApproval=isset($approval['signedRevision'])&&!isset($approval['printLayout']);
+    $art=LETTER_ARTWORK[$template['id']]??'';
+    $thankYou=in_array($art,['student-day-thank-you','golosa-povolzhya-thank-you'],true);
+    if($thankYou&&$oldApproval)$template['html']=file_get_contents(__DIR__.'/letter-assets/'.$art.'-signed-v1.html');
     $nonce=base64_encode(random_bytes(18));
     $csp="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; sandbox allow-scripts allow-modals";
     $d=letter_dom($template['html']);$css='';foreach(iterator_to_array($d->getElementsByTagName('style')) as $s){$css.=$d->saveHTML($s);$s->parentNode->removeChild($s);}
+    if(!$oldApproval){
+        // Keep the order clear of the forum's year, and match the two DIS footers.
+        $css.='<style>.certificate [data-field="order"]{top:84%;font-weight:400;font-size:14px}.student-certificate [data-field="order"]{top:88.1%;font-size:17px;background:transparent}.letter-paper [data-field="order"]{white-space:nowrap}</style>';
+    }
     $body=$d->getElementsByTagName('body')->item(0);$fragment=$body?letter_inner($body):'';
     $placement=$approval['placement']??null;
-    $defaults=json_decode($template['defaults_json'],true);$names=$fields['recipients']?:['Иван Иванов'];if(!$print)$names=array_slice($names,0,1);
+    $defaults=json_decode($template['defaults_json'],true);if($thankYou&&trim($fields['body'])==='')$fields['body']=$defaults['body']??'';
+    $names=$fields['recipients']?:['Иван Иванов'];if(!$print)$names=array_slice($names,0,1);
     $pages='';foreach($names as $index=>$name){
         $page=letter_dom('<html><body>'.$fragment.'</body></html>');
         $values=['recipient'=>$name,'body'=>$fields['body'],'order'=>letter_order($fields),'orderNumber'=>$fields['orderNumber'],'orderDate'=>$fields['orderDate'],'signerName'=>$approval['signerName']??$defaults['signerName']??'','signerRole'=>$approval['signerRole']??$defaults['signerRole']??''];
@@ -281,22 +315,24 @@ function letter_render(array $template,array $fields,?array $approval,bool $prin
             else $n->appendChild($page->createTextNode($values[$key]??''));
         }
         $pageContent=letter_inner($page->getElementsByTagName('body')->item(0));
-        if (!letter_nodes($page,'//*[@data-field="order"]') && (($fields['orderNumber']??'')!==''||($fields['orderDate']??'')!=='')) {
+        if (!letter_nodes($page,'//*[@data-field="order" or @data-field="orderNumber" or @data-field="orderDate"]') && (($fields['orderNumber']??'')!==''||($fields['orderDate']??'')!=='')) {
             $pageContent.='<div class="letter-auto-order">'.htmlspecialchars(letter_order($fields),ENT_QUOTES,'UTF-8').'</div>';
         }
-        $pages.='<div class="letter-wrap"><div class="letter-paper">'.$pageContent.(($signatureEditor||$draftSignature)?'<div class="letter-draft">Предпросмотр подписи · не согласовано</div>':(!$approval?'<div class="letter-draft">Черновик · без подписи</div>':'')).'</div></div>';
+        $pages.='<div class="letter-wrap"><div class="letter-paper">'.$pageContent.($thumbnail?'':(($signatureEditor||$draftSignature)?'<div class="letter-draft">Предпросмотр подписи · не согласовано</div>':(!$approval?'<div class="letter-draft">Черновик · без подписи</div>':''))).'</div></div>';
         if(strlen($pages)>24*1024*1024)fail(413,'Комплект слишком большой. Разделите получателей на несколько писем.');
     }
     $land=$template['orientation']==='landscape';$w=$land?1123:794;$h=$land?794:1123;$pageSize=$land?'297mm 210mm':'210mm 297mm';$pageW=$land?'297mm':'210mm';$pageH=$land?'210mm':'297mm';
     $metaCsp=str_replace('; sandbox allow-scripts allow-modals','',$csp);
     $head='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'.htmlspecialchars($metaCsp,ENT_QUOTES).'">';
     $html=$head.'<title>'.htmlspecialchars($title).'</title>'.$css.'<style>html,body{margin:0;background:#e9e6df} .letter-wrap{position:relative;margin:16px auto;overflow:hidden;background:white} .letter-paper{position:absolute;left:0;top:0;width:'.$w.'px;height:'.$h.'px;transform-origin:0 0;overflow:hidden} .letter-auto-order{position:absolute;left:5%;top:89%;width:48%;box-sizing:border-box;padding:4px 8px;border-radius:4px;background:#ffffffdd;color:#252525;font:16px/1.2 Arial,sans-serif;z-index:10} .letter-draft{position:absolute;bottom:6px;left:0;right:0;text-align:center;font:12px Arial;color:#6c6257;z-index:2147483647} [data-field="recipient"]{max-width:94%;white-space:nowrap} [data-field="body"]{white-space:pre-line} [data-field="signature"] img{max-width:100%;max-height:70px} #letter-tools{padding:14px;font:15px/1.5 Arial;background:#fff;position:sticky;top:0;z-index:2147483647} #letter-tools button{font:inherit;padding:10px 16px;cursor:pointer} @page{size:'.$pageSize.';margin:0} @media print{html,body{background:white}#letter-tools{display:none!important}.letter-wrap{width:'.$pageW.'!important;height:'.$pageH.'!important;margin:0;break-after:page;page-break-after:always}.letter-wrap:last-child{break-after:auto;page-break-after:auto}.letter-paper{transform:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>'.($print?'<div id="letter-tools"><button id="letter-print">Печать / сохранить в PDF</button> А4 · '.($land?'альбомная':'книжная').' · поля «Нет» · масштаб 100% · фоновая графика включена<span id="letter-overflow" role="alert"></span></div>':'').$pages;
-    $js='const w='.$w.',h='.$h.';const signatureImage='.json_encode($approval['image']??null,JSON_FLAGS|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';document.querySelectorAll("img[data-letter-signature]").forEach(i=>i.src=signatureImage);'.<<<'JS'
+    if($thumbnail)$html=str_replace('</head>','<style>html,body{overflow:hidden;background:transparent}.letter-wrap{margin:0 auto}</style></head>',$html);
+    $js='const thumbnail='.($thumbnail?'true':'false').';const w='.$w.',h='.$h.';const signatureImage='.json_encode($approval['image']??null,JSON_FLAGS|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';document.querySelectorAll("img[data-letter-signature]").forEach(i=>i.src=signatureImage);'.<<<'JS'
 let fits=true,ready=false;
 function fit(){
  document.querySelectorAll('[data-field=recipient]').forEach(n=>{let size=parseFloat(getComputedStyle(n).fontSize);while(n.scrollWidth>Math.min(w-100,n.clientWidth)&&size>15)n.style.fontSize=(--size)+'px';if(n.scrollWidth>Math.min(w-100,n.clientWidth)){n.style.whiteSpace='normal';n.style.overflowWrap='anywhere'}});
- document.querySelectorAll('.letter-wrap').forEach(n=>{const k=Math.min(1,Math.max(.15,(innerWidth-24)/w));n.style.width=w*k+'px';n.style.height=h*k+'px';n.firstElementChild.style.transform='scale('+k+')'});
- fits=[...document.querySelectorAll('.letter-paper')].every(p=>{const r=p.getBoundingClientRect();return [...p.querySelectorAll('[data-field]')].every(n=>{const b=n.getBoundingClientRect();return b.bottom<=r.bottom+2&&b.top>=r.top-2&&b.right<=r.right+2&&b.left>=r.left-2})});
+ document.querySelectorAll('[data-field=order]').forEach(n=>{if(!n.clientWidth)return;let size=parseFloat(getComputedStyle(n).fontSize);while(n.scrollWidth>n.clientWidth&&size>10)n.style.fontSize=(--size)+'px'});
+ document.querySelectorAll('.letter-wrap').forEach(n=>{const k=thumbnail?Math.min(innerWidth/w,innerHeight/h):Math.min(1,Math.max(.08,(innerWidth-24)/w));n.style.width=w*k+'px';n.style.height=h*k+'px';n.firstElementChild.style.transform='scale('+k+')'});
+ fits=[...document.querySelectorAll('.letter-paper')].every(p=>{const r=p.getBoundingClientRect();return [...p.querySelectorAll('[data-field]')].every(n=>{const b=n.getBoundingClientRect();if(n.matches('[data-field=order],.letter-golosa [data-field=body],.letter-dis [data-field=body]')&&n.clientWidth&&(n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1))return false;return b.bottom<=r.bottom+2&&b.top>=r.top-2&&b.right<=r.right+2&&b.left>=r.left-2})});
  const note=document.getElementById('letter-overflow'),btn=document.getElementById('letter-print');if(note)note.textContent=fits?'':' Текст не помещается на лист. Вернитесь к письму, сократите текст и согласуйте правки.';if(btn)btn.disabled=!fits;
  if(parent!==window)parent.postMessage({type:'letter-layout',fits,ready},'*');
 }
@@ -312,7 +348,8 @@ function handle_letters(string $path,string $method,array $me): void {
     letters_migrate(db(),is_mysql());
     if($path==='/api/letter-templates'){
         if($method==='GET'){
-            $out=[];foreach(all('SELECT id,name,defaults_json,orientation,created_at,created_by FROM letter_templates ORDER BY created_at DESC') as $t){$t['defaults']=json_decode($t['defaults_json'],true);unset($t['defaults_json']);$t['project']=trim((string)($t['defaults']['_project']??''))?:letter_project($t['name']);$state=letter_template_signature($t);$t['signatureReady']=isset($state['signature']['placement']);$t['signatureVersion']=$state['version'];$out[]=$t;}send_json($out);
+            $out=[];foreach(all('SELECT id,name,defaults_json,orientation,created_at,created_by FROM letter_templates ORDER BY created_at DESC') as $t){$t['defaults']=json_decode($t['defaults_json'],true);unset($t['defaults_json']);$t['project']=trim((string)($t['defaults']['_project']??''))?:letter_project($t['name']);if(!array_intersect(['order','orderDate','orderNumber'],$t['defaults']['_fields']??[]))$t['defaults']['_fields'][]='order';
+                $state=letter_template_signature($t);$t['signatureReady']=isset($state['signature']['placement']);$t['signatureVersion']=$state['version'];$out[]=$t;}send_json($out);
         }
         if($method==='POST'){require_admin($me);$b=read_json();$name=trim(clip(prop($b,'name'),200));if(!$name)fail(400,'Назовите макет');$clean=letter_sanitize((string)prop($b,'html',''));$project=trim(clip(prop($b,'project',''),120));$id=uid();$orientation=prop($b,'orientation')==='portrait'?'portrait':'landscape';q('INSERT INTO letter_templates VALUES (?,?,?,?,?,?,?)',[$id,$name,$clean['html'],json_encode($clean['defaults']+['_fields'=>$clean['fields'],'_project'=>$project],JSON_FLAGS),$orientation,$me['email'],now()]);
             // Reuse the previously configured signature for these two known layouts.
@@ -389,7 +426,8 @@ function handle_letters(string $path,string $method,array $me): void {
         send_json(['ok'=>true,'version'=>letter_template_signature($template)['version'],'placement'=>$placement]);
     }
     if($path==='/api/letter-preview'&&$method==='POST'){
-        $b=read_json();$t=letter_template((string)prop($b,'templateId'));$f=letter_fields($b);$signature=letter_template_signature($t)['signature'];$out=letter_render($t,$f,$signature,false,$t['name'],false,$signature!==null);send_json(['html'=>$out['html']]);
+        $b=read_json();$t=letter_template((string)prop($b,'templateId'));if(($b->thumbnail??false)===true)send_json(['html'=>letter_thumbnail($t)]);
+        $f=letter_fields($b);$signature=letter_template_signature($t)['signature'];$out=letter_render($t,$f,$signature,false,$t['name'],false,$signature!==null);send_json(['html'=>$out['html']]);
     }
     if($path==='/api/letter-render'&&$method==='GET'){
         $r=letter_access($me,(string)($_GET['id']??''));if((int)($_GET['revision']??-1)!==(int)$r['revision'])fail(409,'Версия письма изменилась. Откройте письмо заново.');

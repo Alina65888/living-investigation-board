@@ -11,7 +11,15 @@ function festival_validate(object $b): array {
     $records=[];
     foreach($b->records as $r){
         if(!is_object($r)||!in_array($r->mode??'', ['solo','group'],true))fail(400,'Некорректный получатель');
-        $row=[];foreach($keys as $key){if(!isset($r->$key)||!is_string($r->$key)||mb_strlen($r->$key)>12000)fail(400,'Некорректное поле диплома');$row[$key]=$r->$key;}$records[]=$row;
+        $row=[];foreach($keys as $key){if(!isset($r->$key)||!is_string($r->$key)||mb_strlen($r->$key)>12000)fail(400,'Некорректное поле диплома');$row[$key]=$r->$key;}
+        // Older records do not have order data. Keep their saved fields intact.
+        if(isset($r->orderNumber)||isset($r->orderDate)){
+            $number=$r->orderNumber??'';$date=$r->orderDate??'';
+            if(!is_string($number)||mb_strlen($number)>80)fail(400,'Проверьте номер приказа');
+            if(!is_string($date)||($date!==''&&(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4)))))fail(400,'Проверьте дату приказа');
+            $row['orderNumber']=trim($number);$row['orderDate']=$date;
+        }
+        $records[]=$row;
     }
     $active=$b->active??0;if(!is_int($active)||$active<0||$active>=count($records))fail(400,'Некорректный номер диплома');
     $s=$b->stamp??(object)[];$image=$s->image??'';
