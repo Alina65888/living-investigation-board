@@ -14,10 +14,24 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
     foreach ([
         ['mant-v1','Благодарственное письмо МАНТ','mant'],
         ['forum-certificate-v1','Сертификат участника · Дружба народов — богатство Татарстана','forum-certificate'],
-        ['student-day-certificate-v1','Сертификат участника · День иностранного студента — 2026','student-day-certificate']
+        ['student-day-certificate-v1','Сертификат участника · День иностранного студента — 2026','student-day-certificate'],
+        ['student-day-thank-you-v1','Благодарственное письмо · День иностранного студента — 2026','student-day-thank-you'],
+        ['golosa-povolzhya-thank-you-v1','Благодарственное письмо · Голоса Поволжья — 2026','golosa-povolzhya-thank-you']
     ] as [$id,$name,$asset]) {
         $st=$pdo->prepare('SELECT id FROM letter_templates WHERE id=?');$st->execute([$id]);
         if (!$st->fetchColumn()) {
+            // Do not duplicate an equivalent previously uploaded custom letter.
+            $isNewThankYou=in_array($asset,['student-day-thank-you','golosa-povolzhya-thank-you'],true);
+            if ($isNewThankYou) {
+                $subject=$asset==='student-day-thank-you'?'день иностранного студента':'голоса поволжья';
+                $existing=$pdo->query('SELECT name FROM letter_templates')->fetchAll(PDO::FETCH_COLUMN);
+                $duplicate=false;
+                foreach ($existing as $existingName) {
+                    $lower=mb_strtolower((string)$existingName,'UTF-8');
+                    if (str_contains($lower,'благодар')&&str_contains($lower,$subject)){$duplicate=true;break;}
+                }
+                if ($duplicate) continue;
+            }
             $st=$pdo->prepare(($mysql?'INSERT IGNORE':'INSERT OR IGNORE').' INTO letter_templates VALUES (?,?,?,?,?,?,?)');
             $st->execute([$id,$name,file_get_contents(__DIR__.'/letter-assets/'.$asset.'.html'),file_get_contents(__DIR__.'/letter-assets/'.$asset.'.json'),'landscape','system',now()]);
         }
@@ -65,7 +79,9 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
         $image=getimagesizefromstring(base64_decode(explode(',',$mant['image'],2)[1],true));
         foreach([
             ['forum-certificate-v1','forum-certificate',51.75,81.3,14.2,6.8],
-            ['student-day-certificate-v1','student-day-certificate',60,83.5,16,8]
+            ['student-day-certificate-v1','student-day-certificate',60,83.5,16,8],
+            ['student-day-thank-you-v1','student-day-thank-you',60,85,15,10],
+            ['golosa-povolzhya-thank-you-v1','golosa-povolzhya-thank-you',50,80,16,9]
         ] as [$id,$asset,$x,$bottom,$maxWidth,$maxHeight]){
             $defaults=json_decode(file_get_contents(__DIR__.'/letter-assets/'.$asset.'.json'),true);
             $width=min($maxWidth,$maxHeight/((1123/794)*$image[1]/$image[0]));
