@@ -14,6 +14,7 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
     foreach ([
         ['mant-v1','Благодарственное письмо МАНТ','mant'],
         ['forum-certificate-v1','Сертификат участника · Дружба народов — богатство Татарстана','forum-certificate'],
+        ['forum-thank-you-v1','Благодарственное письмо · Дружба народов — богатство Татарстана','forum-thank-you'],
         ['student-day-certificate-v1','Сертификат участника · День иностранного студента — 2026','student-day-certificate'],
         ['student-day-thank-you-v1','Благодарственное письмо · День иностранного студента — 2026','student-day-thank-you'],
         ['golosa-povolzhya-thank-you-v1','Благодарственное письмо · Голоса Поволжья — 2026','golosa-povolzhya-thank-you']
@@ -21,9 +22,9 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
         $st=$pdo->prepare('SELECT id FROM letter_templates WHERE id=?');$st->execute([$id]);
         if (!$st->fetchColumn()) {
             // Do not duplicate an equivalent previously uploaded custom letter.
-            $isNewThankYou=in_array($asset,['student-day-thank-you','golosa-povolzhya-thank-you'],true);
+            $isNewThankYou=in_array($asset,['student-day-thank-you','golosa-povolzhya-thank-you','forum-thank-you'],true);
             if ($isNewThankYou) {
-                $subject=$asset==='student-day-thank-you'?'день иностранного студента':'голоса поволжья';
+                $subject=$asset==='forum-thank-you'?'дружба народов':($asset==='student-day-thank-you'?'день иностранного студента':'голоса поволжья');
                 $existing=$pdo->query('SELECT name FROM letter_templates')->fetchAll(PDO::FETCH_COLUMN);
                 $duplicate=false;
                 foreach ($existing as $existingName) {
@@ -79,6 +80,7 @@ function letters_migrate(PDO $pdo, bool $mysql): void {
         $image=getimagesizefromstring(base64_decode(explode(',',$mant['image'],2)[1],true));
         foreach([
             ['forum-certificate-v1','forum-certificate',51.75,81.3,14.2,6.8],
+            ['forum-thank-you-v1','forum-thank-you',51.75,81.3,14.2,6.8],
             ['student-day-certificate-v1','student-day-certificate',60,83.5,16,8],
             ['student-day-thank-you-v1','student-day-thank-you',60,85,15,10],
             ['golosa-povolzhya-thank-you-v1','golosa-povolzhya-thank-you',50,80,16,9]

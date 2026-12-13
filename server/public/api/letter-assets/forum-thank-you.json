@@ -1,0 +1,12 @@
+{
+  "signerName": "В. В. Шаталов",
+  "signerRole": "Председатель Молодёжной Ассамблеи\nнародов Татарстана",
+  "_project": "Дружба народов — богатство Татарстана",
+  "_fields": [
+    "recipient",
+    "order",
+    "signerRole",
+    "signerName",
+    "signature"
+  ]
+}
