@@ -140,3 +140,18 @@ foreach([[$certificate,'top:87.9%'],[$student,'top:92.5%'],[$golosa,'top:685px']
     expect(substr_count($newPrint,'Приказ № 15 от «02» марта 2026 г.')===2,'one independent order per page');
 }
 echo "PASS separate footer lines and preservation of approved documents\n";
+
+$sent=[];
+$count=letter_review_mail(['a@example.org','B@example.org','b@example.org','c@example.org'],['name'=>'Тест','email'=>'a@example.org'],'Комплект','check-id',function($to,$subject,$body,$headers)use(&$sent){
+    $sent[]=$to;
+    expect(str_contains(base64_decode($body),'letters.html?letter=check-id'),'link to review');
+    return $to!=='b@example.org';
+});
+expect($sent===['b@example.org','c@example.org']&&$count===1,'skip submitter, deduplicate, continue on mail failure');
+expect(letter_spacing(" В.В.Шаталов,  Казань,2026 г. ")==='В. В. Шаталов, Казань, 2026 г.','initials and spacing');
+foreach([$thanks,$student,$golosa,$certificate] as $t){
+    $blank=['recipients'=>['Иван   Иванов'],'orderNumber'=>'','orderDate'=>'','body'=>'','showOrder'=>true];
+    $on=letter_render($t,$blank,null)['html'];
+    expect(!str_contains($on,'Казань, 2026 г.')&&str_contains($on,'Приказ № _____')&&str_contains($on,'Иван Иванов'),'toggle without date');
+}
+echo "PASS review email recipients, blank order and spaces\n";
