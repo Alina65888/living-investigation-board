@@ -45,7 +45,7 @@ try{
  await p.locator('[data-recipient-file]').setInputFiles({name:'recipients.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:workbook});
  await p.locator('[data-import-names]').waitFor();
  assert.equal(await p.locator('[data-name-mode]').inputValue(),'split');
- assert.equal(await p.locator('[data-import-names]').inputValue(),'Иванову Ивану Ивановичу\nПетровой Анне\nПетровой Анне');
+ assert.equal(await p.locator('[data-import-names]').inputValue(),'Ивану Иванову\nАнне Петровой\nАнне Петровой');
  assert.match(await p.locator('[data-import-count]').innerText(),/Повторяющихся ФИО: 1/);
  assert.match(await p.locator('[data-source-info]').innerText(),/пропущено: 1/);
  await p.locator('[data-sheet]').selectOption('2');assert.equal(await p.locator('[data-import-apply]').isDisabled(),true);assert.match(await p.locator('[data-import-error]').innerText(),/сохраненного результата/);

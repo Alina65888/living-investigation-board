@@ -92,3 +92,27 @@ $st=$p->prepare("UPDATE letter_templates SET html=? WHERE id='student-day-certif
 letters_migrate($p,false);
 expect(str_contains($p->query("SELECT html FROM letter_templates WHERE id='student-day-certificate-v1'")->fetchColumn(),'/* student-certificate-v3 */'),'installed student certificate receives typography fixes');
 expect(json_decode($p->query("SELECT data_json FROM letter_template_signatures WHERE template_id='student-day-certificate-v1'")->fetchColumn(),true)===$studentSignature,'student layout update preserves signature');
+
+foreach (LETTER_ARTWORK as $id=>$asset){
+    $st=$p->prepare('SELECT * FROM letter_templates WHERE id=?');$st->execute([$id]);$t=$st->fetch(PDO::FETCH_ASSOC);
+    $fields['body']=json_decode($t['defaults_json'],true)['body']??'';
+    $output=letter_render($t,$fields,$sig,true)['html'];
+    expect(substr_count($output,'Приказ № 15 от «02» марта 2026 г.')===2,'one order footer per recipient for '.$id);
+    expect(substr_count($output,'class="letter-wrap"')===2,'two pages for '.$id);
+    $thumb=letter_thumbnail($t);
+    expect(str_contains($thumb,'data:image/webp;base64,')&&str_contains($thumb,'Имя Фамилия'),'preview uses the actual template with its small artwork '.$id);
+    expect(!str_contains($thumb,'alt="Подпись"')&&!str_contains($thumb,'Иванову Ивану'),'thumbnail does not use a real name or signature');
+    if($id==='student-day-thank-you-v1'||$id==='golosa-povolzhya-thank-you-v1'){
+        $sharedSig=json_decode($p->query("SELECT data_json FROM letter_template_signatures WHERE template_id='$id'")->fetchColumn(),true);
+        expect($sharedSig['signerName']==='В. В. Шаталов'&&letter_placement($sharedSig['placement'],$sharedSig,$t)!==null,'shared signer for '.$id);
+        expect(substr_count($output,'Казань, 2026 г.')===2,'correct year for '.$id);
+    }
+}
+
+$oldSigned=letter_render($thanks,$fields,$sig+['signedRevision'=>3],true);
+expect(str_contains($oldSigned['html'],'data:image/webp;base64,'),'existing signed letters still use original artwork');
+expect(letter_project('Благодарность ДИС')==='День иностранного студента — 2026','DIS alias');
+$p->exec("UPDATE letter_templates SET id='manual-dis',created_by='user',name='Благодарность ДИС' WHERE id='student-day-thank-you-v1'");
+letters_migrate($p,false);
+expect((int)$p->query("SELECT count(*) FROM letter_templates")->fetchColumn()===5,'do not duplicate preexisting manually uploaded project letter');
+echo "PASS template previews, orders, project mapping and duplicate checking\n";

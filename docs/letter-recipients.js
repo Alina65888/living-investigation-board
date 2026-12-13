@@ -148,7 +148,7 @@ export function suggestColumns(rows){
   return {header:full>=0||split,start:first<0?0:first,mode:split&&full<0?'split':'full',full:full>=0?full:(Math.max(...rows.map(r=>r.length))===1?0:-1),last,given,middle};
 }
 export function recipientsFromSheet(sheet,options){
-  const columns=options.mode==='split'?[options.last,options.given,options.middle].filter(n=>n>=0):[options.full];
+  const columns=options.mode==='split'?[...(options.givenFirst?[options.given,options.last]:[options.last,options.given]),options.middle].filter(n=>n>=0):[options.full];
   if(!columns.length||columns.includes(-1)||(options.mode==='split'&&(options.last<0||options.given<0)))throw Error('Выберите столбец с ФИО или столбцы с фамилией и именем.');
   if(new Set(columns).size!==columns.length)throw Error('Для фамилии, имени и отчества выберите разные столбцы.');
   const names=[];let blank=0,formulaCount=0,incomplete=0;
