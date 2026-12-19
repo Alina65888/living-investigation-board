@@ -150,7 +150,25 @@ function bs_link(object $b,bool $preview=false): array {
     catch(Throwable $e) {db()->rollBack(); throw $e;}
     return ['id'=>$est->id,'rows'=>count($next),'watching'=>true];
 }
+// Read-only administrator view; never send document names or errors to GitHub.
+function bs_issues(object $docs,array $rows): array {
+    $out=[];
+    foreach($rows as $row){
+        $l=json_decode($row['data'],true);
+        if(!is_array($l)||empty($l['id'])||!empty($l['trashPaused']))continue;
+        $error=(string)($l['error']??'');
+        if($error===''&&!empty($l['restorePaused']))$error='Смета восстановлена. Сверьте оригинал и привязку.';
+        if($error==='')continue;
+        $est=bs_estimate($docs,(string)$l['id']);
+        $out[]=['id'=>(string)$l['id'],'project'=>(string)($l['project']??''),'year'=>(string)($l['year']??''),'title'=>(string)($est->driveTitle??$est->heading??'Смета'),'error'=>$error,'available'=>$est!==null];
+    }
+    return $out;
+}
 function bs_routes(string $path,string $method): void {
+    if ($path==='/api/google-drive/budget-issues'&&$method==='GET') {
+        [$docs]=bs_snapshot();
+        send_json(['issues'=>bs_issues($docs,all("SELECT data FROM google_drive_state WHERE k LIKE 'budget:%' ORDER BY k"))]);
+    }
     if ($method!=='POST') fail(405,'Используйте POST.');
     $b=read_json();
     if ($path==='/api/google-drive/budget-preview') send_json(bs_link($b,true));
@@ -223,9 +241,27 @@ function bs_tick_reason(Throwable $e): string {
     if (preg_match('/Google не выполнил запрос \(HTTP (429|500|502|503|504)\)/u',$message,$m)) return 'google_http_'.$m[1];
     if (str_contains($message,'подписку на изменения')) return 'google_watch';
     if (str_contains($message,'Карточка изменилась во время сверки') || str_contains($message,'Документ изменился во время сохранения')) return 'revision_changed';
-    if (str_contains($message,'привязк') || str_contains($message,'папк') || $e->status===403 || $e->status===404) return 'binding_or_access';
+
+    if ($e->status===409 && (str_starts_with($message,'Проверьте привязку') || str_starts_with($message,'Карточка или её год изменились'))) return 'binding_or_access';
     if ($e->status===409) return 'data_conflict';
-    if ($e->status===422) return 'invalid_estimate';
+    if ($e->status===422) {
+        foreach ([
+            'Заполните новую или изменённую позицию на сайте'=>'local_incomplete',
+            'В смете повторяется идентификатор позиции'=>'local_duplicate_id',
+            'В таблице сметы есть вложенный объект'=>'remote_nested_object',
+            'В таблице есть объект или предложенная правка'=>'remote_object_or_suggestion',
+            'Не удалось определить раздел итоговой строки'=>'remote_total_section',
+            'В смете повторяется название раздела'=>'remote_duplicate_section',
+            'Проверьте наименование, номер, единицу, количество и цену в строке'=>'remote_invalid_row',
+            'В Google Документе дважды указан номер позиции'=>'remote_duplicate_number',
+            'Проверьте позиции, итоги разделов и общий итог сметы'=>'remote_missing_totals_or_items',
+            'Нужна одна таблица сметы из шести столбцов'=>'remote_table_layout',
+            'В выбранном разделе нужна строка-образец'=>'remote_missing_sample',
+            'В связанной смете должна остаться хотя бы одна позиция'=>'empty_estimate'
+        ] as $prefix=>$reason) if (str_starts_with($message,$prefix)) return $reason;
+        return 'invalid_estimate';
+    }
+    if ($e->status===403 || $e->status===404) return 'binding_or_access';
     if ($e->status>=500) return 'service_error';
     return 'request_error';
 }
