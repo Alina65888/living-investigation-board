@@ -51,10 +51,17 @@ function bs_item_name(string $name): string {
 }
 function bs_local(object $est,array $base): array {
     $local=[];
+    $position=0;
     foreach ($est->items as $i) {
+        $position++;
         $sec=$est->driveSections[$i->section??-1]??null;
-        if (!$sec || trim($i->name??'')==='' || trim($i->unit??'')==='' || bt_number($i->qty??'')===null || (float)$i->qty<=0 || bt_number($i->price??'')===null)
-            fail(422,'Заполните новую или изменённую позицию на сайте. После сохранения обмен продолжится.');
+        $missing=[];
+        if (!$sec) $missing[]='раздел';
+        if (trim($i->name??'')==='') $missing[]='наименование';
+        if (trim($i->unit??'')==='') $missing[]='единица измерения';
+        if (bt_number($i->qty??'')===null || (float)$i->qty<=0) $missing[]='количество';
+        if (bt_number($i->price??'')===null) $missing[]='цена';
+        if ($missing) fail(422,'Заполните новую или изменённую позицию на сайте. Позиция '.$position.': '.implode(', ',$missing).'. После сохранения обмен продолжится.');
         if (isset($local[$i->id])) fail(422,'В смете повторяется идентификатор позиции.');
         $name=trim($i->name);
         $original=$base[$i->id]['value']['name']??null;
@@ -166,7 +173,7 @@ function bs_issues(object $docs,array $rows): array {
 }
 function bs_routes(string $path,string $method): void {
     if ($path==='/api/google-drive/budget-issues'&&$method==='GET') {
-        [$docs]=bs_snapshot();
+        $row=one('SELECT data FROM docs WHERE id=1');$docs=json_decode($row['data']??'{}')??(object)[];
         send_json(['issues'=>bs_issues($docs,all("SELECT data FROM google_drive_state WHERE k LIKE 'budget:%' ORDER BY k"))]);
     }
     if ($method!=='POST') fail(405,'Используйте POST.');
