@@ -203,13 +203,49 @@ function bs_check_runner(string $jwt): void {
         ($c['aud']??'')!=='https://zadachimantckd.ru/api/budget-tick' || ($c['exp']??0)<=time() || ($c['nbf']??0)>time()+15 ||
         ($c['repository']??'')!==$repo || ($c['ref']??'')!=='refs/heads/main' ||
         ($c['workflow_ref']??'')!==$repo.'/.github/workflows/budget-sync.yml@refs/heads/main' ||
-        !in_array($c['event_name']??'',['schedule','workflow_dispatch'],true)) fail(403,'Запрос отклонён.');
+        !in_array($c['event_name']??'',['schedule','workflow_dispatch','workflow_run'],true)) fail(403,'Запрос отклонён.');
     $keys=gd_http($issuer.'/.well-known/jwks');
     foreach ($keys['keys']??[] as $key) if ($key['kid']===$header['kid'] && ($key['kty']??'')==='RSA') {
         $pem=bs_rsa_pem($decode($key['n']),$decode($key['e']));
         if (openssl_verify($parts[0].'.'.$parts[1],$decode($parts[2]),$pem,OPENSSL_ALGO_SHA256)===1) return;
     }
     fail(403,'Запрос отклонён.');
+}
+// Only fixed reason codes and counts may leave the server for the public CI log.
+// Detailed errors (including position names) stay in the authenticated estimate.
+function bs_tick_reason(Throwable $e): string {
+    if (!$e instanceof HttpError) return 'internal';
+    $message=$e->getMessage();
+    if (str_contains($message,'Подключите Google Диск заново') || str_contains($message,'Сначала подключите Google Диск')) return 'google_connection';
+    if (str_contains($message,'Google Docs API')) return 'google_docs_api';
+    if (str_contains($message,'закончились') || str_contains($message,'закончилось место')) return 'google_storage';
+    if (str_contains($message,'Связь с Google прервалась')) return 'google_network';
+    if (preg_match('/Google не выполнил запрос \(HTTP (429|500|502|503|504)\)/u',$message,$m)) return 'google_http_'.$m[1];
+    if (str_contains($message,'подписку на изменения')) return 'google_watch';
+    if (str_contains($message,'Карточка изменилась во время сверки') || str_contains($message,'Документ изменился во время сохранения')) return 'revision_changed';
+    if (str_contains($message,'привязк') || str_contains($message,'папк') || $e->status===403 || $e->status===404) return 'binding_or_access';
+    if ($e->status===409) return 'data_conflict';
+    if ($e->status===422) return 'invalid_estimate';
+    if ($e->status>=500) return 'service_error';
+    return 'request_error';
+}
+function bs_tick_budgets(array $rows,callable $sync): array {
+    $out=['version'=>1,'checked'=>0,'failed'=>0,'paused'=>0,'reasons'=>[]];
+    $failure=static function(string $reason)use(&$out):void {
+        $out['failed']++;$out['reasons'][$reason]=($out['reasons'][$reason]??0)+1;
+    };
+    foreach ($rows as $row) {
+        $link=json_decode($row['data'],true);
+        if (!is_array($link) || empty($link['id'])) {$failure('invalid_link');continue;}
+        // Trash is an intentional pause, not an unsuccessful sync. Never touch its original.
+        if (!empty($link['trashPaused'])) {$out['paused']++;continue;}
+        // Restored originals still require an explicit review/relink by an administrator.
+        if (!empty($link['restorePaused'])) {$failure('restore_review');continue;}
+        try {$sync($row['k']);$out['checked']++;}
+        catch(Throwable $e) {$failure(bs_tick_reason($e));}
+    }
+    $out['reasons']=(object)$out['reasons'];
+    return $out;
 }
 function bs_worker(string $path,string $method): void {
     if ($method!=='POST') fail(405,'Используйте POST.');
@@ -238,12 +274,12 @@ function bs_worker(string $path,string $method): void {
             foreach(all("SELECT k,data FROM google_drive_state WHERE k LIKE 'contract:%'") as $row){
                 if((json_decode($row['data'],true)['state']??'')==='pending')dc_sync($row['k']);
             }
-            $failed=false;
-            foreach (all("SELECT k FROM google_drive_state WHERE k LIKE 'budget:%'") as $r) {
-                try {bs_sync($r['k']);} catch(Throwable $e) {$failed=true;}
-            }
-            if ($failed) fail(503,'Есть сметы, которым требуется сверка.');
+            $summary=bs_tick_budgets(all("SELECT k,data FROM google_drive_state WHERE k LIKE 'budget:%' ORDER BY k"),'bs_sync');
         }
     } finally {flock($lock,LOCK_UN);fclose($lock);}
+    if ($path==='/api/budget-tick') {
+        header('Cache-Control: no-store');
+        send_json($summary,$summary['failed']?503:200);
+    }
     http_response_code(204); exit;
 }

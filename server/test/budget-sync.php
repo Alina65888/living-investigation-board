@@ -76,3 +76,25 @@ $est->items[0]->name='Набор 2.1';
 [$next,$ops]=bt_plan($t,$base,bs_local($est,$base));
 expect_sync($ops && $next['linked']['value']['name']==='Набор 2.1','actual rename is synced');
 echo "PASS linked budgets: initial checks, UTF-16 cells, both directions, conflicts, totals, stable IDs and scheduled runner key.\n";
+
+// A scheduled pass must not touch trashed originals, hide active conflicts,
+// or leak a position name into the public workflow log.
+$rows=[];foreach(['trash'=>['trashPaused'=>true,'restorePaused'=>true],'restore'=>['restorePaused'=>true],'ok'=>[],'conflict'=>[],'network'=>[],'invalid'=>[],'last'=>[]] as $key=>$flags)
+    $rows[]=['k'=>$key,'data'=>json_encode(['id'=>$key]+$flags)];
+$rows[]=['k'=>'broken','data'=>'not json'];
+$visited=[];
+$summary=bs_tick_budgets($rows,static function($key)use(&$visited){
+    $visited[]=$key;
+    if($key==='conflict')fail(409,'Одно поле позиции «PRIVATE_TEST_VALUE» изменено с двух сторон.');
+    if($key==='network')fail(502,'Google не выполнил запрос (HTTP 503). Повторите позже.');
+    if($key==='invalid')fail(422,'Проверьте позиции и итоги сметы.');
+});
+expect_sync($visited===['ok','conflict','network','invalid','last'],'skip paused originals and continue after failures');
+expect_sync($summary['checked']===2&&$summary['failed']===5&&$summary['paused']===1,'accurate scheduled counts');
+expect_sync((array)$summary['reasons']===['restore_review'=>1,'data_conflict'=>1,'google_http_503'=>1,'invalid_estimate'=>1,'invalid_link'=>1],'safe reason codes');
+expect_sync(!str_contains(json_encode($summary),'PRIVATE_TEST_VALUE'),'no private data in CI');
+$onlyTrash=bs_tick_budgets([$rows[0]],static function(){throw new RuntimeException('must not sync trash');});
+expect_sync($onlyTrash['failed']===0&&$onlyTrash['paused']===1&&json_encode($onlyTrash['reasons'])==='{}','intentional pause is not a failure');
+expect_sync(bs_tick_reason(new HttpError(409,'Доступ Google истёк. Подключите Google Диск заново.'))==='google_connection','expired connection classified');
+expect_sync(bs_tick_reason(new RuntimeException('private internal error'))==='internal','internal error classified');
+echo "PASS scheduled budget diagnostics, intentional pauses and failure visibility.\n";

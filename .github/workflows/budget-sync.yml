@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: ['Deploy to hosting']
+    types: [completed]
+    branches: [main]
 permissions:
   id-token: write
 concurrency:
@@ -10,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sync:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,4 +25,30 @@ jobs:
           endpoint='https://zadachimantckd.ru/api/budget-tick'
           token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$endpoint" | jq -er .value)
           echo "::add-mask::$token"
-          curl -fsS --max-time 220 -X POST -H "X-Budget-Runner: $token" "$endpoint" -o /dev/null
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          # Never print the raw response: it may contain private document details.
+          if ! status=$(curl -sS --max-time 220 -X POST -H "X-Budget-Runner: $token" "$endpoint" -o "$response" -w '%{http_code}'); then
+            echo "::error::Budget check transport failure"
+            exit 1
+          fi
+          echo "Budget check HTTP $status"
+          if jq -e 'type == "object" and .version == 1 and ([.checked,.failed,.paused] | all(type == "number" and . >= 0 and . == floor)) and (.reasons | type == "object") and (.reasons | to_entries | all((.key | test("^(internal|google_connection|google_docs_api|google_storage|google_network|google_http_(429|500|502|503|504)|google_watch|revision_changed|binding_or_access|data_conflict|invalid_estimate|service_error|request_error|invalid_link|restore_review)$")) and (.value | type == "number" and . > 0 and . == floor))) and (([.reasons[]] | add // 0) == .failed)' "$response" >/dev/null 2>&1; then
+            jq -r '"Checked: \(.checked); failed: \(.failed); intentionally paused (trash): \(.paused)", (.reasons | to_entries[] | "\(.key): \(.value)")' "$response"
+            if [ "$(jq -r .paused "$response")" -gt 0 ]; then
+              echo "::notice::Budgets in trash were intentionally not synchronized"
+            fi
+            if [ "$status" = 200 ] && [ "$(jq -r .failed "$response")" = 0 ]; then exit 0; fi
+            echo "::error::Budget check failed; see reason codes above and details in the estimate cards"
+            exit 1
+          fi
+          if [ "$status" = 204 ]; then
+            echo "::warning::Legacy server response without diagnostic summary"
+            exit 0
+          fi
+          if jq -e '.error == "Есть сметы, которым требуется сверка."' "$response" >/dev/null 2>&1; then
+            echo "::error::Legacy server reported at least one estimate requiring reconciliation"
+          else
+            echo "::error::Budget check returned an unexpected response (HTTP $status)"
+          fi
+          exit 1
