@@ -87,6 +87,27 @@ export function openDriveManager({folders,flush,toast}){
   const s=await driveApi('status');rememberDriveBindings(s.bindings);if(!dialog.isConnected)return;
   const projects=folders.filter(f=>f.organization==='МАНТ');
   body.innerHTML=`<p>${s.connected?'Подключён: '+esc(s.account):'Google Диск не подключён'}</p><p><a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(s.root)}">Общая папка МАНТ ↗</a></p>${!s.configured?'<p class="docs-warn">На сервере ещё не настроен секретный ключ Google. Добавьте его в закрытые настройки хостинга по инструкции server/GOOGLE-DRIVE.md.</p>':`<p>Google запрашивает доступ ко всему Диску. Сайт использует его для работы внутри папки МАНТ. Для связанной сметы сайт обновляет таблицу расходов в выбранном оригинале. <a href="privacy.html" target="_blank" rel="noopener">Какие данные получает и хранит приложение</a>.</p><button class="btn primary" data-connect>${s.connected?'Подключить заново / другой аккаунт':'Подключить Google Диск'}</button>${s.connected?' <button class="btn" data-disconnect>Отключить от сайта</button>':''}`}<h3>Папки проектов</h3><p>Чтобы сохранить документ в привязанную папку проекта, нажмите «Сохранить на Google Диск». Для фонового обмена откройте смету проекта и выберите «Связать с Google Документом».</p>${(s.bindings||[]).map((b,i)=>`<p>${esc(projects.find(f=>f.id===b.project)?.name||b.project)} · ${esc(b.year)} — <a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${esc(b.folder)}">${esc(b.name)}</a> <button class="btn ghost" data-unbind="${i}">Отвязать</button></p>`).join('')}${s.connected?`<form data-bind class="docs-grid"><label class="field"><span>Проект МАНТ</span><select name="project" required>${projects.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label><label class="field"><span>Год</span><input name="year" type="number" min="2000" max="9999" value="2026" required></label><label class="field wide"><span>Ссылка на папку проекта внутри МАНТ</span><input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…"></label><button class="btn primary" type="submit">Привязать папку</button></form>`:''}<p data-error role="alert" class="docs-warn"></p><small>В тестовом режиме Google подключение действует до 7 дней. При истечении доступа подключитесь заново. Отключение от сайта не удаляет файлы и не отзывает разрешение в Google-аккаунте.</small>`;
+  const issuesPanel=document.createElement('section');issuesPanel.className='home-panel';issuesPanel.setAttribute('aria-label','Проверка связанных смет');
+  const issuesHeading=document.createElement('h3');issuesHeading.textContent='Проверка связанных смет';issuesPanel.append(issuesHeading);
+  const issueList=document.createElement('div');issueList.setAttribute('role','status');issueList.textContent='Загружаю результаты последней сверки…';issuesPanel.append(issueList);
+  body.insertBefore(issuesPanel,body.querySelector('h3'));
+  driveApi('budget-issues').then(({issues})=>{
+    if(!issuesPanel.isConnected)return;
+    issueList.replaceChildren();
+    if(!issues.length){issueList.textContent='Нет смет с зафиксированными ошибками.';return;}
+    const summary=document.createElement('p');summary.textContent='Требуют внимания: '+issues.length;issueList.append(summary);
+    for(const issue of issues){
+      const row=document.createElement('div');row.className='docs-warn';
+      const title=document.createElement('strong');title.textContent=(projects.find(f=>f.id===issue.project)?.name||'Проект')+' · '+issue.year+' · '+issue.title;row.append(title);
+      const message=document.createElement('p');message.textContent=issue.error;row.append(message);
+      if(issue.available){
+        const link=document.createElement('a');link.className='btn';link.textContent='Открыть смету';
+        link.href='#'+new URLSearchParams({view:'docs',folder:issue.project,year:issue.year,estimate:issue.id}).toString();
+        link.addEventListener('click',()=>dialog.close());row.append(link);
+      }
+      issueList.append(row);
+    }
+  }).catch(()=>{if(issuesPanel.isConnected)issueList.textContent='Не удалось загрузить результаты сверки. Откройте карточку сметы или повторите позже.';});
   dialog.querySelector('[data-connect]')?.addEventListener('click',()=>run(async()=>{await flush();const r=await driveApi('connect',{});location.assign(r.url);}));
   dialog.querySelector('[data-disconnect]')?.addEventListener('click',()=>run(async()=>{await driveApi('disconnect',{});await render();}));
   dialog.querySelector('[data-bind]')?.addEventListener('submit',ev=>{ev.preventDefault();const form=Object.fromEntries(new FormData(ev.target));run(async()=>{await flush();await driveApi('bind',form);await render();});});
