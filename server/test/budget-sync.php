@@ -98,3 +98,11 @@ expect_sync($onlyTrash['failed']===0&&$onlyTrash['paused']===1&&json_encode($onl
 expect_sync(bs_tick_reason(new HttpError(409,'Доступ Google истёк. Подключите Google Диск заново.'))==='google_connection','expired connection classified');
 expect_sync(bs_tick_reason(new RuntimeException('private internal error'))==='internal','internal error classified');
 echo "PASS scheduled budget diagnostics, intentional pauses and failure visibility.\n";
+
+expect_sync(bs_tick_reason(new HttpError(422,'Проверьте наименование, номер, единицу, количество и цену в строке 17 Google Документа.'))==='remote_invalid_row','remote row diagnostic');
+expect_sync(bs_tick_reason(new HttpError(422,'Заполните новую или изменённую позицию на сайте. Позиция 2: цена.'))==='local_incomplete','local validation diagnostic');
+$issueDocs=(object)['estimates'=>[(object)['id'=>'ok','driveTitle'=>'Private estimate']]];
+$issueRows=[['data'=>json_encode(['id'=>'ok','project'=>'p','year'=>'2026','error'=>'Private message'])],['data'=>json_encode(['id'=>'trash','trashPaused'=>true,'error'=>'Paused'])],['data'=>json_encode(['id'=>'ready','error'=>''])]];
+$issues=bs_issues($issueDocs,$issueRows);
+expect_sync(count($issues)===1&&$issues[0]['title']==='Private estimate'&&$issues[0]['error']==='Private message'&&$issues[0]['available'],'admin-only issue list preserves exact message and skips trash');
+echo "PASS precise budget diagnostics and administrator issue list.\n";
