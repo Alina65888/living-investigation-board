@@ -22,7 +22,7 @@ async function setup(role='admin',width=1440){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
   let data=fixture(),revision=1,docs={parties:[],deals:[],version:1},docRevision=0;
   let bindings=[{project:'mant-mt',year:'2026',folder:'ORIGINAL_FOLDER_2026',name:'2026'}];
-  let contractLinks=[];
+  let contractLinks=[],budgetIssues=[];
   const calls=[],errors=[],threads={},files={},problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
@@ -64,6 +64,8 @@ async function setup(role='admin',width=1440){
       assert.match(b.url,/EXISTING_CONTRACT/);assert(b.paragraphs.length>2);
       contractLinks=[{deal:b.deal,file:'EXISTING_CONTRACT',state:'ready'}];out={contractLinks};
     }else if(path==='/api/google-drive/status'){out={connected:true,bindings};
+    }else if(path==='/api/google-drive/budget-issues'){
+      assert.equal(req.method(),'GET');out={issues:budgetIssues};
     }else if(path==='/api/task-actions'){
       const t=data.tasks.find(t=>t.id===b.id);
       if(b.action==='submit'){t.result={text:b.text,url:b.url,fileIds:b.fileIds,review:null};t.status=t.requiresReview||b.review?'approval':'done';}
@@ -80,7 +82,7 @@ async function setup(role='admin',width=1440){
     await route.fulfill({json:out});
   });
   await page.goto(base);await page.locator('#newTask').waitFor();
-  return {page,context,calls,errors,data:()=>data,docs:()=>docs};
+  return {page,context,calls,errors,data:()=>data,docs:()=>docs,setBudgetIssues:issues=>{budgetIssues=structuredClone(issues);}};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
 
@@ -315,8 +317,44 @@ try{
   await mobile.context.close();
   const windows=await setup(),w=windows.page;
   await w.locator('[data-view=docs]').click();
-  await w.locator('[data-open-drive]').click();await w.locator('.drive-manager .window-close').click();
+  await w.locator('[data-open-drive]').click();
+  const issuesPanel=w.getByRole('region',{name:'Проверка связанных смет'});
+  await issuesPanel.getByText('Нет смет с зафиксированными ошибками.',{exact:true}).waitFor();
+  assert.equal(await issuesPanel.getByRole('link').count(),0);
+  await w.locator('.drive-manager .window-close').click();
   await w.locator('.drive-manager').waitFor({state:'detached'});
+  await w.locator('[data-folder="mant-mt"]').click();
+  // Default documents also contain the seeded Pearl estimate; wait for this project.
+  const budgetSaved=w.waitForResponse(res=>res.url().endsWith('/api/docs')&&res.request().method()==='POST'&&res.request().postDataJSON().data.estimates?.some(e=>e.folderId==='mant-mt'));
+  await w.locator('[data-new-estimate]').click();await budgetSaved;
+  const issueEstimate=windows.docs().estimates.find(e=>e.folderId==='mant-mt'),issueFolder=windows.docs().folders.find(f=>f.id===issueEstimate.folderId);
+  await w.locator('[data-budget-back]').click();
+  const issueMessage='В Google Документе дважды указан номер позиции 1.1.';
+  windows.setBudgetIssues([
+    {id:issueEstimate.id,project:issueEstimate.folderId,year:issueEstimate.year,title:'Смета <проверка>',error:issueMessage,available:true},
+    {id:'missing-estimate',project:issueEstimate.folderId,year:issueEstimate.year,title:'Удалённая смета',error:'Смета не найдена.',available:false}
+  ]);
+  await w.locator('[data-open-drive]').click();
+  await issuesPanel.getByText('Требуют внимания: 2',{exact:true}).waitFor();
+  assert.equal(await issuesPanel.locator('strong').first().textContent(),issueFolder.name+' · '+issueEstimate.year+' · Смета <проверка>');
+  await issuesPanel.getByText(issueMessage,{exact:true}).waitFor();
+  await issuesPanel.getByText('Смета не найдена.',{exact:true}).waitFor();
+  const issueLink=issuesPanel.getByRole('link',{name:'Открыть смету',exact:true});
+  assert.equal(await issueLink.count(),1,'only an available estimate has an open link');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams((await issueLink.getAttribute('href')).slice(1))),{view:'docs',folder:issueEstimate.folderId,year:issueEstimate.year,estimate:issueEstimate.id});
+  await issueLink.click();await w.locator('.drive-manager').waitFor({state:'detached'});
+  await w.locator('[data-budget-back]').waitFor();
+  assert.equal(new URLSearchParams(new URL(w.url()).hash.slice(1)).get('estimate'),issueEstimate.id);
+  assert.equal(await w.locator('[data-budget-field=year]').inputValue(),issueEstimate.year);
+  await w.locator('[data-budget-back]').click();
+  const unavailableIssues=route=>route.fulfill({status:503,json:{error:'Временная ошибка проверки'}});
+  await w.route('**/api/google-drive/budget-issues',unavailableIssues);
+  await w.locator('[data-open-drive]').click();
+  await issuesPanel.getByText('Не удалось загрузить результаты сверки. Откройте карточку сметы или повторите позже.',{exact:true}).waitFor();
+  await w.locator('.drive-manager .window-close').click();
+  await w.locator('.drive-manager').waitFor({state:'detached'});
+  await w.unroute('**/api/google-drive/budget-issues',unavailableIssues);
+  console.log('PASS linked budget issues: empty state, exact errors, available links, estimate navigation and request failure');
   await w.goto(base+'/#view=board');
   await w.locator('.board8-head [data-back]').waitFor();
   await w.locator('[data-perspective=multi]').click();await w.locator('[data-projects]').click();
