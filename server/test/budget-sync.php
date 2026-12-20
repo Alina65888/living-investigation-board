@@ -106,3 +106,51 @@ $issueRows=[['data'=>json_encode(['id'=>'ok','project'=>'p','year'=>'2026','erro
 $issues=bs_issues($issueDocs,$issueRows);
 expect_sync(count($issues)===1&&$issues[0]['title']==='Private estimate'&&$issues[0]['error']==='Private message'&&$issues[0]['available'],'admin-only issue list preserves exact message and skips trash');
 echo "PASS precise budget diagnostics and administrator issue list.\n";
+
+// Reviewable amounts are known pre-write validation errors, not every HTTP 409/422.
+foreach ([
+    [409,'Проверьте сумму строки 1.1 в оригинале. Для пересчёта измените количество или цену.','remote_row_amount_mismatch'],
+    [409,'Проверьте итог в оригинале. Итог рассчитывается по количеству и цене позиций.','remote_total_amount_mismatch'],
+    [409,'Google не сообщил версию документа.','data_conflict'],
+    [409,'Неизвестная ошибка проверки.','data_conflict'],
+    [422,'Неизвестная ошибка проверки.','invalid_estimate'],
+    [422,'Проверьте сумму строки 1.1 в оригинале.','invalid_estimate'],
+    [422,'Проверьте итог в оригинале. Итог рассчитывается по количеству и цене позиций.','invalid_estimate'],
+    [503,'Проверьте сумму строки 1.1 в оригинале.','service_error'],
+] as [$status,$message,$reason]) {
+    expect_sync(bs_tick_reason(new HttpError($status,$message))===$reason,'amount review classification: '.$status.' / '.$reason);
+}
+
+$reviewLines=[['№','Наименование','Ед. изм.','Кол-во','Цена','Сумма'],['1','Материалы','','','',''],
+    ['1.1','PRIVATE_REVIEW_ITEM','шт.','2','10,25','20,50'],['','Всего:','','','','20,50'],['Общий ИТОГ:','','','','','20,50']];
+$reviewTable=bt_parse(fixture($reviewLines));
+$reviewValue=$reviewTable['items']['1.1']['value'];
+$reviewBase=['review-item'=>['num'=>'1.1','value'=>$reviewValue]];
+$reviewLocal=['review-item'=>$reviewValue];
+$duplicate=$reviewLines;
+array_splice($duplicate,3,0,[['1.1.','PRIVATE_DUPLICATE_ITEM','шт.','1','5','5']]);
+$rowAmount=$reviewLines; $rowAmount[2][5]='99';
+$sectionAmount=$reviewLines; $sectionAmount[3][5]='99';
+$grandAmount=$reviewLines; $grandAmount[4][5]='99';
+$reviewDocuments=[];
+foreach (['duplicate'=>$duplicate,'row'=>$rowAmount,'section'=>$sectionAmount,'grand'=>$grandAmount,'ok'=>$reviewLines] as $key=>$source)
+    $reviewDocuments[$key]=fixture($source);
+$beforeReview=serialize([$reviewDocuments,$reviewBase,$reviewLocal]);
+$reviewRows=[];foreach(array_keys($reviewDocuments) as $key)$reviewRows[]=['k'=>$key,'data'=>json_encode(['id'=>$key])];
+$readyPlans=[];
+$reviewSummary=bs_tick_budgets($reviewRows,static function($key)use($reviewDocuments,$reviewBase,$reviewLocal,&$readyPlans){
+    // bs_sync cannot send a batch or save financial positions before this plan returns.
+    $plan=bt_plan(bt_parse($reviewDocuments[$key]),$reviewBase,$reviewLocal);
+    $readyPlans[$key]=$plan;
+});
+expect_sync(array_keys($readyPlans)===['ok'] && $readyPlans['ok']===[$reviewBase,[]],'review issues stop before a write plan is returned; the valid estimate continues');
+expect_sync(serialize([$reviewDocuments,$reviewBase,$reviewLocal])===$beforeReview,'review checks preserve source fixtures, base and financial positions');
+expect_sync($reviewSummary['version']===1 && $reviewSummary['checked']===1 && $reviewSummary['failed']===4 && $reviewSummary['paused']===0,'review reporting preserves the v1 API counts');
+expect_sync((array)$reviewSummary['reasons']===['remote_duplicate_number'=>1,'remote_row_amount_mismatch'=>1,'remote_total_amount_mismatch'=>2],'actual duplicate and amount checks yield precise safe reason codes');
+expect_sync(!str_contains(json_encode($reviewSummary),'PRIVATE_'),'review summary does not expose position names');
+try {bt_parse($reviewDocuments['duplicate']);throw new RuntimeException('Duplicate position was accepted');}
+catch(HttpError $e){
+    expect_sync($e->status===422 && str_starts_with($e->getMessage(),'В Google Документе дважды указан номер позиции 1.1.'),'duplicate diagnostic keeps its existing prefix');
+    expect_sync(str_contains($e->getMessage(),'Пересмотрите нумерацию позиций и итоги сметы. Автоматический обмен этой сметы приостановлен.'),'duplicate diagnostic explains the required review');
+}
+echo "PASS reviewable budget diagnostics preserve positions and reject unknown failures.\n";

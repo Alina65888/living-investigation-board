@@ -33,14 +33,51 @@ jobs:
             exit 1
           fi
           echo "Budget check HTTP $status"
-          if jq -e 'type == "object" and .version == 1 and ([.checked,.failed,.paused] | all(type == "number" and . >= 0 and . == floor)) and (.reasons | type == "object") and (.reasons | to_entries | all((.key | test("^(internal|google_connection|google_docs_api|google_storage|google_network|google_http_(429|500|502|503|504)|google_watch|revision_changed|binding_or_access|data_conflict|invalid_estimate|local_incomplete|local_duplicate_id|remote_nested_object|remote_object_or_suggestion|remote_total_section|remote_duplicate_section|remote_invalid_row|remote_duplicate_number|remote_missing_totals_or_items|remote_table_layout|remote_missing_sample|empty_estimate|service_error|request_error|invalid_link|restore_review)$")) and (.value | type == "number" and . > 0 and . == floor))) and (([.reasons[]] | add // 0) == .failed)' "$response" >/dev/null 2>&1; then
-            jq -r '"Checked: \(.checked); failed: \(.failed); intentionally paused (trash): \(.paused)", (.reasons | to_entries[] | "\(.key): \(.value)")' "$response"
-            if [ "$(jq -r .paused "$response")" -gt 0 ]; then
+          if jq -e 'type == "object" and .version == 1 and ([.checked,.failed,.paused] | all(type == "number" and . >= 0 and . == floor)) and (.reasons | type == "object") and (.reasons | to_entries | all((.key | test("^(internal|google_connection|google_docs_api|google_storage|google_network|google_http_(429|500|502|503|504)|google_watch|revision_changed|binding_or_access|data_conflict|invalid_estimate|local_incomplete|local_duplicate_id|remote_nested_object|remote_object_or_suggestion|remote_total_section|remote_duplicate_section|remote_invalid_row|remote_duplicate_number|remote_missing_totals_or_items|remote_table_layout|remote_missing_sample|remote_row_amount_mismatch|remote_total_amount_mismatch|empty_estimate|service_error|request_error|invalid_link|restore_review)$")) and (.value | type == "number" and . > 0 and . == floor))) and (([.reasons[]] | add // 0) == .failed)' "$response" >/dev/null 2>&1; then
+            failed=$(jq -r .failed "$response")
+            if ! { [ "$status" = 200 ] && [ "$failed" = 0 ]; } && ! { [ "$status" = 503 ] && [ "$failed" -gt 0 ]; }; then
+              echo "::error::Budget check returned an inconsistent HTTP status (HTTP $status)"
+              exit 1
+            fi
+            synchronized=$(jq -r .checked "$response")
+            paused=$(jq -r .paused "$response")
+            # Only known content checks that stop before any document write are review warnings.
+            # Unknown conflicts, authentication, transport and server failures remain errors.
+            review=$(jq '[.reasons | to_entries[] | select(.key | IN("local_incomplete", "remote_nested_object", "remote_object_or_suggestion", "remote_total_section", "remote_duplicate_section", "remote_invalid_row", "remote_duplicate_number", "remote_missing_totals_or_items", "remote_table_layout", "remote_missing_sample", "remote_row_amount_mismatch", "remote_total_amount_mismatch", "empty_estimate")) | .value] | add // 0' "$response")
+            technical=$((failed - review))
+            echo "Synchronized: $synchronized; needs review: $review; technical failures: $technical; intentionally paused (trash): $paused"
+            jq -r '.reasons | to_entries[] | "\(.key): \(.value)"' "$response"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '## Проверка связанных смет'
+                echo
+                echo '| Результат | Количество |'
+                echo '| --- | ---: |'
+                echo "| Успешно синхронизировано | $synchronized |"
+                echo "| Требуют пересмотра позиций | $review |"
+                echo "| Технические ошибки | $technical |"
+                echo "| Пропущено: сметы в корзине | $paused |"
+                if [ "$review" -gt 0 ]; then
+                  echo
+                  echo 'Сметы с замечаниями не синхронизированы; их позиции и суммы оставлены без изменений. Пересмотрите позиции, нумерацию и итоги в разделе «Документы → Google Диск → Проверка связанных смет».'
+                fi
+                if [ "$technical" -gt 0 ]; then
+                  echo
+                  echo 'Обнаружены технические ошибки. Проверка завершена с ошибкой; см. фиксированные коды причин в журнале.'
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [ "$paused" -gt 0 ]; then
               echo "::notice::Budgets in trash were intentionally not synchronized"
             fi
-            if [ "$status" = 200 ] && [ "$(jq -r .failed "$response")" = 0 ]; then exit 0; fi
-            echo "::error::Budget check failed; see reason codes above and details in the estimate cards"
-            exit 1
+            if [ "$review" -gt 0 ]; then
+              echo "::warning title=Требуется пересмотр позиций::Смет с замечаниями: $review. Автоматический обмен этих смет приостановлен. Позиции и суммы не изменены. Пересмотрите нумерацию и итоги в разделе Документы → Google Диск → Проверка связанных смет."
+            fi
+            if [ "$technical" -gt 0 ]; then
+              echo "::error::Budget check encountered technical failures; see reason codes above and details in the estimate cards"
+              exit 1
+            fi
+            exit 0
           fi
           if [ "$status" = 204 ]; then
             echo "::warning::Legacy server response without diagnostic summary"
