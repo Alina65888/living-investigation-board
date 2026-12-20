@@ -250,6 +250,8 @@ function bs_tick_reason(Throwable $e): string {
     if (str_contains($message,'Карточка изменилась во время сверки') || str_contains($message,'Документ изменился во время сохранения')) return 'revision_changed';
 
     if ($e->status===409 && (str_starts_with($message,'Проверьте привязку') || str_starts_with($message,'Карточка или её год изменились'))) return 'binding_or_access';
+    if ($e->status===409 && str_starts_with($message,'Проверьте сумму строки ')) return 'remote_row_amount_mismatch';
+    if ($e->status===409 && str_starts_with($message,'Проверьте итог в оригинале. Итог рассчитывается по количеству и цене позиций.')) return 'remote_total_amount_mismatch';
     if ($e->status===409) return 'data_conflict';
     if ($e->status===422) {
         foreach ([

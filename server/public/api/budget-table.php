@@ -65,7 +65,7 @@ function bt_parse(array $doc): array {
             if ($section===null || count($v)!==6 || !preg_match('/^\d+\.\d+[.]?$/D',$v[0]) || $v[1]==='' || $v[2]==='' || bt_number($v[3])===null || bt_number($v[4])===null || bt_number($v[3])<=0)
                 fail(422,'Проверьте наименование, номер, единицу, количество и цену в строке '.($r+1).' Google Документа.');
             $num=rtrim($v[0],'.');
-            if (isset($table['items'][$num])) fail(422,'В Google Документе дважды указан номер позиции '.$num.'.');
+            if (isset($table['items'][$num])) fail(422,'В Google Документе дважды указан номер позиции '.$num.'. Пересмотрите нумерацию позиций и итоги сметы. Автоматический обмен этой сметы приостановлен.');
             $lines=preg_split('/\R|\x0b/u',$v[1],2);
             $table['items'][$num]=['value'=>['name'=>trim($lines[0]),'description'=>trim(str_replace("\v","\n",$lines[1]??'')),'unit'=>$v[2],'qty'=>bt_number($v[3]),'price'=>bt_number($v[4]),'section'=>$section],
                 'cells'=>$c,'row'=>$r,'at'=>$row['startIndex']];
