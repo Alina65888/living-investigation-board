@@ -324,9 +324,10 @@ try{
   await w.locator('.drive-manager .window-close').click();
   await w.locator('.drive-manager').waitFor({state:'detached'});
   await w.locator('[data-folder="mant-mt"]').click();
-  const budgetSaved=w.waitForResponse(res=>res.url().endsWith('/api/docs')&&res.request().method()==='POST'&&res.request().postDataJSON().data.estimates?.length===1);
+  // Default documents also contain the seeded Pearl estimate; wait for this project.
+  const budgetSaved=w.waitForResponse(res=>res.url().endsWith('/api/docs')&&res.request().method()==='POST'&&res.request().postDataJSON().data.estimates?.some(e=>e.folderId==='mant-mt'));
   await w.locator('[data-new-estimate]').click();await budgetSaved;
-  const issueEstimate=windows.docs().estimates[0],issueFolder=windows.docs().folders.find(f=>f.id===issueEstimate.folderId);
+  const issueEstimate=windows.docs().estimates.find(e=>e.folderId==='mant-mt'),issueFolder=windows.docs().folders.find(f=>f.id===issueEstimate.folderId);
   await w.locator('[data-budget-back]').click();
   const issueMessage='В Google Документе дважды указан номер позиции 1.1.';
   windows.setBudgetIssues([
