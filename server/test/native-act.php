@@ -19,6 +19,7 @@ function gd_id(string $v):string{if(!preg_match('/^[a-zA-Z0-9_-]{10,200}$/',$v))
 function gd_response(string $url,int $status,string $body):array{if($status<200||$status>=300)fail(502,'Google HTTP '.$status);return json_decode($body,true)?:[];}
 function dc_document(string $id):array{
     $file=$GLOBALS['remote'][$id];
+    ok($file['mimeType']===DC_NATIVE,'Sheets must not use the Docs API');
     return ['documentId'=>$id,'body'=>['content'=>[['paragraph'=>['elements'=>[['textRun'=>['content'=>$file['docContent']]]]]]]]];
 }
 function dc_stamp(array $doc):string{return hash('sha256',json_encode($doc,JSON_FLAGS));}
@@ -78,7 +79,7 @@ $oldId='existing-word-act-01';$remote[$oldId]=[
     'md5Checksum'=>md5('old'),'capabilities'=>['canEdit'=>true],'docContent'=>'old'
 ];
 $state[$key]=$context+['file'=>$oldId,'version'=>'1','checksum'=>md5('old'),'account'=>'synthetic@example.test'];
-$save=fn(string $bytes,object $req=new stdClass())=>gd_upload_native_act($context,$target,$name,$bytes,$mime,$req);
+$save=fn(string $bytes,object $req=new stdClass())=>gd_upload_native($context,$target,$name,$bytes,$mime,$req);
 $first=$save('initial act');
 $id=$first['id'];
 ok($id!==$oldId&&$remote[$oldId]['docContent']==='old','previous Word act kept');
@@ -95,3 +96,25 @@ $copy=$save('newer site version',(object)['resolveConflict'=>(object)($review+['
 ok($copy['id']!==$id&&$remote[$id]['docContent']==='manual Google Docs edit','conflict leaves manually edited Google Docs untouched');
 ok($remote[$copy['id']]['mimeType']===DC_NATIVE,'separate copy is also a native Google Doc');
 echo "PASS native act: Word coexistence, native import, idempotency, same-link update, protected manual edits and copy.\n";
+
+$context['kind']='payment';$context['documentId']='payment-1';
+$name='ПП № 001/26.xls';$mime='application/vnd.ms-excel';
+$key='generated:'.hash('sha256',json_encode([$context,$target],JSON_FLAGS));
+$old='existing-payment-01';
+$remote[$old]=['id'=>$old,'name'=>$name,'parents'=>[$target],'mimeType'=>$mime,'version'=>'1','docContent'=>'old XLS'];
+$state[$key]=$context+['file'=>$old,'version'=>'1','account'=>'synthetic@example.test'];
+$pay=fn(string $bytes,object $req=new stdClass())=>gd_upload_native($context,$target,$name,$bytes,$mime,$req);
+$first=$pay('payment data');$id=$first['id'];
+ok($remote[$old]['docContent']==='old XLS'&&in_array($old,$state[$key]['previousFiles'],true),'legacy XLS preserved');
+ok($remote[$id]['mimeType']==='application/vnd.google-apps.spreadsheet'&&$remote[$id]['name']==='ПП № 001/26','native Sheets import');
+ok($first['webViewLink']==="https://docs.google.com/spreadsheets/d/$id/edit",'Sheets link');
+$writes=$nativeWrites;
+ok($pay('payment data')['unchanged']&&$writes===$nativeWrites,'same payment skipped');
+$second=$pay('changed payment');
+ok($second['id']===$id&&$second['updated']&&$remote[$id]['docContent']==='changed payment','update same sheet');
+$remote[$id]['version']='3';$remote[$id]['docContent']='manual';
+try{$pay('third');throw new Exception('expected conflict');}
+catch(Reply $error){$review=$error->body['conflict'];ok($error->status===409&&!$review['canReplace'],'protect manual edits');}
+$copy=$pay('third',(object)['resolveConflict'=>(object)($review+['action'=>'copy'])]);
+ok($remote[$id]['docContent']==='manual'&&$copy['id']!==$id&&$remote[$copy['id']]['mimeType']===GD_PAYMENT_SHEET,'copy as Sheets');
+echo "PASS native payment orders\n";
