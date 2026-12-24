@@ -1,10 +1,11 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=111';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=112';
+import {normalizeAppendixReferences} from './document-references.js?v=112';
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; hosted file bodies are separate resources,
 // with active/previous version references committed together in /api/docs.
-import * as G from './docgen.js?v=111';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=111';
-import {loadTemplateData,previousTemplateVersion} from './template-storage.js?v=111';
+import * as G from './docgen.js?v=112';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=112';
+import {loadTemplateData,previousTemplateVersion} from './template-storage.js?v=112';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -80,7 +81,7 @@ function counts(list){const m=new Map();for(const t of list)m.set(t,(m.get(t)||0
 export async function editableTemplate(name,buffer){
   if(!EDITABLE_TEMPLATES[name])throw new Error('Неизвестный шаблон.');
   const files=G.unzipStored(buffer||await loadTemplate(name));
-  let document=compactDocumentLayout(normalizeTemplateLayout(dec.decode(files['word/document.xml'])));
+  let document=compactDocumentLayout(normalizeTemplateLayout(normalizeAppendixReferences(dec.decode(files['word/document.xml']))));
   document=document.replace(/<!--items:\d+:start-->([\s\S]*?)<!--items:\d+:end-->/g,(_,row)=>{
     let first=true;row=row.replace(/(<w:t(?:\s[^>]*)?>)([\s\S]*?)(<\/w:t>)/g,(all,a,b,c)=>{if(!first)return all;first=false;return a+'{{#items}}'+b+c;});
     const at=row.lastIndexOf('</w:t>');return row.slice(0,at)+'{{/items}}'+row.slice(at);
@@ -128,7 +129,7 @@ export async function prepareTemplate(name,buffer,baseline){
     const plain=visible(document),keys=tokens(plain);found.push(...keys);
     if(/\{\{|\}\}/.test(plain.replace(/\{\{\w+\}\}/g,'')))throw new Error('Повреждено поле шаблона. Сохраните двойные фигурные скобки и название поля.');
     if(keys.some(k=>!required.has(k)))throw new Error('Неизвестное поле: {{'+keys.find(k=>!required.has(k))+'}}. Используйте поля скачанного шаблона.');
-    const result=serial(document);
+    const result=path==='word/document.xml'?normalizeAppendixReferences(serial(document)):serial(document);
     const markers=[...result.matchAll(/<!--items:[\s\S]*?-->/g)].map(m=>m[0]);
     if(hasItems&&path==='word/document.xml'){
       if(markers.join('')!=='<!--items:0:start--><!--items:0:end-->')throw new Error('В шаблоне должна быть одна строка для повторения позиций.');

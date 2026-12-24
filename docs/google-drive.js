@@ -1,5 +1,5 @@
-import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=111';
-import {safeFilename} from './document-library.js?v=111';
+import {apiUrl,hosted,rememberDriveBindings} from './workspace-store.js?v=112';
+import {safeFilename} from './document-library.js?v=112';
 // Server-owned Google connection; secrets and OAuth tokens never reach this module.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let generatedFiles=[];

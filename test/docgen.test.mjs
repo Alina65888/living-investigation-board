@@ -331,7 +331,7 @@ test('NPD uses the new separate act, explicit title break and conditional paymen
     assert.doesNotMatch(doc,/Гражданин|Гражданка|27\.11\.2028/);
     assert.match(doc,/27\.11\.2018/);
     if(paid)assert.match(doc,/Оплачена Заказчиком в полном объеме/);
-    else{assert.doesNotMatch(doc,/Оплачена Заказчиком|Обязательства Заказчика .* выполнены/);assert.match(doc,/Договором и Спецификацией/);}
+    else{assert.doesNotMatch(doc,/Оплачена Заказчиком|Обязательства Заказчика .* выполнены/);assert.match(doc,/Договором и соответствующими приложениями \(спецификациями\) к нему/);}
     assert.match(doc,/действующей на основании устава, именуемая/);
   }
   assert.equal(G.templateName('act',d,org),'act','business acts retain their separate layout');
@@ -383,7 +383,7 @@ test('contract and act agree with abbreviated company name and preserve complete
  for(const kind of ['contract','act']){
   const doc=text((await word(kind,deal,buyer,org))['word/document.xml']).replace(/<[^>]+>/g,'');
   assert.match(doc,/в лице исполняющей обязанности директора МАНТ Мамедовой Лейлы Рашид кызы, действующей на основании устава, именуемое/);
-  if(kind==='act')assert.match(doc,/с Приложением № 1 [(]Спецификацией № 1[)]/);
+  if(kind==='act')assert.match(doc,/с Договором и приложениями \(спецификациями\) к нему/);
  }
 });
 test('coordinated service roles are declined in the contract while invoice lines retain the item label',async()=>{
@@ -395,4 +395,67 @@ test('coordinated service roles are declined in the contract while invoice lines
  assert.match(doc,/оказать услугу: руководителя и координатора проекта/);
  const invoice=text((await word('invoice',d,ngo,org))['word/document.xml']);
  assert.ok(invoice.includes(name));
+});
+
+test('contracts and acts refer to the appendices while actual specification numbers and NPD wording stay intact',async()=>{
+ const paragraphs=xml=>[...xml.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)].map(m=>m[0].replace(/<[^>]*>/g,''));
+ const npdPreamble='Самозанятый Смирнова Елена Олеговна, зарегистрированный в качестве налогоплательщика налога на профессиональный доход от 10.01.2022 № 123456, именуемый в дальнейшем «Исполнитель»';
+ for(const executor of [npd,{...npd,kind:'person',snils:'000-000-000 00'},{...npd,kind:'ip',ogrn:'123456789012345'},org]){
+  for(const type of ['npd','person'].includes(executor.kind)?['services']:['services','supply']){
+   const d={...deal,type,period:'с 28 апреля по 20 мая 2026 г.',gphPayment:'act'},before=structuredClone(d);
+   for(const [kind,paid] of [['contract',false],['act',false],['act',true]]){
+    const xml=text((await word(kind,{...d,paid},ngo,executor))['word/document.xml']),p=paragraphs(xml),plain=p.join('\n');
+    const context=`${executor.kind} ${type} ${kind} paid=${paid}`;
+    assert.ok(plain.replace(/\u00a0/g,' ').includes(G.amountWithWords(G.sumItems(d.items)).replace(/\u00a0/g,' ')),context+' preserves the total');
+    assert.doesNotMatch(xml,/\{\{(?:npdActDelivery|npdActPayment|subjectClause|businessSubject|serviceSubject|gphSubject)\}\}/,context);
+    if(kind==='contract'){
+     const subject=p.find(value=>value.startsWith('1.1. '));
+     assert.match(subject,/согласно приложениям \(спецификациям\) к настоящему Договору/,context);
+     assert.doesNotMatch(subject,/Приложение №\s*1|согласно Спецификации/,context);
+     for(const prefix of ['2.1. ','2.2.1. '])assert.match(p.find(value=>value.startsWith(prefix)),/в приложениях \(спецификациях\)/,context+' '+prefix);
+     assert.ok(p.some(value=>/^Приложение № 1\s*$/.test(value)),context+' retains the actual appendix heading');
+     assert.ok(p.some(value=>/^СПЕЦИФИКАЦИЯ № 1\s*$/.test(value)),context+' retains the actual specification heading');
+     assert.ok(plain.includes(deal.items[0].name)&&plain.includes(deal.items[0].description),context+' preserves specification items');
+    }else{
+     const delivery=p.find(value=>value.includes('Обязательства')&&value.includes('выполнены в полном объеме'));
+     assert.match(delivery,/в соответствии с Договором и приложениями \(спецификациями\) к нему/,context);
+     assert.doesNotMatch(delivery,/Приложением №\s*1|Спецификацией №\s*1/,context);
+     if(paid)assert.match(plain,/Оплачена (?:Заказчиком|Покупателем) в полном объеме/,context);
+     else assert.doesNotMatch(plain,/Оплачена (?:Заказчиком|Покупателем) в полном объеме|Обязательства Заказчика .* выполнены/,context);
+     if(executor.kind==='npd'&&!paid)assert.match(plain,/Договором и соответствующими приложениями \(спецификациями\) к нему/,context);
+    }
+    if(executor.kind==='npd'){
+     assert.ok(plain.includes(npdPreamble),context+' preserves the agreed NPD preamble verbatim');
+     const requisites=plain.slice(plain.indexOf('РЕКВИЗИТЫ И ПОДПИСИ СТОРОН'));
+     assert.ok(requisites.includes('Самозанятый Смирнова Елена Олеговна'),context+' preserves the NPD signature title');
+    }
+   }
+   assert.deepEqual(d,before,'generation never changes saved deal fields');
+  }
+ }
+});
+
+test('legacy uploaded references split across Word runs are repaired without rewriting user-entered text',async()=>{
+ const legacy='согласно Спецификации (Приложение № 1 к настоящему договору)';
+ const subject='подготовки текста «'+legacy+'»';
+ const description='Сохранить текст «'+legacy+'» и «Договором и Спецификацией».';
+ const d={...deal,type:'services',subject,period:'с 28 апреля по 20 мая 2026 г.',items:[{...deal.items[0],description}]};
+ const files=G.unzipStored(template('contract',d,npd)),source=text(files['word/document.xml']);
+ const oldClause='<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t xml:space="preserve">1.1. Исполнитель обязуется по заданию Заказчика согласно Специ</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">фикации (Приложение № </w:t></w:r><w:r><w:t xml:space="preserve">1 к настоящему договору) оказать услугу: {{serviceSubject}}, а Заказчик обязуется оплатить данные услуги.</w:t></w:r></w:p>';
+ let replaced=false;
+ files['word/document.xml']=new TextEncoder().encode(source.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g,p=>{
+  if(!p.replace(/<[^>]*>/g,'').startsWith('1.1. '))return p;
+  assert.equal(replaced,false);replaced=true;return oldClause;
+ }));
+ assert.equal(replaced,true);
+ const legacyBuffer=await G.zip(files).arrayBuffer();
+ const output=G.unzipStored(await (await G.contractDocx(d,ngo,npd,legacyBuffer)).arrayBuffer());
+ const xml=text(output['word/document.xml']),plain=xml.replace(/<[^>]*>/g,'');
+ assert.ok(plain.includes('по заданию Заказчика согласно приложениям (спецификациям) к настоящему Договору оказать услугу: '+subject));
+ assert.ok(plain.includes(description),'specification descriptions remain untouched');
+ assert.equal(plain.split(legacy).length-1,2,'only the template reference changes; subject and description retain the original text');
+ assert.ok(xml.includes('<w:rFonts w:ascii="Arial"/>')&&xml.includes('<w:b/>'),'run formatting stays in the user template');
+ assert.ok(plain.includes('а Заказчик обязуется оплатить данные услуги.'),'other custom contract terms stay intact');
+ for(const name of ['word/styles.xml','word/fontTable.xml','word/theme/theme1.xml'])assert.deepEqual(output[name],files[name],name);
+ assert.equal(d.subject,subject);assert.equal(d.items[0].description,description);
 });

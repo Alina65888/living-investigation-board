@@ -1,7 +1,8 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=111';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=112';
+import {normalizeAppendixReferences} from './document-references.js?v=112';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=111';
-import * as G from './docgen.js?v=111';
+import {projectReferenceText} from './document-library.js?v=112';
+import * as G from './docgen.js?v=112';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -91,10 +92,10 @@ function dataFor(deal, customer, executor) {
   const businessPeriod=G.formatServicePeriod(deal.period||'').trim().replace(/^в период\s+/i,'').replace(/ г\.$/,' года');
   const payment = `${t.cust} оплачивает Стоимость по Договору ${t.execDat} путем перечисления денежных средств на расчетный счет ${t.execGen} в размере 100% оплаты ${paymentTerms(deal.type,executor)}.`;
   const subject = deal.type === 'supply'
-    ? `1.1. Поставщик обязуется поставить в течение срока действия Договора Товары по заданию Покупателя согласно Спецификации (Приложение № 1 к настоящему договору): ${deal.subject}${period}, а Покупатель в случае отсутствия мотивированных возражений обязуется принять и оплатить Товар.`
+    ? `1.1. Поставщик обязуется поставить в течение срока действия Договора Товары по заданию Покупателя согласно приложениям (спецификациям) к настоящему Договору: ${deal.subject}${period}, а Покупатель в случае отсутствия мотивированных возражений обязуется принять и оплатить Товар.`
     : deal.type === 'services'
-      ? `1.1. Исполнитель обязуется оказать Услуги в течение срока действия Договора по заданию Заказчика согласно Спецификации (Приложение № 1 к настоящему договору): ${deal.subject}${period}, а Заказчик в случае отсутствия мотивированных возражений обязуется принять и оплатить данную услугу.`
-      : `1.1. ${t.exec} обязуется по заданию Заказчика ${t.verb} ${t.objAcc} согласно Спецификации (Приложение № 1 к настоящему договору): ${deal.subject}${period}, а Заказчик в случае отсутствия мотивированных возражений обязуется принять и оплатить ${t.objAcc}.`;
+      ? `1.1. Исполнитель обязуется оказать Услуги в течение срока действия Договора по заданию Заказчика согласно приложениям (спецификациям) к настоящему Договору: ${deal.subject}${period}, а Заказчик в случае отсутствия мотивированных возражений обязуется принять и оплатить данную услугу.`
+      : `1.1. ${t.exec} обязуется по заданию Заказчика ${t.verb} ${t.objAcc} согласно приложениям (спецификациям) к настоящему Договору: ${deal.subject}${period}, а Заказчик в случае отсутствия мотивированных возражений обязуется принять и оплатить ${t.objAcc}.`;
   return {
     ...partyData(customer, 'customer', t.cust, 'с другой стороны,'),
     ...partyData(executor, 'executor', t.exec, 'с одной стороны, и'),
@@ -129,7 +130,7 @@ function dataFor(deal, customer, executor) {
     actTitle: 'Акт об исполнении обязательств по', actReference: reference, actContractReference: reference,
     actDate: G.longDate(deal.actDate || deal.deadline || deal.date),
     actIntro: 'совместно именуемые «Стороны», составили настоящий акт, в дальнейшем «Акт», о нижеследующем:',
-    actDelivery: `1. Обязательства ${t.execGen} по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1).`,
+    actDelivery: `1. Обязательства ${t.execGen} по ${reference}${period} выполнены в полном объеме в соответствии с Договором и приложениями (спецификациями) к нему.`,
     actPayment: `2. Стоимость ${t.objGen.toLowerCase()} составляет: ${G.amountWithWords(total)} ${executor.kind==='person'&&deal.type==='services'?gphTax(deal):G.vatLine(total, executor)} ${deal.paid ? `Оплачена ${customerBy} в полном объеме.` : 'Оплата производится в соответствии с п. 3.2 Договора.'}`,
     actClaims: '3. Акт подтверждает отсутствие претензий к объему и качеству исполнения и составлен в двух экземплярах, имеющих одинаковую юридическую силу, по одному для каждой из Сторон.',
   };
@@ -194,10 +195,10 @@ function approvedContractData(deal, customer, executor) {
     customerBasis:customer.basis||'устава',customerTax:`${digits(customer.inn)}/ ${digits(customer.kpp)}`,
     serviceSubject:`${G.padDateDays(deal.subject).trim()}${period}`,
     servicePeriod,appendixReference:`№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года').replace(/ (года|г\.)$/, '\u00a0$1')}`,
-    npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Приложением № 1 (Спецификацией № 1);`,
+    npdActDelivery:`Обязательства Исполнителя по ${reference}${period} выполнены в полном объеме в соответствии с Договором и приложениями (спецификациями) к нему;`,
     npdActPayment:deal.paid
       ? `Обязательства Заказчика по ${reference}${period} выполнены в полном объеме, оплата составила: ${amount} ${tax} Оплачена Заказчиком в полном объеме;`
-      : `Стоимость услуг по ${reference} составляет: ${amount} ${tax} Оплата производится в порядке, установленном Договором и Спецификацией;`,
+      : `Стоимость услуг по ${reference} составляет: ${amount} ${tax} Оплата производится в порядке, установленном Договором и соответствующими приложениями (спецификациями) к нему;`,
   };
 }
 
@@ -220,7 +221,7 @@ async function generate(kind, deal, customer, executor, buffer) {
     if (!/^word\/(document|header\d+|footer\d+)\.xml$/.test(name)) continue;
     // Fill scalar fields first so user-entered {{braces}} are never evaluated as placeholders.
     let text = decode.decode(files[name]);
-    if(name==='word/document.xml'&&(kind==='contract'||kind==='act'))text=normalizeTemplateLayout(text);
+    if(name==='word/document.xml'&&(kind==='contract'||kind==='act'))text=normalizeTemplateLayout(normalizeAppendixReferences(text));
     if(!text.includes('{{')&&!text.includes('<!--items:')&&!(name==='word/document.xml'&&(kind==='contract'||kind==='act')))continue;
     const itemRows = [];
     text = text.replace(/<!--items:\d+:start-->[\s\S]*?<!--items:\d+:end-->/g, row => {
