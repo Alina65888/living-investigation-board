@@ -1,6 +1,6 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=112';
-import {dealYear} from './document-library.js?v=112';
+import * as G from './docgen.js?v=113';
+import {dealYear} from './document-library.js?v=113';
 // The currently approved subsidy form. Grant sections are unchanged.
 export const SUBSIDY_13_SECTIONS=[
  'Оплата труда штатных сотрудников',
@@ -99,6 +99,10 @@ export function budgetItemLinks(e,deals){
  const links=new Map();
  for(const d of projectDeals(e,deals))for(const item of d.items||[])if(item.estimateId===e.id&&item.estimateItemId){if(!links.has(item.estimateItemId))links.set(item.estimateItemId,[]);if(!links.get(item.estimateItemId).some(x=>x.id===d.id))links.get(item.estimateItemId).push(d);}
  return links;
+}
+export function budgetItemContractTotal(e,itemId,deals){
+ const items=projectDeals(e,deals).flatMap(d=>(d.items||[]).filter(item=>item.estimateId===e.id&&item.estimateItemId===itemId));
+ return G.sumItems(items);
 }
 export function itemsForDeal(e,ids){
  const selected=(e.items||[]).filter(i=>ids.includes(i.id));

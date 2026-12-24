@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {budgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks,BUDGET_FORMATS,budgetFormat,subsidyUpgradeAvailable,remapBudgetFormat} from '../docs/project-budget.js';
+import {budgetGroups,budgetIssues,itemsForDeal,refreshEstimateItems,registryRows,budgetItemLinks,budgetItemContractTotal,BUDGET_FORMATS,budgetFormat,subsidyUpgradeAvailable,remapBudgetFormat} from '../docs/project-budget.js';
 import {projectCode,fillProjectCodes,projectDocumentFilename} from '../docs/document-library.js';
 import {estimateDocx,registryDocx} from '../docs/project-docx.js';
 import {unzipStored} from '../docs/docgen.js';
@@ -19,6 +19,31 @@ test('selected budget positions are copied and refresh is explicit, retaining ma
  d.items.push({id:'manual',name:'Дополнение',qty:1,price:1});d.items=refreshEstimateItems(d,e);
  assert.equal(d.items[0].price,100);assert.equal(d.items[1].id,'manual');assert.equal(budgetItemLinks(e,[d]).get('i').length,1);
  assert.throws(()=>itemsForDeal(e,[]));
+});
+test('one budget position can supply independent contracts for several executors without dividing or changing the estimate',()=>{
+ const e=estimate();Object.assign(e.items[0],{unit:'услуга',qty:2,price:10000});
+ const before=structuredClone(e),first=itemsForDeal(e,['i','i']),second=itemsForDeal(e,['i']);
+ assert.equal(first.length,1,'selecting the same source twice never duplicates it inside one new contract');
+ assert.notEqual(first[0].id,second[0].id);
+ assert.notStrictEqual(first[0].estimateDefaults,second[0].estimateDefaults);
+ for(const item of [first[0],second[0]]){assert.equal(item.qty,2);assert.equal(item.price,10000);assert.equal(item.estimateId,e.id);assert.equal(item.estimateItemId,'i');}
+ Object.assign(first[0],{qty:1,price:9000});Object.assign(second[0],{qty:1,price:11000});
+ assert.equal(first[0].price,9000);assert.deepEqual(e,before,'each contract has its own quantities and prices');
+ const contracts=[{...deal(),items:first},{...deal(),id:'second',number:'2/ЖМ',executorId:'o',items:second}];
+ assert.deepEqual(budgetItemLinks(e,contracts).get('i').map(d=>d.id),['d','second']);
+ assert.equal(budgetItemContractTotal(e,'i',contracts),20000);
+ assert.equal(registryRows(e,contracts,parties).reduce((sum,row)=>sum+row.total,0),20000,'the register counts the actual amount of each contract once');
+});
+test('contract totals for a budget row include all matching lines but exclude other rows, estimates and project scopes',()=>{
+ const e=estimate(),base=deal(),item=base.items[0];
+ const first={...base,items:[{...item,id:'part-a',qty:1,price:6000},{...item,id:'part-b',qty:1,price:4000},{...item,id:'other-row',estimateItemId:'other',qty:1,price:9000},{...item,id:'other-estimate',estimateId:'another',qty:1,price:7000}]};
+ const second={...base,id:'second',executorId:'o',items:[{...item,id:'second-line',qty:1,price:10000}]};
+ const contracts=[first,second,{...second,id:'wrong-folder',folderId:'other'},{...second,id:'wrong-year',date:'2025-03-01'},{...second,id:'wrong-customer',customerId:'other'}],before=structuredClone(contracts);
+ assert.equal(budgetItemContractTotal(e,'i',contracts),20000);
+ assert.equal(budgetItemContractTotal(e,'other',contracts),9000);
+ assert.equal(budgetItemContractTotal(e,'missing',contracts),0);
+ assert.deepEqual(budgetItemLinks(e,contracts).get('i').map(d=>d.id),['d','second'],'several lines of one contract create only one link');
+ assert.deepEqual(contracts,before,'displaying allocation never changes a contract');
 });
 test('registry is scoped to folder, year and customer, keeps separate numbers and counts each deal once',()=>{
  const e=estimate(),d=deal(),business={...d,id:'b',executorId:'o',invoiceNumber:'02/26',invoiceDate:'2026-02-28'};

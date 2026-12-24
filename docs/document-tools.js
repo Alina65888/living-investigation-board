@@ -1,8 +1,8 @@
-import * as G from './docgen.js?v=112';
-import {paymentIssues} from './payment-orders.js?v=112';
-import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=112';
-import {safeFilename,shortCounterpartyName} from './document-library.js?v=112';
-import {documentSyncStatus,contractSyncMessage,contractCount} from './document-sync.js?v=112';
+import * as G from './docgen.js?v=113';
+import {paymentIssues} from './payment-orders.js?v=113';
+import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=113';
+import {safeFilename,shortCounterpartyName} from './document-library.js?v=113';
+import {documentSyncStatus,contractSyncMessage,contractCount} from './document-sync.js?v=113';
 export {documentSyncStatus,contractSyncMessage};
 
 // Document tools operate on an explicit snapshot. The caller owns persistence,

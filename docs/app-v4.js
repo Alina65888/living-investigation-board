@@ -1,18 +1,18 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=112';
-import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=112';
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=112';
-import {bindDraft,draftKey} from './drafts.js?v=112';
-import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=112';
-import {createWorkflow} from './task-workflow.js?v=112';
-import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=112';
-import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=112';
-import {createTeamUI} from './team-ui.js?v=112'
-import {authGate,openAccount} from './auth-ui.js?v=112'
-import {createDocumentsUI} from './documents.js?v=112';
-import {openBackupManager} from './backup-ui.js?v=112';
-import {HQView} from './hq.js?v=112'
-import {LINKS} from './corkboard.js?v=112';
-import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=112';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=113';
+import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=113';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=113';
+import {bindDraft,draftKey} from './drafts.js?v=113';
+import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=113';
+import {createWorkflow} from './task-workflow.js?v=113';
+import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=113';
+import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=113';
+import {createTeamUI} from './team-ui.js?v=113'
+import {authGate,openAccount} from './auth-ui.js?v=113'
+import {createDocumentsUI} from './documents.js?v=113';
+import {openBackupManager} from './backup-ui.js?v=113';
+import {HQView} from './hq.js?v=113'
+import {LINKS} from './corkboard.js?v=113';
+import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=113';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
 const STATUS=[['planned','Запланирована'],['doing','В работе'],['blocked','Заблокирована'],['approval','На проверке'],['done','Готово']];
