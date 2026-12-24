@@ -1,23 +1,23 @@
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=112';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=112';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=112';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=113';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=113';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=113';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=112';
-import * as G from './docgen.js?v=112';
-import * as PP from './payment-orders.js?v=112';
-import * as PR from './payment-records.js?v=112';
-import * as DT from './document-tools.js?v=112';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=112';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=112';
-import {buildDocumentPreview} from './document-preview.js?v=112';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=112';
-import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=112';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=112';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=113';
+import * as G from './docgen.js?v=113';
+import * as PP from './payment-orders.js?v=113';
+import * as PR from './payment-records.js?v=113';
+import * as DT from './document-tools.js?v=113';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=113';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=113';
+import {buildDocumentPreview} from './document-preview.js?v=113';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=113';
+import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=113';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=113';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=112';
-import {seedPearlBudget} from './pearl-budget.js?v=112';
-import {renderProjectBudget} from './project-budget-ui.js?v=112';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=112';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=113';
+import {seedPearlBudget} from './pearl-budget.js?v=113';
+import {renderProjectBudget} from './project-budget-ui.js?v=113';
+import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=113';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);

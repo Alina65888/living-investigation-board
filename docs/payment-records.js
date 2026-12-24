@@ -1,6 +1,6 @@
-import {sumItems} from './docgen.js?v=112';
-import {paymentBasis,paymentVariant} from './payment-orders.js?v=112';
-import {projectDocumentYear,resolvedProject} from './project-cards.js?v=112';
+import {sumItems} from './docgen.js?v=113';
+import {paymentBasis,paymentVariant} from './payment-orders.js?v=113';
+import {projectDocumentYear,resolvedProject} from './project-cards.js?v=113';
 
 // A payment is a separate document. Its amount and source details must not follow
 // subsequent edits to the contract or counterparty silently.

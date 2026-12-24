@@ -1,9 +1,9 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=112';
-import {api,apiUrl,auth,hosted} from './workspace-store.js?v=112';
-import {signatureLayoutDialog} from './letter-signature-ui.js?v=112';
-import {authGate} from './auth-ui.js?v=112';
-import {recipientImportDialog} from './letter-recipient-ui.js?v=112';
-import {nameLines,MAX_RECIPIENTS,checkNames} from './letter-recipients.js?v=112';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=113';
+import {api,apiUrl,auth,hosted} from './workspace-store.js?v=113';
+import {signatureLayoutDialog} from './letter-signature-ui.js?v=113';
+import {authGate} from './auth-ui.js?v=113';
+import {recipientImportDialog} from './letter-recipient-ui.js?v=113';
+import {nameLines,MAX_RECIPIENTS,checkNames} from './letter-recipients.js?v=113';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const root=document.querySelector('#app'),labels={draft:'Черновик',pending:'На согласовании',returned:'Нужны правки',approved:'Подписано'};
 let templates=[],letters=[],me=null,current=null,dirty=false,previewTimer,previewGeneration=0,tab='letters',signature=null,working=false,reviewLetterId=null;

@@ -19,9 +19,9 @@ if(shotDir)await mkdir(shotDir,{recursive:true});
 const team=[{name:'Руководитель Тест',email:'boss@example.test',role:'admin',active:true},{name:'Анна Тест',email:'anna@example.test',role:'member',active:true}];
 const date=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Moscow'});
 function fixture(){const task=(id,title,extra={})=>({id,title,projectId:'p1',stageId:'s1',status:'doing',dueDate:date,assignee:team[1].name,lead:team[1].name,assigneeEmail:team[1].email,assigneeEmails:[team[1].email],checklist:[],progress:30,priority:'medium',...extra});return {organizations:[{id:'o1',name:'Тестовое пространство'}],projects:[{id:'p1',orgId:'o1',name:'Форум',owner:team[0].name},{id:'p2',orgId:'o1',name:'Выставка'}],stages:[{id:'s1',projectId:'p1',name:'Подготовка',order:1}],tasks:[task('simple','Позвонить на площадку'),task('review','Подготовить договор',{requiresReview:true}),task('approval','Проверить программу',{status:'approval',requiresReview:true,result:{text:'Программа подготовлена',url:'https://example.test/result',fileIds:[]}}),task('inbox','Распределить поручение',{projectId:'',assignee:'',assigneeEmail:'',assigneeEmails:[]}),task('later','Дальняя задача',{dueDate:'2099-01-01'})],relations:[],events:[],milestones:[],meta:{demo:false}};}
-async function setup(role='admin',width=1440){
+async function setup(role='admin',width=1440,extraParties=[]){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
-  let data=fixture(),revision=1,docs={parties:[{id:'own',own:true,kind:'org',name:'Тестовая организация',signer:'Тестов Иван Иванович',signerPosition:'Председатель'},{id:'exec',kind:'npd',fio:'Иванова Анна Ивановна'}],deals:[],version:1},docRevision=0;
+  let data=fixture(),revision=1,docs={parties:[{id:'own',own:true,kind:'org',name:'Тестовая организация',signer:'Тестов Иван Иванович',signerPosition:'Председатель'},{id:'exec',kind:'npd',fio:'Иванова Анна Ивановна'},...extraParties],deals:[],version:1},docRevision=0;
   const calls=[],errors=[],threads={},files={},problems=[{id:'help',task_id:'review',title:'Нужны реквизиты',detail:'Пришлите реквизиты исполнителя',author:team[1].email,status:'open',response:'Реквизиты будут утром',created_at:new Date().toISOString()}];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
@@ -56,7 +56,7 @@ async function setup(role='admin',width=1440){
   await page.goto(base);await page.locator('#newTask').waitFor();
   return {page,context,calls,errors,data:()=>data,docs:()=>docs};
 }
-async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
+async function waitForSaved(page){await page.waitForFunction(()=>[...document.querySelectorAll('[data-doc-save]')].some(el=>el.textContent==='Сохранено'));}
 
 try{
  const mobile=await setup('admin',390),p=mobile.page;
@@ -134,7 +134,7 @@ try{
  assert.equal(await p.locator('[data-it=name]').inputValue(),'Руководитель проекта');assert.equal(await p.locator('[data-it=description]').inputValue(),'Координация работы команды и исполнителей');assert.equal(await p.locator('[data-it=qty]').inputValue(),'2');
  await p.locator('[data-f=number]').fill('1/ЖМ');await p.locator('[data-f=date]').fill('2026-03-01');
  await p.locator('[data-source-estimate]').click();
- assert.equal(await p.locator('[data-budget-select]').isDisabled(),true);
+ assert.equal(await p.locator('[data-budget-select]').isDisabled(),false,'a linked position remains available for another contract');
  await p.locator('[data-budget-it=price]').fill('12000');
  await p.locator('[data-budget-deal]').click();await p.locator('[data-step="2"]').click();assert.equal(await p.locator('[data-it=price]').inputValue(),'10000');
  await p.locator('[data-refresh-estimate]').click();assert.equal(await p.locator('[data-it=price]').inputValue(),'12000');
@@ -193,5 +193,57 @@ try{
  pending=f.waitForEvent('download');await f.locator('[data-budget-download]').click();grantDownload=await pending;const current=await readFile(await grantDownload.path()),currentXml=new TextDecoder().decode(unzipStored(current.buffer.slice(current.byteOffset,current.byteOffset+current.byteLength))['word/document.xml']);assert.equal(flow.docs().estimates.find(e=>e.folderId==='mant-national').externalCustomer,'Новый фонд');assert.match(currentXml,/Оказание услуг по обновленному проекту/);assert.doesNotMatch(currentXml,/Оказание услуг по организации межвузовского фестиваля «Тест»/);
  if(shotDir)await grantDownload.saveAs(resolve(shotDir,'updated-grant.docx'));
  assert.deepEqual(flow.errors,[]);await flow.context.close();console.log('PASS project card, grant form and cofinancing, signature setting, date/subject defaults, sequential copies and reload');
+
+ const multi=await setup('admin',390,[{id:'exec2',kind:'npd',fio:'Петров Петр Петрович'},{id:'exec3',kind:'npd',fio:'Сидорова Мария Ивановна'}]),m=multi.page;
+ await m.locator('[data-view="docs"]').click();await m.locator('[data-folder="mant-mt"]').click();await m.locator('[data-new-estimate]').click();
+ await m.locator('[data-budget-field=year]').fill('2026');await m.locator('[data-budget-field=customerId]').selectOption('own');
+ await m.locator('[data-budget-add]').click();await m.locator('[data-budget-it=name]').fill('Администратор проекта');await m.locator('[data-budget-it=description]').fill('Работа двух специалистов по одной услуге');
+ await m.locator('[data-budget-it=unit]').fill('услуга');await m.locator('[data-budget-it=qty]').fill('2');await m.locator('[data-budget-it=price]').fill('10000');await waitForSaved(m);
+ const source=multi.docs().estimates.find(e=>e.folderId==='mant-mt'&&String(e.year)==='2026'),originalItems=structuredClone(source.items);
+ const currentId=()=>new URLSearchParams(new URL(m.url()).hash.slice(1)).get('deal');
+ await m.locator('[data-budget-select]').check();await m.locator('[data-budget-create]').click();await m.locator('[data-f=executorId]').selectOption('exec');await m.locator('[data-step="2"]').click();
+ const firstId=currentId(),firstNumber=await m.locator('[data-f=number]').inputValue();assert.ok(firstId&&firstNumber);
+ assert.equal(await m.locator('[data-it=qty]').inputValue(),'2');await m.locator('[data-it=qty]').fill('1');await waitForSaved(m);
+ const firstItems=structuredClone(multi.docs().deals.find(d=>d.id===firstId).items);
+ await m.locator('[data-source-estimate]').click();
+ assert.equal(await m.locator('[data-budget-select]').isDisabled(),false);
+ assert.match(await m.locator('[data-budget-allocation]').textContent(),/в договорах: 10.000,00 ₽\. Остаток: 10.000,00 ₽/);
+ await m.locator('[data-budget-select]').check();await m.locator('[data-budget-create]').click();
+ assert.equal(await m.locator('[data-f=executorId]').inputValue(),'','a second contract asks for its own executor');
+ await m.locator('[data-f=executorId]').selectOption('exec2');await m.locator('[data-step="2"]').click();
+ const secondId=currentId(),secondNumber=await m.locator('[data-f=number]').inputValue();assert.notEqual(secondId,firstId);assert.notEqual(secondNumber,firstNumber);
+ assert.equal(await m.locator('[data-it=qty]').inputValue(),'2','the source is copied independently instead of silently dividing its quantity');
+ assert.equal(await m.locator('[data-it=price]').inputValue(),'10000');await m.locator('[data-it=qty]').fill('1');await waitForSaved(m);
+ const secondItems=structuredClone(multi.docs().deals.find(d=>d.id===secondId).items);
+ assert.notEqual(firstItems[0].id,secondItems[0].id);assert.deepEqual(multi.docs().deals.find(d=>d.id===firstId).items,firstItems);
+ assert.deepEqual(multi.docs().estimates.find(e=>e.id===source.id).items,originalItems,'creating contracts never rewrites the estimate');
+ await m.locator('[data-source-estimate]').click();await m.reload();await m.locator('[data-budget-select]').waitFor();
+ assert.equal(await m.locator('[data-budget-deal]').count(),2);assert.equal(await m.locator('[data-budget-select]').isDisabled(),false);
+ assert.match(await m.locator('[data-budget-item]').textContent(),/Иванова Анна Ивановна/);assert.match(await m.locator('[data-budget-item]').textContent(),/Петров Петр Петрович/);
+ assert.match(await m.locator('[data-budget-allocation]').textContent(),/в договорах: 20.000,00 ₽\. Остаток: 0,00 ₽/);
+ assert.match(await m.locator('[data-budget-summary]').textContent(),/По договорам\s*20.000,00 ₽/);
+ for(const [id,executor,number] of [[firstId,'exec',firstNumber],[secondId,'exec2',secondNumber]]){
+  await m.locator('[data-budget-deal="'+id+'"]').click();assert.equal(await m.locator('[data-f=executorId]').inputValue(),executor);await m.locator('[data-step="2"]').click();
+  assert.equal(await m.locator('[data-f=number]').inputValue(),number);assert.equal(await m.locator('[data-it=qty]').inputValue(),'1');assert.equal(await m.locator('[data-it=price]').inputValue(),'10000');
+  await m.locator('[data-source-estimate]').click();
+ }
+ await m.locator('[data-budget-view=register]').click();assert.equal(await m.locator('.budget-reg-row').count(),2);
+ const register=await m.locator('[data-budget-content]').textContent();for(const value of [firstNumber,secondNumber,'Иванова Анна Ивановна','Петров Петр Петрович'])assert.ok(register.includes(value),value+' remains separately visible in the register');
+ await m.locator('[data-budget-view=estimate]').click();await m.locator('[data-budget-it=qty]').fill('1');
+ assert.match(await m.locator('[data-budget-allocation]').textContent(),/Превышение: 10.000,00 ₽/,'allocation updates as the estimate quantity changes');
+ assert.equal(await m.locator('[data-budget-allocation]').evaluate(el=>el.classList.contains('docs-warn')),true);
+ await m.locator('[data-budget-it=qty]').fill('2');assert.match(await m.locator('[data-budget-allocation]').textContent(),/Остаток: 0,00 ₽/);
+ assert.equal(await m.locator('[data-budget-allocation]').evaluate(el=>el.classList.contains('docs-warn')),false);
+ await m.locator('[data-budget-it=qty]').fill('1');await waitForSaved(m);const sourceBeforeThird=structuredClone(multi.docs().estimates.find(e=>e.id===source.id).items);
+ await m.locator('[data-budget-select]').check();assert.equal(await m.locator('[data-budget-create]').isDisabled(),false,'an actual excess is a warning, not a ban on another executor');
+ await m.locator('[data-budget-create]').click();await m.locator('[data-f=executorId]').selectOption('exec3');await waitForSaved(m);
+ const thirdId=currentId();assert.ok(thirdId&&thirdId!==firstId&&thirdId!==secondId);assert.equal(multi.docs().deals.length,3);
+ assert.deepEqual(multi.docs().deals.find(d=>d.id===firstId).items,firstItems);assert.deepEqual(multi.docs().deals.find(d=>d.id===secondId).items,secondItems);
+ assert.deepEqual(multi.docs().estimates.find(e=>e.id===source.id).items,sourceBeforeThird);
+ await m.locator('[data-source-estimate]').click();assert.equal(await m.locator('[data-budget-deal]').count(),3);assert.equal(await m.locator('[data-budget-select]').isDisabled(),false);
+ assert.match(await m.locator('[data-budget-allocation]').textContent(),/в договорах: 30.000,00 ₽\. Превышение: 20.000,00 ₽/);
+ assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'multiple contract links fit the mobile estimate');
+ if(shotDir)await m.screenshot({path:resolve(shotDir,'multiple-contracts-mobile.png'),fullPage:true});
+ assert.deepEqual(multi.errors,[]);await multi.context.close();console.log('PASS multiple executors per estimate item: independent contracts, persisted amounts, links, register and non-blocking excess');
 
 }finally{await browser.close();await new Promise(r=>server.close(r));}
