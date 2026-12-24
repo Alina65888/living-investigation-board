@@ -1,6 +1,6 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=111';
-import {dealYear} from './document-library.js?v=111';
+import * as G from './docgen.js?v=112';
+import {dealYear} from './document-library.js?v=112';
 // The currently approved subsidy form. Grant sections are unchanged.
 export const SUBSIDY_13_SECTIONS=[
  'Оплата труда штатных сотрудников',
