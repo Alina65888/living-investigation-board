@@ -90,9 +90,15 @@ try{
  await p.locator('[data-budget-it=qty]').fill('3');assert.match(await p.locator('[data-budget-grand-total]').textContent(),/30\s000/);
  const dl=p.waitForEvent('download');await p.locator('[data-budget-download]').click();const downloaded=await dl;assert.equal(await downloaded.failure(),null);
  if(shotDir){await p.locator('.budget-table-scroll').evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});await p.locator('.budget-table-scroll').scrollIntoViewIfNeeded();await p.screenshot({path:resolve(shotDir,'budget-table-mobile.png')});await p.setViewportSize({width:1440,height:1000});await p.locator('.budget-table-panel').scrollIntoViewIfNeeded();await p.screenshot({path:resolve(shotDir,'budget-table-desktop.png')});}
- await p.locator('[data-budget-select]').check();await p.locator('[data-budget-create]').click();await p.locator('[data-source-estimate]').click();
+ await p.locator('[data-budget-select]').check();await p.locator('[data-budget-create]').click();
+ await p.locator('[data-source-estimate]').waitFor();
+ const linkedDealId=mobile.docs().deals[0].id;
+ await p.locator('[data-source-estimate]').click();
  await p.locator('[data-budget-file]').setInputFiles({name:'Еще смета.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:word});await p.locator('[data-import-apply]').click();
- assert.equal(await p.locator('[data-budget-item]').count(),2);assert.equal(await p.locator('[data-budget-select]:disabled').count(),1);await p.waitForFunction(()=>document.querySelector('[data-doc-save]')?.textContent==='Сохранено');
+ assert.equal(await p.locator('[data-budget-item]').count(),2);
+ assert.equal(await p.locator('[data-budget-select]:enabled').count(),2,'import keeps both new and already linked positions available');
+ assert.equal(await p.locator('[data-budget-deal="'+linkedDealId+'"]').count(),1,'the existing contract remains linked only to its original source row');
+ await p.waitForFunction(()=>document.querySelector('[data-doc-save]')?.textContent==='Сохранено');
  await p.locator('[data-budget-view=register]').click();await p.locator('[data-budget-view=estimate]').click();await p.reload();await p.locator('[data-budget-item]').first().waitFor();assert.equal(await p.locator('[data-budget-item]').count(),2);assert.equal(mobile.docs().deals[0].items[0].qty,3);assert.deepEqual(mobile.errors,[]);
  // The section and remove controls are directly accessible in cards and in the full table.
  const row=p.locator('[data-budget-item]').last(),id=await row.getAttribute('data-budget-item');
@@ -124,6 +130,7 @@ try{
  p.once('dialog',d=>d.accept());
  await moved.locator('[data-budget-remove]').click();
  assert.equal(await p.locator('[data-budget-item]').count(),1);
- assert.equal(await p.locator('[data-budget-select]:disabled').count(),1);
+ assert.equal(await p.locator('[data-budget-select]:enabled').count(),1,'the remaining linked row can still supply another contract');
+ assert.equal(await p.locator('[data-budget-deal="'+linkedDealId+'"]').count(),1);
  console.log('PASS Word import: compressed DOCX, preview/cancel, values, mobile table, export, append, existing contract and reload');await mobile.context.close();
 }finally{await browser.close();await new Promise(r=>server.close(r));}
