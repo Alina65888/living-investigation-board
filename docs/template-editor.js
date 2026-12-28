@@ -1,11 +1,11 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=114';
-import {normalizeAppendixReferences} from './document-references.js?v=114';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=115';
+import {normalizeAppendixReferences} from './document-references.js?v=115';
 // Local Word editing for approved NPD and business templates. No document contents
 // are sent to a third-party service; hosted file bodies are separate resources,
 // with active/previous version references committed together in /api/docs.
-import * as G from './docgen.js?v=114';
-import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=114';
-import {loadTemplateData,previousTemplateVersion} from './template-storage.js?v=114';
+import * as G from './docgen.js?v=115';
+import {loadTemplate,templateName,contractAvailability} from './docx-templates.js?v=115';
+import {loadTemplateData,previousTemplateVersion} from './template-storage.js?v=115';
 
 const enc=new TextEncoder(),dec=new TextDecoder();
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';

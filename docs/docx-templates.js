@@ -1,8 +1,8 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=114';
-import {normalizeAppendixReferences} from './document-references.js?v=114';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=115';
+import {normalizeAppendixReferences} from './document-references.js?v=115';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=114';
-import * as G from './docgen.js?v=114';
+import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=115';
+import * as G from './docgen.js?v=115';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -217,11 +217,11 @@ async function generate(kind, deal, customer, executor, buffer) {
   const files = G.unzipStored(buffer || await loadTemplate(templateName(kind, deal, executor)));
   if (!files['word/document.xml']) throw new Error('В шаблоне отсутствует документ Word');
   const values = kind==='contract'&&executor.kind==='person'?gphData(deal,customer,executor):['contract','act'].includes(kind)&&executor.kind==='npd'&&deal.type==='services'?approvedContractData(deal,customer,executor):dataFor(deal, customer, executor);
-  // The MANT service contract uses the same title in both signature blocks.
+  // MANT uses lower case in the preamble and title case in both signature blocks.
   // Format the generated fields only, preserving the shared party card and acts.
   if (kind === 'contract' && executor.kind === 'npd' && deal.type === 'services' &&
       shortCounterpartyName(customer) === 'МАНТ' && /^председатель\s+совета$/iu.test(values.customerPosition.trim())) {
-    values.customerPosition = values.customerPosition.toLowerCase();
+    values.customerPosition = 'Председатель Совета';
     values.customerPreambleTail = values.customerPreambleTail.replace(
       /^,\s*в лице\s+председателя\s+совета(?=\s)/iu, title => title.toLowerCase());
   }
