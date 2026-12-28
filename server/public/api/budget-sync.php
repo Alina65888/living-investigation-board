@@ -82,6 +82,18 @@ function bs_apply(object $est,array $next,array $sections): void {
     }
     $est->items=$items;
 }
+// Only rows without deal references or site-specific defaults can be replaced
+// by a split in the source. Check every deal, including other years and folders.
+function bs_unlinked(object $docs,object $est): array {
+    $free=[];
+    foreach ($est->items as $i) {
+        if (empty($i->contractName) && empty($i->paymentName) && empty($i->cofinancing)) $free[$i->id]=true;
+    }
+    foreach ($docs->deals??[] as $deal) foreach ($deal->items??[] as $line) {
+        if (isset($line->estimateItemId)) unset($free[$line->estimateItemId]);
+    }
+    return $free;
+}
 function bs_channel(array &$link): void {
     if (($link['expires']??0)>time()+6*3600) return;
     $id=uid(); $token=bin2hex(random_bytes(32));
@@ -102,7 +114,7 @@ function bs_sync(string $key): void {
         bs_source($l);
         $doc=bs_docs_api($l['file']); $table=bt_parse($doc);
         foreach ($l['base'] as &$b) { $b['value']['qty']=(float)$b['value']['qty']; $b['value']['price']=(float)$b['value']['price']; } unset($b);
-        [$next,$ops]=bt_plan($table,$l['base'],bs_local($est,$l['base']));
+        [$next,$ops]=bt_plan($table,$l['base'],bs_local($est,$l['base']),bs_unlinked($docs,$est));
         if (!$next) fail(422,'В связанной смете должна остаться хотя бы одна позиция.');
         $before=json_encode($est,JSON_FLAGS);
         bs_apply($est,$next,array_keys($table['sections']));
@@ -139,11 +151,16 @@ function bs_link(object $b,bool $preview=false): array {
     $file=bs_source($l); $table=bt_parse(bs_docs_api($src)); bt_initial_check($table);
     if ($preview) return ['title'=>$file['name'],'rows'=>count($table['items']),'total'=>bt_totals(array_column($table['items'],'value'))['grand']/100];
     $next=[]; $existing=[];
-    foreach ($est->items as $item) $existing[bt_key($item->name)][]=$item->id;
+    foreach ($est->items as $item) {
+        $existing[$item->id]=['num'=>'','value'=>[
+            'name'=>(string)($item->name??''),'description'=>(string)($item->description??''),
+            'section'=>$est->driveSections[$item->section??-1]??'','unit'=>(string)($item->unit??''),
+            'qty'=>$item->qty??0,'price'=>$item->price??0,
+        ]];
+    }
+    $matched=bt_named_pairs($existing,$table['items']);
     foreach ($table['items'] as $num=>$r) {
-        $n=bt_key($r['value']['name']);
-        if (count($existing[$n]??[])>1) fail(409,'Несколько старых строк с одним названием. Выберите отдельную смету.');
-        $id=$existing[$n][0]??uid(); unset($existing[$n]);
+        $id=$matched[$num]??uid();
         $next[$id]=['num'=>$num,'value'=>$r['value']];
     }
     // The first import never writes to Google. Old deals retain all their original lines and amounts.

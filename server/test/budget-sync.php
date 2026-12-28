@@ -154,3 +154,81 @@ catch(HttpError $e){
     expect_sync(str_contains($e->getMessage(),'Пересмотрите нумерацию позиций и итоги сметы. Автоматический обмен этой сметы приостановлен.'),'duplicate diagnostic explains the required review');
 }
 echo "PASS reviewable budget diagnostics preserve positions and reject unknown failures.\n";
+
+// All amounts and role names below are synthetic. A number vacated by one row
+// can immediately be taken by another one with the same title.
+function sync_fixtures(array $rows): array {
+    $table=bt_parse(fixture(array_merge(
+        [['№','Наименование','Ед. изм.','Кол.','Цена','Сумма'],['1. Работа']],
+        $rows, [['','ИТОГО','','','','0'],['Общий ИТОГ','','','','','0']]
+    )));
+    $sum=bt_money(bt_totals(array_column($table['items'],'value'))['grand']);
+    foreach ($table['totals'] as &$cell) $cell['text']=$sum;
+    unset($cell);
+    bt_initial_check($table);
+    return $table;
+}
+$input=sync_fixtures([
+    ['1.2',"Эксперт.\nРисунок.\nДве смены.",'услуга','1','80','80'],
+    ['1.3',"Эксперт.\nКерамика",'услуга','1','90','90'],
+    ['1.5',"Эксперт.\nТекстиль",'услуга','1','80','80'],
+    ['1.6',"Секретарь.\nОрганизация",'услуга','3','10','30'],
+]);
+$prior=[]; $onSite=[];
+foreach ($input['items'] as $n=>$row) {
+    $id='ref-'.$n; $prior[$id]=['num'=>$n,'value'=>$row['value']]; $onSite[$id]=$row['value'];
+}
+$revised=sync_fixtures([
+    ['1.1',"Эксперт\nТекстиль",'услуга','1','80','80'],
+    ['1.2',"Эксперт\nКерамика.",'услуга','1','95','95'],
+    ['1.3',"Эксперт.\nРисунок.  Две смены",'услуга','1','80','80'],
+    ['1.4',"Эксперт.\nГрафика",'услуга','1','75','75'],
+    ['1.5',"Секретарь.\nОрганизация",'услуга','3','10','30'],
+]);
+[$taken,$writes]=bt_plan($revised,$prior,$onSite);
+expect_sync(!$writes && count($taken)===5 && array_column($taken,'num')===array_keys($revised['items']),'preserve source order and insert new namesake only once');
+expect_sync(array_keys($taken)[0]==='ref-1.5' && array_keys($taken)[1]==='ref-1.3' && array_keys($taken)[2]==='ref-1.2','description wins over both old row number and shared amount');
+expect_sync($taken['ref-1.3']['value']['price']===95.0 && $taken['ref-1.6']['value']['qty']===3.0,'changed price, unchanged multi-executor quantity');
+$again=(object)['items'=>[(object)['id'=>'ref-1.5','paymentName'=>'custom']]];
+bs_apply($again,$taken,['Работа']);
+expect_sync($again->items[0]->paymentName==='custom','saved settings remain on the right item');
+expect_sync(bt_plan($revised,$taken,bs_local($again,$taken))===[$taken,[]],'polling again causes no edits');
+$initial=$prior;
+foreach ($initial as &$old) { $old['num']=''; $old['value']['section']=''; }
+unset($old);
+$imported=bt_named_pairs($initial,$revised['items']);
+expect_sync($imported['1.1']==='ref-1.5' && $imported['1.3']==='ref-1.2' && !isset($imported['1.4']),'first link does not rely on original numbers');
+$single=['ref-1.2'=>$prior['ref-1.2']];
+expect_sync(bt_named_pairs($single,$revised['items'])===['1.3'=>'ref-1.2'],'a new duplicate inserted earlier cannot steal an existing ID');
+
+$same=sync_fixtures([['1.1','Материал','шт.','2','30','60'],['1.2','Материал','шт.','2','30','60']]);
+$val=$same['items']['1.1']['value'];
+$twins=['left'=>['num'=>'1.1','value'=>$val],'right'=>['num'=>'1.2','value'=>$val]];
+expect_sync(bt_plan($same,$twins,['left'=>$val,'right'=>$val])===[$twins,[]],'identical copies at unchanged numbers can be read');
+$shift=sync_fixtures([['1.2','Материал','шт.','2','30','60'],['1.3','Материал','шт.','2','30','60']]);
+try { bt_plan($shift,$twins,['left'=>$val,'right'=>$val]); throw new RuntimeException('ambiguous renumbering was accepted'); }
+catch (HttpError $e) {
+    expect_sync($e->status===409 && str_contains($e->getMessage(),'1.2, 1.3') && str_contains($e->getMessage(),'1.1, 1.2') && bs_tick_reason($e)==='data_conflict','ambiguous groups show both sets of numbers and keep the alert');
+}
+$distinct=$twins; $distinct['right']['value']['qty']=4.0;
+$different=sync_fixtures([['1.5','Материал','шт.','4','30','120'],['1.6','Материал','шт.','2','30','60']]);
+expect_sync(bt_identify($different,$distinct,[])===['1.5'=>'right','1.6'=>'left'],'compare quantity and unit price for otherwise identical lines');
+
+$batch=['batch'=>['num'=>'1.1','value'=>$val]];
+$costs=['batch'=>$val];
+$split=sync_fixtures([['1.1',"Носитель\nМалый",'шт.','7','12','84'],['1.2',"Носитель\nБольшой",'шт.','1','22','22']]);
+$source=(object)['items'=>[(object)['id'=>'batch']]];
+$unlinked=bs_unlinked((object)[],$source);
+[$replacements,$writes]=bt_plan($split,$batch,$costs,$unlinked);
+expect_sync(!$writes && !isset($replacements['batch']) && count($replacements)===2 && bt_totals(array_column($replacements,'value'))['grand']===10600,'replace an unallocated lot, do not carry its cost forward');
+$contracts=(object)['deals'=>[(object)['items'=>[(object)['estimateItemId'=>'batch']]]]];
+conflict(fn()=>bt_plan($split,$batch,$costs,bs_unlinked($contracts,$source)));
+$movedBatch=$batch;
+$movedBatch['batch']['num']='1.7';
+conflict(fn()=>bt_plan($split,$movedBatch,$costs,bs_unlinked($contracts,$source)));
+expect_sync(count(bt_plan($split,$movedBatch,$costs,$unlinked)[0])===2,'a free lot may split and change all its numbers');
+$source->items[0]->contractName='custom';
+conflict(fn()=>bt_plan($split,$batch,$costs,bs_unlinked((object)[],$source)));
+$edited=$costs; $edited['batch']['price']=8.0;
+conflict(fn()=>bt_plan($split,$batch,$edited,$unlinked));
+echo "PASS repeated names, reordering, quantities, first link, safe splits and conflict diagnostics.\n";

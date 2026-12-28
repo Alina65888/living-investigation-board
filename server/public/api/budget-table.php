@@ -109,31 +109,107 @@ function bt_replace(array $cell,string $next): array {
 function bt_print_row(array $v): array {
     return [$v['name'].($v['description']===''?'':"\n".$v['description']),$v['unit'],str_replace('.',',',(string)$v['qty']),bt_money((int)round($v['price']*100)),bt_money(bt_amount($v))];
 }
-// Match existing names before using row numbers so inserting or reordering rows retains contract references.
-function bt_identify(array $table,array $base,array $local): array {
-    $ids=[]; $used=[];
-    foreach ($table['items'] as $n=>$r) {
-        $matches=[];
-        foreach ($base as $id=>$b) if (bt_key($b['value']['name'])===bt_key($r['value']['name'])) $matches[]=$id;
-        if (count($matches)===1 && !isset($used[$matches[0]])) { $ids[$n]=$matches[0]; $used[$matches[0]]=true; }
-        elseif (count($matches)>1) {
-            foreach ($matches as $id) if ($base[$id]['num']===$n) { $ids[$n]=$id; $used[$id]=true; break; }
-            if (!isset($ids[$n])) fail(409,'Есть одноимённые позиции с изменившейся нумерацией. Уточните названия в документе.');
-        }
+// Compare descriptions without changing the wording copied to or from Docs.
+// Keep distinct dimensions, signs and decimal separators distinct.
+function bt_detail_key(string $text): string {
+    $text=trim(preg_replace('/\s+/u',' ',mb_strtolower($text)));
+    return preg_replace('/(?<!\.)\.$/u','',$text);
+}
+
+// Only consume a key when there is a single candidate on BOTH sides.
+// Never give a repeated title's ID to the first row encountered.
+function bt_pair_unique(array &$old,array &$new,array &$ids,callable $key): void {
+    $before=[]; $after=[];
+    foreach ($old as $id=>$v) if (($k=$key($v))!==null) $before[$k][]=$id;
+    foreach ($new as $n=>$v) if (($k=$key($v))!==null) $after[$k][]=$n;
+    foreach ($after as $k=>$nums) {
+        if (count($nums)!==1 || count($before[$k]??[])!==1) continue;
+        $id=$before[$k][0]; $n=$nums[0];
+        $ids[$n]=$id; unset($old[$id],$new[$n]);
     }
-    foreach ($table['items'] as $n=>$r) if (!isset($ids[$n])) {
-        $matches=[];
-        foreach ($base as $id=>$b) if (!isset($used[$id]) && $b['num']===$n && $b['value']['section']===$r['value']['section']) {
-            $sameDetails=$b['value']['description']===$r['value']['description'];
-            $sameNumbers=$b['value']['unit']===$r['value']['unit'] && $b['value']['qty']==$r['value']['qty'] && $b['value']['price']==$r['value']['price'];
-            if (!$sameDetails && !$sameNumbers) fail(409,'У позиции '.$n.' изменились и название, и характеристики. Уточните её номер в оригинале.');
-            $matches[]=$id;
+}
+
+// Shared by an existing link and the first import into an existing estimate.
+function bt_named_pairs(array $base,array $items): array {
+    $prior=[]; $incoming=[]; $ids=[];
+    foreach ($base as $id=>$b) $prior[bt_key($b['value']['name'])][$id]=$b['value'];
+    foreach ($items as $n=>$r) $incoming[bt_key($r['value']['name'])][$n]=$r['value'];
+    foreach ($incoming as $title=>$new) {
+        $old=$prior[$title]??[];
+        if (!$old) continue;
+        if (count($old)===1 && count($new)===1) {
+            $ids[array_key_first($new)]=array_key_first($old);
+            continue;
         }
-        if (!$matches) foreach ($local as $id=>$v) if (!isset($base[$id]) && !isset($used[$id]) && $v==$r['value']) $matches[]=$id;
-        if (count($matches)>1) fail(409,'Не удалось однозначно сопоставить строки.');
-        $id=$matches[0]??uid(); $ids[$n]=$id; $used[$id]=true;
+        $detail=static fn($v)=>bt_detail_key($v['description']);
+        $terms=static fn($v)=>[bt_key($v['unit']),(float)$v['qty'],(float)$v['price']];
+        $full=static fn($v)=>serialize([$v['section'],$detail($v),$terms($v)]);
+        // Match distinctive descriptions even after a price change or a move.
+        // For identical/empty descriptions require additional evidence.
+        bt_pair_unique($old,$new,$ids,$full);
+        bt_pair_unique($old,$new,$ids,static fn($v)=>$detail($v)===''?null:serialize([$v['section'],$detail($v)]));
+        bt_pair_unique($old,$new,$ids,static fn($v)=>$detail($v)===''?null:$detail($v));
+        bt_pair_unique($old,$new,$ids,static fn($v)=>serialize([$detail($v),$terms($v)]));
+        if (!$old || !$new) continue;
+
+        // Identical copies already at their original numbers are safe only if
+        // the entire remaining group is unchanged. Never match a shifted subset.
+        $unchanged=count($old)===count($new);
+        foreach ($old as $id=>$v) {
+            $n=$base[$id]['num'];
+            if (!isset($new[$n]) || $full($new[$n])!==$full($v)) { $unchanged=false; break; }
+        }
+        if (!$unchanged) {
+            $name=mb_substr(rtrim(reset($new)['name'],'. '),0,100);
+            $nums=implode(', ',array_keys($new));
+            $previous=implode(', ',array_filter(array_column(array_intersect_key($base,$old),'num')));
+            $from=$previous!==''?' До изменения – '.$previous.'.':'';
+            fail(409,'Не удалось различить позиции «'.$name.'» в строках '.$nums.' Google Документа.'.$from.' Уточните описания этих строк. Обмен по этой смете приостановлен. Договоры сохранены.');
+        }
+        foreach ($old as $id=>$v) $ids[$base[$id]['num']]=$id;
     }
     return $ids;
+}
+
+function bt_identify(array $table,array $base,array $local,array $unlinked=[]): array {
+    $items=$table['items'];
+    $ids=bt_named_pairs($base,$items);
+    $used=array_fill_keys(array_values($ids),true);
+    $remaining=[]; $removed=[];
+    foreach (array_diff_key($base,$used) as $id=>$b) $removed[$b['value']['section']][]=$id;
+    foreach ($items as $n=>$r) if (!isset($ids[$n])) {
+        $v=$r['value'];
+        $remaining[$v['section']][bt_key($v['name'])][]=$n;
+    }
+    foreach ($items as $n=>$r) if (!isset($ids[$n])) {
+        $matches=[]; $v=$r['value'];
+        foreach ($base as $id=>$b) if (!isset($used[$id]) && $b['num']===$n && $b['value']['section']===$v['section']) {
+            $previous=$b['value'];
+            $details=bt_detail_key($previous['description']);
+            $sameDetails=$details!=='' && $details===bt_detail_key($v['description']);
+            $sameNumbers=$previous['unit']===$v['unit'] && $previous['qty']==$v['qty'] && $previous['price']==$v['price'];
+            if (!$sameDetails && !$sameNumbers) {
+                // A replaced, unallocated lump sum may become multiple new lines.
+                // Do not transfer its ID or overwrite a concurrent site edit.
+                $section=$v['section'];
+                if (isset($unlinked[$id]) && ($local[$id]??null)==$previous &&
+                    count($removed[$section])===1 && count($remaining[$section])===1 &&
+                    count($remaining[$section][bt_key($v['name'])])>1) continue;
+                fail(409,'У позиции '.$n.' изменились и название, и характеристики. Уточните ее номер в оригинале.');
+            }
+            $matches[]=$id;
+        }
+        if (!$matches) foreach ($local as $id=>$candidate) if (!isset($base[$id]) && !isset($used[$id]) && $candidate==$v) $matches[]=$id;
+        if (count($matches)>1) fail(409,'Не удалось однозначно сопоставить строку '.$n.'.');
+        $id=$matches[0]??uid(); $ids[$n]=$id; $used[$id]=true;
+    }
+    // A split can also move every new row away from the original number.
+    // Never silently orphan a linked row or discard its local settings.
+    foreach (array_diff_key($base,$used,$unlinked) as $id=>$b) {
+        if (isset($local[$id])) fail(409,'Позиция '.$b['num'].' «'.mb_substr($b['value']['name'],0,100).'» связана с договором или имеет настройки на сайте. Проверьте ее замену в Google Документе. Договоры сохранены.');
+    }
+    // Identification runs in priority order; rendering must follow the document.
+    return array_replace(array_fill_keys(array_keys($items),null),$ids);
 }
 function bt_merge(?array $base,?array $local,?array $remote,string $label): ?array {
     if ($local==$remote) return $remote;
@@ -150,8 +226,8 @@ function bt_merge(?array $base,?array $local,?array $remote,string $label): ?arr
     }
     fail(409,'Позицию «'.$label.'» одновременно изменили и удалили. Сверьте версии.');
 }
-function bt_plan(array $table,array $base,array $local): array {
-    $ids=bt_identify($table,$base,$local); $remote=[]; $merged=[]; $numbers=[]; $groups=[];
+function bt_plan(array $table,array $base,array $local,array $unlinked=[]): array {
+    $ids=bt_identify($table,$base,$local,$unlinked); $remote=[]; $merged=[]; $numbers=[]; $groups=[];
     $location=fn($row)=>['tableStartLocation'=>['index'=>$table['start']],'rowIndex'=>$row,'columnIndex'=>0];
     foreach ($ids as $n=>$id) { $remote[$id]=$table['items'][$n]['value']; $numbers[$id]=$n; }
     foreach (array_unique(array_merge(array_keys($remote),array_keys($local),array_keys($base))) as $id) {
