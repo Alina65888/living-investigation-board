@@ -1,7 +1,7 @@
 import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=113';
 import {normalizeAppendixReferences} from './document-references.js?v=113';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText} from './document-library.js?v=113';
+import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=113';
 import * as G from './docgen.js?v=113';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
@@ -217,6 +217,14 @@ async function generate(kind, deal, customer, executor, buffer) {
   const files = G.unzipStored(buffer || await loadTemplate(templateName(kind, deal, executor)));
   if (!files['word/document.xml']) throw new Error('В шаблоне отсутствует документ Word');
   const values = kind==='contract'&&executor.kind==='person'?gphData(deal,customer,executor):['contract','act'].includes(kind)&&executor.kind==='npd'&&deal.type==='services'?approvedContractData(deal,customer,executor):dataFor(deal, customer, executor);
+  // The MANT service contract uses the same title in both signature blocks.
+  // Format the generated fields only, preserving the shared party card and acts.
+  if (kind === 'contract' && executor.kind === 'npd' && deal.type === 'services' &&
+      shortCounterpartyName(customer) === 'МАНТ' && /^председатель\s+совета$/iu.test(values.customerPosition.trim())) {
+    values.customerPosition = values.customerPosition.toLowerCase();
+    values.customerPreambleTail = values.customerPreambleTail.replace(
+      /^,\s*в лице\s+председателя\s+совета(?=\s)/iu, title => title.toLowerCase());
+  }
   for (const name of Object.keys(files)) {
     if (!/^word\/(document|header\d+|footer\d+)\.xml$/.test(name)) continue;
     // Fill scalar fields first so user-entered {{braces}} are never evaluated as placeholders.

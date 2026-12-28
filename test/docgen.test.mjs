@@ -169,6 +169,20 @@ test('long UPD names wrap without changing fonts', async () => {
 });
 
 
+test('MANT NPD contracts lowercase the council chair title in both signatures and the preamble', async () => {
+  const d = {...deal, type:'services', period:'с 28 апреля по 20 мая 2026 г.'};
+  const mant = {...ngo, name:'РМОО «Молодежная Ассамблея народов Татарстана»', signerPosition:'Председатель Совета'};
+  const render = async customer => text((await word('contract', d, customer, npd))['word/document.xml']);
+  for (const customer of [mant, {...mant, signerPositionGen:'председателя Совета'}]) {
+    const xml = await render(customer);
+    assert.equal((xml.match(/>председатель совета</g) || []).length, 2);
+    assert.match(xml, /в лице председателя совета Петровой Анны Ильиничны/);
+    assert.equal(customer.signerPosition, 'Председатель Совета');
+  }
+  assert.match(await render({...mant, name:ngo.name}), />Председатель Совета</);
+  assert.match(await render({...mant, signerPosition:'Директор'}), />Директор</);
+});
+
 test('only the new service contract is used, with fixed approved terms and repeated rows', async () => {
   const d={...deal,type:'services',period:'с 28 апреля по 20 мая 2026 г.',payDays:99,items:[...deal.items,{name:'Другая услуга <&>',description:'Детали',unit:'час',qty:2,price:100}]};
   const output=await word('contract',d,ngo,npd),document=text(output['word/document.xml']);
