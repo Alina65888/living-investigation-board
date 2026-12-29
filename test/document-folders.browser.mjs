@@ -50,6 +50,13 @@ async function setup(role='admin',width=1440){
         }
         docs=structuredClone(b.data);docRevision++;out={revision:docRevision,driveBindings:bindings,contractLinks};
       }else out={data:docs,revision:docRevision,driveBindings:bindings,contractLinks};
+    }else if(path==='/api/google-drive/directory'){
+      out={project:{id:b.yearFolder,name:'Год после переименования'}};
+    }else if(path==='/api/google-drive/browse-folders'){
+      out={id:'root',name:'Организация',choices:[{name:'Новая папка',id:'NEXT_FOLDER_TEST',writable:true}]};
+    }else if(path==='/api/google-drive/project-links'){
+      out={token:'review',summary:{name:'Форум',board:'Проект',year:b.year,deals:1,payments:1,amount:18.75,orders:['41'],
+        duplicate:'Старая карточка',oldDeals:2,oldEstimates:1,oldNumbers:['01','02'],oldYears:['0202','2026']}};
     }else if(path==='/api/google-drive/upload'){
       assert.equal(b.revision,docRevision);assert.equal(b.kind,'contract');
       assert.match(b.name,/Договор № 1\/МТ Иванова \(МТ(?:26)?\)\.docx$/,'Drive receives the original slash and archive short name');
@@ -87,6 +94,37 @@ async function setup(role='admin',width=1440){
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
 
 try{
+  {
+    const sample=await setup('admin',390),page=sample.page;
+    try{
+      await page.locator('[data-view=docs]').click();
+      await page.locator('[data-folder="mant-pearl"]').click();
+      await page.locator('[data-year="2026"]').click();
+      await page.locator('[data-project-links]').click();
+      const dialog=page.locator('dialog.document-links');
+      await dialog.locator('select').first().selectOption('p1');
+      await dialog.locator('select').last().selectOption('mant-mt');
+      await dialog.getByText('Проверить связи',{exact:true}).click();
+      const apply=dialog.getByText('Связать проект и переместить дубликат в корзину');
+      await apply.waitFor();
+      assert.equal(await apply.isEnabled(),false);
+      await dialog.locator('input').fill('Старая карточка');
+      assert.equal(await apply.isEnabled(),true);
+      await dialog.locator('select').last().selectOption('');
+      assert.equal(await apply.count(),0);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-folder=""]').click();
+      await page.locator('[data-folder="mant-mt"]').click();
+      await page.locator('[data-folder-edit]').click();
+      await page.getByText('Год после переименования',{exact:false}).first().waitFor();
+      await page.locator('[data-drive-field]').getByText('Выбрать существующую папку').click();
+      await dialog.locator('select').selectOption('NEXT_FOLDER_TEST');
+      await dialog.getByText('Подставить ссылку').click();
+      assert.match(await page.locator('[name=driveFolder]').inputValue(),/NEXT_FOLDER_TEST$/);
+      assert.equal(sample.calls.filter(x=>x.path.endsWith('/upload')||x.body.apply).length,0);
+      assert.deepEqual(sample.errors,[]);
+    }finally{await sample.context.close();}
+  }
   {
     const group=await setup('admin',390),page=group.page;
     try{

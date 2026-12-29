@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__.'/budget-sync.php';
 require_once __DIR__.'/deal-archive.php';
+require_once __DIR__.'/document-directories.php';
+require_once __DIR__.'/project-links.php';
 require_once __DIR__.'/drive-upload.php';
 require_once __DIR__.'/drive-generated.php';
 // Google credentials stay on the server.
@@ -138,7 +140,10 @@ function gd_prepare_binding(string $key, object $change): array {
         if (empty($folder['capabilities']['canAddChildren'])) fail(403, 'Нет прав редактора в папке проекта.');
         if(!empty($change->projectRoot)){
             if($target===GD_ROOT||preg_match('/^\d{4}$/D',$folder['name']))fail(400,'Выберите папку самого проекта со всеми годами.');
-            $target=dc_child($target,(string)$change->year);
+            // Reuse the bound year by ID even if the user renamed it.
+            $saved=$current!==''?gd_live_meta($current):null;
+            if($current!==''&&!$saved)fail(409,'Прежняя папка недоступна. Выберите папку года по ссылке.');
+            $target=$saved&&in_array($target,$saved['parents']??[],true)?$current:dc_child($target,(string)$change->year);
             $folder=gd_folder($target);
         }
     }
@@ -188,7 +193,10 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         send_json(['configured' => gd_ready(), 'connected' => !empty($c['token']), 'account' => $c['account'] ?? '', 'root' => GD_ROOT, 'bindings' => $bindings,'generatedFiles'=>gd_generated_links()]);
     }
     if ($path==='/api/google-drive/contract-status'&&$method==='GET')send_json(['contractLinks'=>dc_links()]);
+    if ($method==='POST'&&$path==='/api/google-drive/project-links')send_json(pl_request(read_json(),$me));
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
+    if ($method==='POST'&&$path==='/api/google-drive/directory')send_json(dr_directory(read_json()));
+    if ($method==='POST'&&$path==='/api/google-drive/browse-folders')send_json(dr_browse(read_json()));
     if ($method==='POST'&&in_array($path,['/api/google-drive/contract-review','/api/google-drive/contract-confirm'],true))
         send_json(dc_review(read_json(),$me,$path==='/api/google-drive/contract-confirm'));
     if ($method==='POST'&&in_array($path,['/api/google-drive/contract-link','/api/google-drive/contract-unlink'],true)) dc_routes($path);

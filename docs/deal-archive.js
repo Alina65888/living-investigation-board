@@ -1,8 +1,8 @@
-import {counterpartyName} from './document-library.js?v=116';
-import {contractDocx,templateName,unzipStored} from './docgen.js?v=116';
-import {projectDocumentYear,resolvedProject} from './project-cards.js?v=116';
-import {templateBytes} from './template-editor.js?v=116';
-import {templateIdentity} from './template-storage.js?v=116';
+import {counterpartyName} from './document-library.js?v=117';
+import {contractDocx,templateName,unzipStored} from './docgen.js?v=117';
+import {projectDocumentYear,resolvedProject} from './project-cards.js?v=117';
+import {templateBytes} from './template-editor.js?v=117';
+import {templateIdentity} from './template-storage.js?v=117';
 
 // Use after copying a deal or choosing a different executor. An explicit archive
 // folder belongs to that executor, even when the remaining deal fields are copied.
