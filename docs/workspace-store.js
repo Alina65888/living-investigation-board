@@ -1,8 +1,8 @@
-import {mergeWorkspaceState} from './workspace-rebase.js?v=117';
-import {applyConfirmedDocumentChange} from './document-save-queue.js?v=117';
-import {contractSyncMessage} from './document-sync.js?v=117';
-import {contractSnapshots} from './deal-archive.js?v=117';
-import {configureTemplateStorage} from './template-storage.js?v=117';
+import {mergeWorkspaceState} from './workspace-rebase.js?v=118';
+import {applyConfirmedDocumentChange} from './document-save-queue.js?v=118';
+import {contractSyncMessage} from './document-sync.js?v=118';
+import {contractSnapshots} from './deal-archive.js?v=118';
+import {configureTemplateStorage} from './template-storage.js?v=118';
 // One storage contract for the personal board (GitHub Pages, IndexedDB) and the team server (server/, /api/*).
 // Address of the deployed team server; leave empty until it is published (the "team mode" links stay hidden).
 export const TEAM_URL='https://zadachimantckd.ru';

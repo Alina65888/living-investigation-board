@@ -202,6 +202,17 @@ try{
  const source=multi.docs().estimates.find(e=>e.folderId==='mant-mt'&&String(e.year)==='2026'),originalItems=structuredClone(source.items);
  const currentId=()=>new URLSearchParams(new URL(m.url()).hash.slice(1)).get('deal');
  await m.locator('[data-budget-select]').check();await m.locator('[data-budget-create]').click();await m.locator('[data-f=executorId]').selectOption('exec');await m.locator('[data-step="2"]').click();
+ const sectionField=m.locator('[data-f=itemGroup]');
+ assert.ok(await sectionField.isVisible(),'the heading is editable for self-employed contractors');
+ const sourceHeading=await sectionField.getAttribute('placeholder');
+ assert.ok(sourceHeading&&sourceHeading!=='Услуги');
+ assert.match(await m.locator('[data-section-source]').textContent(),/из выбранных позиций сметы/);
+ await m.locator('[data-section-choice]').selectOption({label:sourceHeading});
+ assert.equal(await sectionField.inputValue(),sourceHeading);
+ await sectionField.fill('Особый заголовок');await waitForSaved(m);
+ assert.equal(multi.docs().deals.find(d=>d.id===currentId()).itemGroup,'Особый заголовок');
+ await sectionField.fill('');await waitForSaved(m);
+ assert.equal(await sectionField.getAttribute('placeholder'),sourceHeading);
  const firstId=currentId(),firstNumber=await m.locator('[data-f=number]').inputValue();assert.ok(firstId&&firstNumber);
  assert.equal(await m.locator('[data-it=qty]').inputValue(),'2');await m.locator('[data-it=qty]').fill('1');await waitForSaved(m);
  const firstItems=structuredClone(multi.docs().deals.find(d=>d.id===firstId).items);
