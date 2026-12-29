@@ -151,3 +151,27 @@ test('new subsidy has exactly 13 approved sections while legacy and grant stay i
  assert.equal(budgetFormat(linked).sections.length,1);
  assert.throws(()=>remapBudgetFormat(linked,'competition'));
 });
+
+test('section titles survive project and Drive imports, explicit refresh and manual overrides',async()=>{
+ const {withEstimateSections}=await import('../docs/project-budget.js');
+ const {specificationHeading}=await import('../docs/docgen.js');
+ const e={...estimate(),sectionSchemaVersion:2};
+ e.items[0].section=12;
+ const d={...deal(),estimateId:e.id,type:'supply',items:itemsForDeal(e,['i'])};
+ const heading=specificationHeading(d).title;
+ assert.equal(heading,'Организация церемоний, культурных программ и экскурсий');
+ e.driveSections=['Раздел из документа'];e.items[0].section=0;
+ assert.equal(specificationHeading(withEstimateSections(d,[e])).title,heading,'saved contracts keep a snapshot');
+ const updated={...d,items:refreshEstimateItems(d,e)};
+ assert.equal(specificationHeading(updated).title,e.driveSections[0]);
+ assert.equal(specificationHeading({...updated,itemGroup:'Вручную'}).title,'Вручную');
+ const old=structuredClone(d);delete old.items[0].estimateDefaults.sectionTitle;
+ assert.equal(specificationHeading(withEstimateSections(old,[e])).title,e.driveSections[0]);
+ assert.equal(old.items[0].estimateDefaults.sectionTitle,undefined,'preview must not mutate old deals');
+ for (const other of [{...e,folderId:'other'},{...e,customerId:'other'},{...e,id:'other'},{...e,items:[]}]){
+   assert.equal(specificationHeading(withEstimateSections(old,[other])).title,'Товары');
+ }
+ const mixed={...updated,items:[...d.items,...updated.items,...d.items]};
+ assert.equal(specificationHeading(mixed).title,heading+'\n'+e.driveSections[0]);
+ assert.equal(specificationHeading({...mixed,items:[...mixed.items,{name:'Ручная строка'}]}).title,'Товары');
+});

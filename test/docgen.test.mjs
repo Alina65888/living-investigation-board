@@ -475,3 +475,42 @@ test('legacy uploaded references split across Word runs are repaired without rew
  for(const name of ['word/styles.xml','word/fontTable.xml','word/theme/theme1.xml'])assert.deepEqual(output[name],files[name],name);
  assert.equal(d.subject,subject);assert.equal(d.items[0].description,description);
 });
+
+test('the real contract templates use the estimate section in the specification only',async()=>{
+  const ip={...npd,kind:'ip',ogrn:'000000000000000'};
+  const person={...npd,kind:'person',snils:'00000000000'};
+  const heading='Сценарий & постановка <программы>';
+  for(const [executor,type] of [[ip,'supply'],[ip,'services'],[org,'services'],[npd,'services'],[person,'services']]){
+    const d={...deal,type,period:'с 1 по 15 мая 2026 г.',gphPayment:'act',itemGroup:'  ',
+      items:[{...deal.items[0],name:'Услуги',description:'Услуги по программе',estimateDefaults:{sectionTitle:heading}}]};
+    const before=structuredClone(d);
+    const render=async data=>text((await word('contract',data,ngo,executor))['word/document.xml']);
+    const doc=await render(d),plain=doc.replace(/<[^>]*>/g,'');
+    const rows=doc.match(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g).map(r=>r.replace(/<[^>]*>/g,'').trim());
+    assert.ok(rows.includes('1Сценарий &amp; постановка &lt;программы&gt;'),type+' '+executor.kind);
+    assert.equal(plain.split('Сценарий &amp; постановка').length,2);
+    assert.ok(rows.some(r=>r.startsWith('1.1Услуги')&&r.includes('Услуги по программе')));
+    assert.doesNotMatch(plain,/непроизведенных активов|\{\{itemGroup/);
+    assert.deepEqual(d,before);
+    const manual=await render({...d,itemGroup:'  Уточненный раздел  '});
+    assert.ok(manual.includes('>Уточненный раздел<'));
+    assert.ok(!manual.includes('Сценарий &amp; постановка'));
+    const loose=await render({...d,items:deal.items});
+    assert.doesNotMatch(loose,/непроизведенных активов/);
+    assert.ok(loose.includes(type==='supply'?'>Товары<':'>Услуги<'));
+  }
+});
+
+test('custom section headings in saved templates and unrelated text survive generation',async()=>{
+  const d={...deal,type:'services',period:'с 1 по 15 мая 2026 г.',itemGroup:'Раздел по смете'};
+  const parts=G.unzipStored(template('contract',d,npd));
+  const raw=text(parts['word/document.xml']),index=raw.lastIndexOf('>Услуги<',raw.indexOf('<!--items:'));
+  assert.ok(index>0);
+  const generate=async label=>{
+    parts['word/document.xml']=new TextEncoder().encode(raw.slice(0,index)+label+raw.slice(index+8));
+    const data=await G.contractDocx(d,ngo,npd,await G.zip(parts).arrayBuffer());
+    return text(G.unzipStored(await data.arrayBuffer())['word/document.xml']);
+  };
+  assert.match(await generate('>Свой заголовок<'),/>Свой заголовок</);
+  assert.match(await generate('>Усл</w:t><w:t>уги<'),/>Раздел по смете</);
+});

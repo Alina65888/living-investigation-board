@@ -1,24 +1,24 @@
-import {mountProjectDirectory,mountDealDirectory,openProjectLinks} from './document-links.js?v=117';
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=117';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=117';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=117';
+import {mountProjectDirectory,mountDealDirectory,openProjectLinks} from './document-links.js?v=118';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=118';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=118';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=118';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=117';
-import * as G from './docgen.js?v=117';
-import * as PP from './payment-orders.js?v=117';
-import * as PR from './payment-records.js?v=117';
-import * as DT from './document-tools.js?v=117';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=117';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=117';
-import {buildDocumentPreview} from './document-preview.js?v=117';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=117';
-import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=117';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=117';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=118';
+import * as G from './docgen.js?v=118';
+import * as PP from './payment-orders.js?v=118';
+import * as PR from './payment-records.js?v=118';
+import * as DT from './document-tools.js?v=118';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=118';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=118';
+import {buildDocumentPreview} from './document-preview.js?v=118';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=118';
+import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=118';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=118';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=117';
-import {seedPearlBudget} from './pearl-budget.js?v=117';
-import {renderProjectBudget} from './project-budget-ui.js?v=117';
-import {BUDGET_FORMATS,budgetFormat,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=117';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=118';
+import {seedPearlBudget} from './pearl-budget.js?v=118';
+import {renderProjectBudget} from './project-budget-ui.js?v=118';
+import {BUDGET_FORMATS,budgetGroups,withEstimateSections,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=118';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -579,7 +579,7 @@ export function createDocumentsUI(ctx){
         if(!party(e.customerId)?.own)throw new Error('Выберите нашу организацию в оформлении сметы. Добавить ее можно в разделе «Организации и контрагенты».');
         const items=itemsForDeal(e,ids);folderId=e.folderId;folderYear=String(e.year);
         const d=newDeal();Object.assign(d,{folderId:e.folderId,customerId:e.customerId,estimateId:e.id,type,items,subject:''});
-        applyProjectDefaults(d,folder,data.deals,e.year,folder,data.subjectDictionary);const groups=new Set(e.items.filter(i=>ids.includes(i.id)).map(i=>+i.section));if(groups.size===1)d.itemGroup=budgetFormat(e).sections[[...groups][0]];
+        applyProjectDefaults(d,folder,data.deals,e.year,folder,data.subjectDictionary);
         persist();await flush();render(main);
       }
     });
@@ -658,7 +658,10 @@ export function createDocumentsUI(ctx){
     <section class="home-panel docs-form" data-doc-step="1"><h2>Стороны</h2><div class="docs-grid"><label class="field"><span>${t.cust} (наша организация)</span><select data-f="customerId">${opt(own,d.customerId)}</select><small><button class="link" data-new-own>+ наша организация</button> · <button class="link" data-edit-own>Реквизиты</button></small></label><label class="field"><span>${t.exec}</span><select data-f="executorId">${opt(others,d.executorId)}</select><small><button class="link" data-new-exec>+ новый контрагент</button> · <button class="link" data-edit-exec>Реквизиты</button></small></label></div><p class="docs-note" data-exec-note></p><p class="docs-note" data-template-selection></p></section>
     <section class="home-panel docs-form" data-doc-step="2"><h2>Договор</h2><div class="docs-grid"><label class="field"><span>Номер</span><input data-f="number" value="${esc(d.number)}" placeholder="01-26/НА"><small><button type="button" class="link" data-next-contract-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата</span><input type="date" data-f="date" value="${esc(d.date)}" ><small>Можно указать дату этого договора. <button type="button" class="link" data-reset-project-field="date">Из карточки проекта</button></small></label><label class="field"><span>Город</span><input data-f="city" value="${esc(d.city)}"></label><label class="field"><span>${t.term}</span><input type="date" data-f="deadline" value="${esc(d.deadline)}"><small><button type="button" class="link" data-reset-project-field="deadline">Из карточки проекта</button></small></label><label class="field wide"><span>Предмет: что и для чего</span><textarea data-f="subject" rows="2" placeholder="Укажите услугу или товар и цель договора">${esc(d.subject)}</textarea><small><span data-subject-mode></span> Период укажите отдельно.</small></label><label class="field wide"><span>${d.type==='services'?'Период оказания услуг':'Период исполнения (необязательно)'}</span><input data-f="period" value="${esc(d.period)}" placeholder="с 20 сентября по 31 октября 2026 г."><small><button type="button" class="link" data-reset-project-field="period">Из карточки проекта</button></small></label><p class="docs-note wide" data-template-terms></p></div></section>
     ${d.type==='services'&&party(d.executorId)?.kind==='person'?`<section class="home-panel docs-form" data-doc-step="2"><h2>Оплата по ГПХ</h2><div class="docs-grid"><label class="field"><span>Срок оплаты</span><select data-f="gphPayment"><option value="">Выберите условие</option><option value="monthly" ${d.gphPayment==='monthly'?'selected':''}>Ежемесячно: 15 календарных дней после окончания месяца</option><option value="act" ${d.gphPayment==='act'?'selected':''}>15 календарных дней после подписания акта</option></select><small>Выбранное условие попадет в пункт 3.2 и спецификацию.</small></label><label class="field"><span>Ставка НДФЛ в тексте, % (необязательно)</span><input inputmode="decimal" data-f="gphTaxRate" value="${esc(d.gphTaxRate??'')}" placeholder="Без указания процента"><small>Сумма из спецификации указывается с учетом НДФЛ. Если оставить поле пустым, процент не печатается.</small></label></div></section>`:''}
-    <section class="home-panel docs-form" data-doc-step="2"><h2>Спецификация</h2>${['supply-ip','services-business'].includes(G.templateName('contract',d,party(d.executorId)))?`<details><summary>Название раздела спецификации</summary><label class="field"><span>Раздел</span><textarea data-f="itemGroup" rows="2" placeholder="Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств">${esc(d.itemGroup||'')}</textarea><small>Если оставить пустым — название из эталонного образца.</small></label></details>`:''}<div class="docs-items" data-items></div><button class="btn" data-add-item>+ Позиция</button><p class="docs-total" data-total></p><div class="docs-subject-helper"><p><b>Автоматическая формулировка:</b> <span data-subject-preview></span></p><ul class="docs-subject-warnings" data-subject-warnings></ul><div class="docs-buttons"><button type="button" class="btn" data-use-subject>Подставить в предмет договора</button><button type="button" class="btn" data-freeze-subject>Сохранить текущий текст вручную</button></div><small>В автоматическом режиме предмет обновляется при изменении позиций и карточки проекта. Редактирование предмета включает ручной режим. Названия и описания в спецификации сохраняются.</small><details class="docs-subject-guide"><summary>Как заполнить предмет</summary><ol><li>В карточке проекта за нужный год заполните продолжение для ролей и цель услуг или закупки.</li><li>Добавьте позиции, единицы и количество. Проверьте автоматическую формулировку.</li><li>Редкую формулировку укажите под позицией. Кнопка «Запомнить» сохранит ее для такого же наименования и типа сделки. Сохраняйте только формулировку позиции, без проекта и периода.</li><li>Проверьте текст ниже. Ручной предмет и назначение платежа сохраняются до явного возврата к автоматическому заполнению.</li></ol></details><p><b data-subject-payment-title>Назначение платежа:</b></p><p class="docs-preview-text" data-subject-payment-preview></p><small data-subject-payment-note></small></div></section>
+    <section class="home-panel docs-form" data-doc-step="2"><h2>Спецификация</h2><div data-section-editor>
+      <label class="field"><span>Название раздела спецификации</span><textarea data-f="itemGroup" rows="2">${esc(d.itemGroup||'')}</textarea><small data-section-source></small></label>
+      <label class="field" data-section-picker><span>Выбрать раздел сметы</span><select data-section-choice></select></label>
+    </div><div class="docs-items" data-items></div><button class="btn" data-add-item>+ Позиция</button><p class="docs-total" data-total></p><div class="docs-subject-helper"><p><b>Автоматическая формулировка:</b> <span data-subject-preview></span></p><ul class="docs-subject-warnings" data-subject-warnings></ul><div class="docs-buttons"><button type="button" class="btn" data-use-subject>Подставить в предмет договора</button><button type="button" class="btn" data-freeze-subject>Сохранить текущий текст вручную</button></div><small>В автоматическом режиме предмет обновляется при изменении позиций и карточки проекта. Редактирование предмета включает ручной режим. Названия и описания в спецификации сохраняются.</small><details class="docs-subject-guide"><summary>Как заполнить предмет</summary><ol><li>В карточке проекта за нужный год заполните продолжение для ролей и цель услуг или закупки.</li><li>Добавьте позиции, единицы и количество. Проверьте автоматическую формулировку.</li><li>Редкую формулировку укажите под позицией. Кнопка «Запомнить» сохранит ее для такого же наименования и типа сделки. Сохраняйте только формулировку позиции, без проекта и периода.</li><li>Проверьте текст ниже. Ручной предмет и назначение платежа сохраняются до явного возврата к автоматическому заполнению.</li></ol></details><p><b data-subject-payment-title>Назначение платежа:</b></p><p class="docs-preview-text" data-subject-payment-preview></p><small data-subject-payment-note></small></div></section>
     <section class="home-panel docs-form" data-doc-step="2" data-document-preview-panel><h2>Как будет в документах</h2><p class="docs-note">Текст из выбранных шаблонов с текущими данными. Полное оформление проверьте в скачанном файле.</p><div data-document-preview aria-live="polite"></div></section>
     <details class="home-panel docs-form" data-doc-step="3"><summary>Даты и номера счёта, акта и УПД</summary><div class="docs-grid"><label class="field"><span>Номер счёта</span><input data-f="invoiceNumber" value="${esc(d.invoiceNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата счёта</span><input type="date" data-f="invoiceDate" value="${esc(d.invoiceDate||'')}"><small>если пусто — дата договора</small></label><label class="field"><span>Номер УПД</span><input data-f="updNumber" value="${esc(d.updNumber||'')}" placeholder="как в договоре"></label><label class="field"><span>Дата акта и УПД</span><input type="date" data-f="actDate" value="${esc(d.actDate||'')}"><small>если пусто — ${t.term.toLowerCase()}</small></label><label class="check-row"><input type="checkbox" data-paid ${d.paid?'checked':''}> Оплачено — в акте будет «оплатил в полном объёме»</label></div></details>
     <details class="home-panel docs-form" data-doc-step="3" data-payment-panel ${paymentWasOpen?'open':''}><summary>Платежные поручения по договору · ${availablePayments.length}</summary><div class="payment-workspace" data-payment-workspace><div class="payment-editor" data-payment-editor><div class="payment-editor-tools"><button type="button" class="btn primary" data-create-payment>Создать ПП</button><button type="button" class="btn" data-toggle-payment-register aria-controls="deal-payment-register" aria-expanded="false">Реестр ПП</button></div><label class="field payment-select" ${availablePayments.length?'':'hidden'}><span>Поручение по этому договору</span><select data-payment-select>${availablePayments.map(p=>`<option value="${esc(p.id)}" ${p.id===payment?.id?'selected':''}>${esc((p.paymentNumber?'№ '+p.paymentNumber:'Без номера')+' · '+(p.paymentDate?G.shortDate(p.paymentDate):'Без даты')+' · '+G.money(PP.paymentAmount(PR.paymentRecordView(data,p)))+' ₽')}</option>`).join('')}</select></label><p class="docs-note" data-payment-empty ${payment?'hidden':''}>ПП еще не создано. Нажмите «Создать ПП» для аванса, окончательной или другой отдельной оплаты.</p><fieldset class="payment-record-fields" data-payment-fields ${payment?'':'disabled hidden'}><p class="docs-note" data-payment-kind></p><p data-payment-recommendation class="docs-note"></p><div class="docs-grid"><label class="field"><span>Номер ПП</span><input data-f="paymentNumber" inputmode="numeric" maxlength="6" value="${esc(pd.paymentNumber||'')}" placeholder="Например: 28"><small>Отдельный номер вашей организации за год. <button type="button" class="link" data-next-payment-number>Предложить свободный номер</button></small></label><label class="field"><span>Дата ПП</span><input type="date" data-f="paymentDate" value="${esc(pd.paymentDate||'')}"><small><button type="button" class="link" data-payment-today>Сегодня</button></small></label><label class="field"><span>Сумма платежа, ₽</span><input data-f="paymentAmount" inputmode="decimal" value="${esc(pd.paymentAmount??'')}" placeholder="${esc(G.sumItems(d.items))}"><small>Сумма закреплена за этим ПП. Для аванса или частичной оплаты укажите нужную сумму.</small></label><label class="field"><span>Основание платежа</span><select data-f="paymentBasis">${[['contract','Договор'],['invoice','Счет'],['act','Акт и договор']].filter(([key])=>key!=='invoice'||paymentExecutor?.kind!=='npd').map(([key,name])=>`<option value="${key}" ${PP.paymentBasis(pd,paymentExecutor)===key?'selected':''}>${name}</option>`).join('')}</select></label><label class="field wide"><span>Текст назначения без суммы и НДС</span><textarea data-f="paymentPurpose" rows="3" maxlength="210" placeholder="Сформируется из сделки">${esc(pd.paymentPurpose||'')}</textarea><small>Если пусто — из договора, счета или акта и проекта. Сумма и НДС добавятся автоматически.</small></label></div><details><summary>Дополнительные реквизиты</summary><div class="docs-grid"><label class="field"><span>Код вида дохода (Наз. пл.)</span><select data-f="paymentIncomeCode">${['','1','2','3','4','5'].map(code=>`<option value="${code}" ${String(pd.paymentIncomeCode||'')===code?'selected':''}>${code||'Не указан, как в образце'}</option>`).join('')}</select><small>Заполните по данным бухгалтерии для конкретного платежа.</small></label><label class="field"><span>УИН (Код)</span><input data-f="paymentUin" inputmode="numeric" maxlength="25" value="${esc(pd.paymentUin||'')}"></label></div></details><h3>В поручении будет</h3><p data-payment-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></p><ul data-payment-issues></ul><p class="docs-note">Формируется файл Excel для банка. Скачивание не проводит оплату и не меняет отметку «Оплачено».</p><button type="button" class="btn" data-refresh-payment>Обновить реквизиты из договора</button><small class="docs-note">Номер, дата, сумма и ручное назначение сохранятся. Остальные данные берутся из сохраненного снимка договора.</small></fieldset></div><dialog class="payment-register-panel" id="deal-payment-register" data-payment-register aria-labelledby="payment-register-title"><div class="payment-register-head"><div><h3 id="payment-register-title">Реестр ПП <span data-reg-count></span></h3><p>Номер и дата сохраняются автоматически.</p><p data-doc-save role="status">Сохранено</p></div><button type="button" class="pp-panel-close" data-payment-register-close aria-label="Закрыть реестр ПП" title="Закрыть реестр ПП">×</button></div><label class="field payment-register-search"><span>Поиск в реестре</span><input data-reg-search type="search" placeholder="Номер, проект, контрагент"></label><div class="payment-register-rows" data-reg-rows></div><p class="payment-register-note">Полные названия сторон доступны при наведении на короткое название.</p></dialog></div></details>
@@ -723,6 +726,37 @@ export function createDocumentsUI(ctx){
     const itemsEl=main.querySelector('[data-items]');
     const subjectReport=()=>composeSubject(d,fileProject(d),data.subjectDictionary);
     const remembered=it=>data.subjectDictionary.find(entry=>entry.key===dictionaryKey(it.name,d.type));
+    const sectionEditor=main.querySelector('[data-section-editor]');
+    const sectionInput=sectionEditor.querySelector('[data-f=itemGroup]');
+    const sectionChoice=sectionEditor.querySelector('[data-section-choice]');
+    sectionChoice.onchange=()=>{
+      if(!sectionChoice.value)return;
+      sectionInput.value=sectionChoice.value;
+      sectionInput.dispatchEvent(new Event('input',{bubbles:true}));
+      sectionChoice.value='';
+    };
+    let previousOptions='';
+    const showSection=()=>{
+      const template=G.templateName('contract',d,party(d.executorId));
+      sectionEditor.hidden=!['services','services-gph','services-business','supply-ip'].includes(template);
+      if(sectionEditor.hidden)return;
+      const {manual,fromBudget,fallback}=G.specificationHeading(withEstimateSections(d,data.estimates));
+      sectionInput.placeholder=fromBudget||fallback;
+      const message=manual?'Указано вручную. Очистите поле для возврата к автоматическому названию.'
+        :fromBudget?'Заголовок взят из выбранных позиций сметы.'
+        :`Раздел сметы не определён. В документе будет «${fallback}». Укажите точное название раздела, если оно требуется.`;
+      sectionEditor.querySelector('[data-section-source]').textContent=message;
+      const sections=data.estimates.filter(e=>d.folderId&&e.folderId===d.folderId&&
+        String(e.year)===String(projectDocumentYear(d))&&(!e.customerId||e.customerId===d.customerId)&&
+        (!d.estimateId||d.estimateId===e.id))
+        .flatMap(e=>budgetGroups(e).filter(group=>group.items.length).map(group=>group.name));
+      const options=[...new Set(sections.filter(Boolean))];
+      const signature=JSON.stringify(options);
+      if(signature===previousOptions)return;
+      previousOptions=signature;
+      sectionEditor.querySelector('[data-section-picker]').hidden=!options.length;
+      sectionChoice.replaceChildren(new Option('Выберите заголовок',''),...options.map(title=>new Option(title,title)));
+    };
     const drawItems=()=>{
       const report=subjectReport();
       itemsEl.innerHTML=`<div class="docs-item head"><span>Наименование</span><span>Описание</span><span>Ед.</span><span>Кол-во</span><span>Цена, ₽</span><span>Сумма</span><span></span></div>`+d.items.map((it,i)=>`<div class="docs-item" data-i="${i}"><input data-it="name" value="${esc(it.name)}" placeholder="Аренда звукового комплекса" aria-label="Наименование"><input data-it="description" value="${esc(it.description||'')}" placeholder="подробности для спецификации" aria-label="Описание"><input data-it="unit" list="docs-units" value="${esc(it.unit)}" aria-label="Единица"><input data-it="qty" type="number" min="0" step="any" value="${esc(it.qty)}" aria-label="Количество"><input data-it="price" type="number" min="0" step="any" value="${esc(it.price)}" aria-label="Цена"><b data-sum>${G.money((+it.qty||0)*(+it.price||0))}</b><button class="icon-btn danger" data-rm aria-label="Удалить позицию">×</button><div class="docs-item-form"><label for="contract-form-${i}">В тексте договора</label><input id="contract-form-${i}" data-it="contractName" value="${esc(it.contractName||'')}" placeholder="${esc(report.rows[i]?.contractText||'Укажите формулировку для договора')}" aria-label="Формулировка в договоре"><small data-contract-source></small><div class="docs-item-actions"><button type="button" class="link" data-remember-subject>Запомнить формулировку</button><button type="button" class="link" data-forget-subject>Забыть сохраненную</button></div></div></div>`).join('')+`<datalist id="docs-units">${UNITS.map(u=>`<option value="${u}">`).join('')}</datalist>`;
@@ -754,7 +788,7 @@ export function createDocumentsUI(ctx){
       if(!previewTarget.childElementCount)previewTarget.textContent='Готовим текст документов…';
       previewTimer=setTimeout(async()=>{
         if(!previewTarget.isConnected||request!==previewRequest)return;
-        const snapshot=structuredClone({...d,projectInfo:fileProject(d)});
+        const snapshot=structuredClone({...withEstimateSections(d,data.estimates),projectInfo:fileProject(d)});
         try{
           const result=await buildDocumentPreview(snapshot,structuredClone(party(d.customerId)),structuredClone(party(d.executorId)),data.templates);
           if(!previewTarget.isConnected||request!==previewRequest)return;
@@ -765,6 +799,7 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-document-preview-panel]').hidden=step!==2;
     const changed=(save=true)=>{
       applyProjectDefaults(d,sourceFolder(d),data.deals,projectDocumentYear(d),sourceFolder(d),data.subjectDictionary);
+      showSection();
       for(const key of ['subject','date','deadline','period','customerId']){const el=main.querySelector('[data-f='+key+']');if(el&&el!==document.activeElement)el.value=d[key]||'';}
       main.querySelector('h1').textContent=d.subject||'Новая сделка';
       if(save){d.updatedAt=new Date().toISOString();persist();}
@@ -856,7 +891,7 @@ export function createDocumentsUI(ctx){
           await flush();
           if(!c||!e||issue)throw Error('Проверьте готовность договора.');
           const entry=data.templates?.[G.templateName('contract',d,e)];
-          const blob=await G.contractDocx({...d,projectInfo:fileProject(d)},c,e,entry?await templateBytes(entry):undefined);
+          const blob=await G.contractDocx({...withEstimateSections(d,data.estimates),projectInfo:fileProject(d)},c,e,entry?await templateBytes(entry):undefined);
           const projection=await contractParagraphs(blob);
           const result=await saveToDrive(blob,documentFilename('contract',d,e,fileProject(d),data.parties),d.folderId,projectDocumentYear(d),{deal:d.id,kind:'contract',revision:currentDocsRevision(),refreshFormatting:true,file:linked.file,...projection});
           if(!result.id||!result.contractLinks)throw Error('Сервер не подтвердил обновление.');
@@ -999,7 +1034,7 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-new-own]').onclick=()=>{const p={id:uid(),own:true,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.customerId=p.id;persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id);};
     for(const [key,field] of [['own','customerId'],['exec','executorId']])main.querySelector(`[data-edit-${key}]`).onclick=()=>{if(!party(d[field]))return ctx.toast('Сначала выберите сторону');editing={kind:'party',id:d[field],returnTo:id};renderParty(main,d[field]);};
     main.querySelector('[data-source-estimate]')?.addEventListener('click',()=>{editing={kind:'estimate',id:d.estimateId,view:'estimate'};render(main);});
-    main.querySelector('[data-refresh-estimate]')?.addEventListener('click',()=>{try{const e=data.estimates.find(e=>e.id===d.estimateId);if(!e)throw new Error('Смета не найдена.');const ids=new Set(d.items.filter(i=>i.estimateId===e.id).map(i=>i.estimateItemId));const issues=budgetIssues({...e,items:e.items.filter(i=>ids.has(i.id))});if(issues.length)throw new Error(issues.join(' '));if(!confirm('Заменить связанные наименования, описания, единицы, количества и цены данными из сметы?'))return;d.items=refreshEstimateItems(d,e);persist();renderDeal(main,id);}catch(err){ctx.toast(err.message);}});
+    main.querySelector('[data-refresh-estimate]')?.addEventListener('click',()=>{try{const e=data.estimates.find(e=>e.id===d.estimateId);if(!e)throw new Error('Смета не найдена.');const ids=new Set(d.items.filter(i=>i.estimateId===e.id).map(i=>i.estimateItemId));const issues=budgetIssues({...e,items:e.items.filter(i=>ids.has(i.id))});if(issues.length)throw new Error(issues.join(' '));if(!confirm('Обновить разделы, наименования, описания, единицы, количества и цены из сметы? Ручной заголовок раздела сохранится.'))return;d.items=refreshEstimateItems(d,e);persist();renderDeal(main,id);}catch(err){ctx.toast(err.message);}});
     mountDocumentChrome(main);drawItems();changed(false);
   }
 
@@ -1032,7 +1067,7 @@ export function createDocumentsUI(ctx){
     d.projectInfo=fileProject(d);
     const entry=['upd','payment'].includes(kind)?null:data.templates?.[G.templateName(kind,d,e)],buffer=entry?await templateBytes(entry):undefined;
     if(kind==='payment'){const issues=PP.paymentIssues(d,c,e,fileProject(d),data.deals,data.parties);if(issues.length)throw Error(issues.join('\n'));blob=await PP.paymentOrderXls(d,c,e,fileProject(d));}
-    if(kind==='contract')blob=await G.contractDocx(d,c,e,buffer);
+    if(kind==='contract')blob=await G.contractDocx(withEstimateSections(d,data.estimates),c,e,buffer);
     if(kind==='invoice')blob=await G.invoiceDocx(d,c,e,buffer);
     if(kind==='act')blob=await G.actDocx(d,c,e,buffer);
     if(kind==='upd'){const url=new URL('./templates/upd.xlsx',import.meta.url);url.search=new URL(import.meta.url).search;const r=await fetch(url);if(!r.ok)throw new Error('Не найден шаблон УПД');blob=G.updXlsx(await r.arrayBuffer(),d,c,e)}

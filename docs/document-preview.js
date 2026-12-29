@@ -1,6 +1,6 @@
-import * as G from './docgen.js?v=117';
-import {contractParagraphs} from './deal-archive.js?v=117';
-import {templateBytes} from './template-editor.js?v=117';
+import * as G from './docgen.js?v=118';
+import {contractParagraphs} from './deal-archive.js?v=118';
+import {templateBytes} from './template-editor.js?v=118';
 
 const normalized=value=>String(value||'').replace(/\s+/gu,' ').trim();
 const LABELS={contract:'Договор',act:'Акт',invoice:'Счет'};

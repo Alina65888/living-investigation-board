@@ -1,6 +1,6 @@
 // Budget values are planning data; copying into a deal never changes the source.
-import * as G from './docgen.js?v=117';
-import {dealYear} from './document-library.js?v=117';
+import * as G from './docgen.js?v=118';
+import {dealYear} from './document-library.js?v=118';
 // The currently approved subsidy form. Grant sections are unchanged.
 export const SUBSIDY_13_SECTIONS=[
  'Оплата труда штатных сотрудников',
@@ -104,11 +104,32 @@ export function budgetItemContractTotal(e,itemId,deals){
  const items=projectDeals(e,deals).flatMap(d=>(d.items||[]).filter(item=>item.estimateId===e.id&&item.estimateItemId===itemId));
  return G.sumItems(items);
 }
+function sectionTitle(estimate, item) {
+ const index=Number(item?.section);
+ if(item?.section==null||String(item.section).trim()===''||!Number.isInteger(index)||index<0)return '';
+ return String(budgetFormat(estimate).sections[index]??'').trim();
+}
+
+// A linked specification keeps the section that was selected, just like its
+// price and description. Recover missing snapshots in older deals by ID only.
+export function withEstimateSections(deal, estimates=[]) {
+ if(!deal.items?.some(row=>row.estimateId&&row.estimateItemId&&row.estimateDefaults?.sectionTitle==null))return deal;
+ const items=deal.items.map(row=>{
+  if(!row.estimateId||!row.estimateItemId||row.estimateDefaults?.sectionTitle!=null)return row;
+  const estimate=estimates.find(e=>e.id===row.estimateId);
+  if(!estimate||estimate.folderId!==deal.folderId||
+     (estimate.customerId&&estimate.customerId!==deal.customerId))return row;
+  const title=sectionTitle(estimate,estimate.items?.find(i=>i.id===row.estimateItemId));
+  return title?{...row,estimateDefaults:{...row.estimateDefaults,sectionTitle:title}}:row;
+ });
+ return {...deal,items};
+}
+
 export function itemsForDeal(e,ids){
  const selected=(e.items||[]).filter(i=>ids.includes(i.id));
  if(!selected.length)throw new Error('Выберите позиции сметы.');
  const issues=budgetIssues({...e,items:selected});if(issues.length)throw new Error(issues.join('\n'));
- return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:estimateItemName(i.name),description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName),estimateDefaults:{contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName)}}));
+ return selected.map(i=>({id:crypto.randomUUID(),estimateId:e.id,estimateItemId:i.id,name:estimateItemName(i.name),description:i.description||'',unit:i.unit,qty:+i.qty,price:+i.price,contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName),estimateDefaults:{sectionTitle:sectionTitle(e,i),contractName:estimateItemName(i.contractName),paymentName:estimateItemName(i.paymentName)}}));
 }
 export function refreshEstimateItems(deal,estimate){
  let changed=0;
@@ -117,7 +138,7 @@ export function refreshEstimateItems(deal,estimate){
   const source=estimate.items.find(i=>i.id===old.estimateItemId);if(!source)return old;
   const {name,description='',unit,qty,price}=source;changed++;
   const item={...old,name:estimateItemName(name),description,unit,qty:+qty,price:+price,
-   estimateDefaults:{...old.estimateDefaults},estimateOverrides:{...old.estimateOverrides}};
+   estimateDefaults:{...old.estimateDefaults,sectionTitle:sectionTitle(estimate,source)},estimateOverrides:{...old.estimateOverrides}};
   // Source identity is the stable estimate/item pair, not the current title.
   // Refresh changes the explicitly requested specification values, while wording
   // edited in the deal remains its own even if the source is renamed or removed.

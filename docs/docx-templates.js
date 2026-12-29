@@ -1,8 +1,8 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=117';
-import {normalizeAppendixReferences} from './document-references.js?v=117';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=118';
+import {normalizeAppendixReferences} from './document-references.js?v=118';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=117';
-import * as G from './docgen.js?v=117';
+import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=118';
+import * as G from './docgen.js?v=118';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -84,6 +84,40 @@ function partyData(p, side, role, tail) {
   return Object.fromEntries(Object.entries(fields).map(([key, value]) => [side + key, value ?? '']));
 }
 
+// Never infer an expense category from the executor's legal status.
+// One merged heading covers the specification. If several sections were
+// selected, list each once, preserving the order and numbering of the items.
+export function specificationHeading(deal) {
+  const manual = String(deal.itemGroup ?? '').trim();
+  const names = (deal.items || []).map(item => String(item.estimateDefaults?.sectionTitle ?? '').trim());
+  const fromBudget = names.length && names.every(Boolean) ? [...new Set(names)].join('\n') : '';
+  const fallback = deal.type === 'supply' ? 'Товары' : deal.type === 'works' ? 'Работы' : 'Услуги';
+  return { title: manual || fromBudget || fallback, manual, fromBudget, fallback };
+}
+
+// Existing NPD and GPH templates, including saved copies, use a fixed label
+// instead of {{itemGroup}}. Only bind the two-cell header just before the
+// repeated specification rows. Never replace the same words in the contract.
+function bindSpecificationHeading(source) {
+  const at = source.search(/<!--items:\d+:start-->/);
+  if (at < 0) return source;
+  const prefix = source.slice(0, at);
+  const row = [...prefix.matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)].at(-1);
+  if (!row || prefix.slice(row.index + row[0].length).trim()) return source;
+  const cells = [...row[0].matchAll(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g)];
+  const content = cell => cell[0].replace(/<[^>]*>/g, '').trim();
+  if (cells.length !== 2 || content(cells[0]) !== '1' || content(cells[1]) !== 'Услуги') return source;
+  const offset = row.index + cells[1].index;
+  let inserted = false;
+  const cell = cells[1][0].replace(/(<w:t\b[^>]*>)([^<]+)(<\/w:t>)/g, (all, open, text, close) => {
+    if (!text.trim()) return all;
+    const value = inserted ? '' : '{{itemGroup}}';
+    inserted = true;
+    return open + value + close;
+  });
+  return source.slice(0, offset) + cell + source.slice(offset + cells[1][0].length);
+}
+
 function dataFor(deal, customer, executor) {
   const t = G.DEAL_TYPES[deal.type], total = G.sumItems(deal.items),project=deal.projectInfo||{},projectReference=projectReferenceText(project);
   const period = deal.period ? ' ' + G.formatServicePeriod(deal.period) : '', reference = `Договору ${executor.kind==='person'&&deal.type==='services'?'возмездного оказания услуг':t.title} № ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/, ' года')}${projectReference}`;
@@ -110,7 +144,7 @@ function dataFor(deal, customer, executor) {
     priceLead: `3.1. Стоимость ${t.objGen.toLowerCase()} по настоящему договору составляет: `,
     amountWithWords: G.amountWithWords(total), vatLine: G.vatLine(total, executor),
     appendixContract: `к Договору ${t.title}`, appendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ (года|г\.)$/, '\u00a0$1')}`,
-    itemGroup: deal.itemGroup || 'Закупка непроизведенных активов, нематериальных активов, материальных запасов и основных средств',
+    itemGroup: specificationHeading(deal).title,
     businessAppendixReference: `№ ${deal.number} от ${G.longDate(deal.date).replace(/ г\.$/,' года').replace(/ (года|г\.)$/, '\u00a0$1')}`,
     contractNumber: deal.number, contractDateYear: G.longDate(deal.date).replace(/ г\.$/,' года'),
     businessDeadline: deal.deadline ? `${t.term}: ${G.longDate(deal.deadline)}` : deal.period ? `${t.term}: ${G.formatServicePeriod(deal.period)}` : '',
@@ -231,6 +265,9 @@ async function generate(kind, deal, customer, executor, buffer) {
     let text = decode.decode(files[name]);
     if(name==='word/document.xml'&&(kind==='contract'||kind==='act'))text=normalizeTemplateLayout(normalizeAppendixReferences(text));
     if(!text.includes('{{')&&!text.includes('<!--items:')&&!(name==='word/document.xml'&&(kind==='contract'||kind==='act')))continue;
+    if (kind === 'contract' && name === 'word/document.xml' && ['npd','person'].includes(executor.kind)) {
+      text = bindSpecificationHeading(text);
+    }
     const itemRows = [];
     text = text.replace(/<!--items:\d+:start-->[\s\S]*?<!--items:\d+:end-->/g, row => {
       itemRows.push(row); return `<!--item-slot:${itemRows.length-1}-->`;
