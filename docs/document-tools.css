@@ -15,3 +15,13 @@
 .document-review input[type=checkbox]{width:20px;min-height:20px;flex:none}
 .document-review .document-sync-actions{justify-content:flex-end}
 .document-review .document-sync-actions button{min-height:44px}
+
+dialog.document-links{box-sizing:border-box;width:min(690px,94vw);max-height:88dvh;padding:20px;overflow:auto;overflow-wrap:anywhere;border:1px solid #d5d9df;border-radius:16px}
+.document-links .field{display:grid;gap:5px;margin:12px 0}
+.document-links select,.document-links input{width:100%;max-width:100%;box-sizing:border-box;min-width:0}
+.document-links .docs-buttons,[data-drive-field] .docs-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.document-links .directory-row{display:grid;gap:6px;justify-items:start;padding:12px 0;border-top:1px solid #d5d9df}
+.document-links .btn{white-space:normal;height:auto;min-height:32px}
+.document-links .docs-warn{color:#a53415}
+.document-links small{display:block;line-height:1.5}
+.docs-folders .home-panel-head:has([data-project-links]){flex-wrap:wrap;gap:8px}

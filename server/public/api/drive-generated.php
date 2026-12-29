@@ -12,6 +12,10 @@ function gd_payment_context(object $b): array {
     $current=dc_find($docs->deals??[],(string)($b->deal??''));
     if(!$payment||!$current||($payment->dealId??'')!==$current->id)fail(409,'Это платежное поручение больше не относится к выбранному договору.');
     $deal=clone ($payment->source->deal??$current);$deal->id=$current->id;
+    // Folder routing is live metadata, never a change to the saved payment.
+    if(($deal->executorId??'')===($current->executorId??'')&&($deal->folderId??'')===($current->folderId??'')&&dc_year($deal)===dc_year($current)){
+        $deal->archiveFolderName=$current->archiveFolderName??'';
+    }
     // A snapshot with no recipient is intentionally incomplete. Only a legacy
     // record with no source snapshot may read the current counterparty card.
     $source=$payment->source??null;

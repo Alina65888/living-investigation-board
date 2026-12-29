@@ -59,14 +59,33 @@ function dc_destination(object $deal,object $party,string $yearFolder,array $pat
     $override=trim((string)($deal->archiveFolderName??''));
     $leaf=end($path);
     if($override!==''&&$override!==$leaf)fail(409,'Название папки изменилось. Обновите страницу.');
-    $parent=$personal?dc_child($yearFolder,'СЗН'):$yearFolder;
-    if(($bound['parent']??'')===$parent&&($bound['party']??'')===$party->id&&($bound['override']??'')===$override){
+    if(($bound['party']??'')===$party->id&&($bound['override']??'')===$override){
+        // A renamed destination is still the same directory. Validate the
+        // parent chain before any creation, including the СЗН category.
         $existing=gd_live_meta($bound['folder']);
-        if($existing&&($existing['mimeType']??'')==='application/vnd.google-apps.folder'){
-        if(!in_array($parent,$existing['parents']??[],true)||empty($existing['capabilities']['canAddChildren']))fail(409,'Папка комплекта перемещена или недоступна. Проверьте её на Диске.');
-        return $existing['id'];
+        if($existing){
+            $parent=$yearFolder;
+            if($personal){
+                $category=gd_live_meta($bound['parent']);
+                if(!$category||$category['name']!=='СЗН'||!in_array($yearFolder,$category['parents']??[],true))
+                    fail(409,'Папка СЗН перемещена или переименована. Проверьте путь.');
+                $parent=$category['id'];
+            }
+            if($bound['parent']!==$parent||($existing['mimeType']??'')!=='application/vnd.google-apps.folder'||
+                !in_array($parent,$existing['parents']??[],true)||empty($existing['capabilities']['canAddChildren'])||
+                (!$personal&&$existing['name']==='СЗН'))fail(409,'Папка комплекта перемещена или недоступна. Проверьте ее на Диске.');
+            return $existing['id'];
         }
+        if(!empty($bound['selected'])||!empty($bound['name'])||!empty(gd_get(dc_key($deal->id))['file']))
+            fail(409,'Привязанная папка недоступна. Выберите существующую папку.');
     }
+    if(!$bound&&$override===''){
+        $contract=gd_get(dc_key($deal->id));
+        if(($contract['folder']??'')===$yearFolder&&($contract['party']??'')===$party->id&&!empty($contract['archiveName']))
+            fail(409,'Проверьте папку связанного договора или выберите ее по ссылке перед выгрузкой.');
+    }
+    if(!$personal&&$leaf==='СЗН')fail(409,'Папка СЗН предназначена для самозанятых.');
+    $parent=$personal?dc_child($yearFolder,'СЗН'):$yearFolder;
     $folder=dc_child($parent,$leaf);
     gd_put($key,['folder'=>$folder,'parent'=>$parent,'party'=>$party->id,'override'=>$override]);
     return $folder;
