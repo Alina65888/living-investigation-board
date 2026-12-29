@@ -1,6 +1,31 @@
 <?php
 declare(strict_types=1);
 
+// Document folders span all years. Board projects and Drive directories are
+// independent. Reject a hard delete or any save that would orphan documents.
+function validate_document_folders(object $next,?object $before): void {
+    $active=array_column($next->folders??[],null,'id');
+    $trash=[];
+    foreach($next->documentTrash??[] as $item)if(($item->kind??'')==='folder'){
+        $id=$item->entityId??'';
+        if($id===''||isset($trash[$id])||isset($active[$id])||($item->record->id??'')!==$id)
+            fail(409,'Карточка проекта уже изменилась. Обновите страницу.');
+        $trash[$id]=$item->record;
+    }
+    foreach($before->folders??[] as $folder){
+        $id=$folder->id??'';
+        if($id!==''&&!isset($active[$id])&&(!isset($trash[$id])||$trash[$id]!=$folder))
+            fail(409,'Карточку проекта можно только переместить в корзину с сохранением данных.');
+    }
+    if(!$trash)return;
+    foreach([$before,$next] as $data){
+        foreach(['deals','estimates','paymentOrders'] as $group)foreach($data->{$group}??[] as $entry){
+            if(isset($trash[$entry->folderId??''])||isset($trash[$entry->source->deal->folderId??'']))
+                fail(409,'В папке есть договор, смета или платежное поручение. Удаление невозможно.');
+        }
+    }
+}
+
 // Request IDs survive a lost HTTP response. The row is committed atomically with
 // the documents; a retry cannot reapply the edit or schedule duplicate Drive jobs.
 function document_mutation(object $body,array $me): ?array {

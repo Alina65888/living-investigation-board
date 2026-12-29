@@ -54,7 +54,7 @@ function fixture(){
   ]};
   // Match a previously saved database, so opening the fixture needs no migration write.
   synchronizeProjectDocuments(docs);
-  const links=docs.deals.filter(deal=>deal.id!=='unlinked-c').map(deal=>({deal:deal.id,party:deal.executorId,file:'QA_FILE_'+deal.id.replaceAll('-','_'),state:deal.id.startsWith('blocked')?'blocked':'ready',message:deal.id.startsWith('blocked')?rawReason:'Изменения сохранены в Google Документе.'}));
+  const links=docs.deals.filter(deal=>deal.id!=='unlinked-c').map(deal=>({deal:deal.id,party:deal.executorId,file:'QA_FILE_'+deal.id.replaceAll('-','_'),canReview:deal.id.startsWith('blocked'),state:deal.id.startsWith('blocked')?'blocked':'ready',message:deal.id.startsWith('blocked')?rawReason:'Изменения сохранены в Google Документе.'}));
   return {docs,links};
 }
 function deferred(){let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};}
@@ -90,6 +90,17 @@ async function setup(width){
       }else if(path==='/api/google-drive/status'){
         assert.equal(method,'GET','reading document status must never mutate Drive');
         out={connected:true,configured:true,bindings:[],generatedFiles:[{kind:'estimate',documentId:'e-b',deal:'',project:'f-b',year:'2026',file:'QA_ESTIMATE_FOLDER_B',name:'Смета выставки.xlsx',savedAt:'2026-12-09T05:30:00.000Z'}]};
+      }else if(path==='/api/google-drive/contract-review'||path==='/api/google-drive/contract-confirm'){
+        assert.equal(method,'POST');assert.equal(body.revision,revision);
+        assert.equal(body.file,'QA_FILE_blocked_a');assert.equal(body.deal,'blocked-a');
+        assert.equal(body.project,'f-a');assert.equal(body.year,'2026');
+        assert(body.paragraphs.length>10);assert.ok(Array.isArray(body.rows));
+        if(path.endsWith('review'))out={snapshot:'pending-review',sameText:false,siteText:'Текст сайта',driveText:'Текст Диска <b>дополнение</b>'};
+        else{
+          assert.equal(body.snapshot,'pending-review');assert.equal(body.keepDifferences,true);
+          links=links.map(link=>link.deal==='blocked-a'?{...link,canReview:false,state:'ready',message:'',reviewedWithDifferences:true}:link);
+          out={contractLinks:links};
+        }
       }else if(path==='/api/google-drive/contract-status'){
         assert.equal(method,'GET','background contract polling is read-only');
         if(completePending)links=links.map(link=>link.deal==='ready-a26'?{...link,state:'ready',message:'Изменения сохранены в Google Документе.'}:link);
@@ -141,6 +152,31 @@ async function fits(page,width,label){
 }
 
 try{
+  {
+    const app=await setup(390),{page}=app;
+    try{
+      await page.goto(base+'/#view=docs');
+      await assertSavedWithReview(page,2);await expand(page);
+      const review=page.locator('[data-sync-confirm="blocked-a"]');
+      await review.click();
+      await page.locator('[data-cancel-review]').click();
+      assert.equal(app.links().filter(link=>link.state==='blocked').length,2);
+      await review.click();
+      const accept=page.locator('[data-confirm-review]');
+      await accept.waitFor();assert.equal(await accept.isDisabled(),true);
+      assert.equal(await page.locator('.document-review-pair b').count(),0);
+      await page.locator('[data-keep-differences]').check();
+      await accept.click();
+      await page.locator('.document-tools-dialog').waitFor({state:'detached'});
+      await assertSavedWithReview(page,1);
+      assert.deepEqual(await issueIds(page),['blocked-b']);
+      assert.equal(app.writes.length,0);
+      assert.deepEqual(app.docs(),app.initialDocs);
+      assert.deepEqual(app.calls.filter(c=>c.method==='POST').map(c=>c.path.split('/').at(-1)),['contract-review','contract-review','contract-confirm']);
+      assert.deepEqual(app.apiErrors,[]);assert.deepEqual(app.errors,[]);
+      console.log('PASS mobile: read-only preview, cancel, manual differences, one confirmation');
+    }finally{await app.context.close();}
+  }
   for(const width of [1440,390,320]){
     const app=await setup(width),{page}=app;
     try{

@@ -1,8 +1,8 @@
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=115';
-import {bindDraft,draftKey,saveDraft,loadDraft,clearDraft} from './drafts.js?v=115';
-import {nextStep,groupMyTasks,weekTasks} from './task-guidance.js?v=115';
-import {api,apiUrl,session,isAdmin,canEditTask} from './workspace-store.js?v=115';
-import {greeting} from './theme.js?v=115';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=116';
+import {bindDraft,draftKey,saveDraft,loadDraft,clearDraft} from './drafts.js?v=116';
+import {nextStep,groupMyTasks,weekTasks} from './task-guidance.js?v=116';
+import {api,apiUrl,session,isAdmin,canEditTask} from './workspace-store.js?v=116';
+import {greeting} from './theme.js?v=116';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={planned:'Запланирована',doing:'В работе',blocked:'Нужна помощь',approval:'На проверке',done:'Готово'};
 const day=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Moscow'});

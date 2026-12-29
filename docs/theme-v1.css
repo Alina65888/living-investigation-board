@@ -476,3 +476,9 @@ body > .toast button { flex: none; min-height: 36px }
 
 /* The document pane owns vertical scrolling, including keyboard focus changes. */
 .main:has(> .docs-page) { overflow: clip }
+
+/* Keep the destructive action separate from saving the project. */
+.card-window-footer button[data-folder-delete]{margin-inline-end:auto;color:var(--danger,#aa3e36);border-color:currentColor}
+@media(max-width:680px){
+  .card-window-footer button[data-folder-delete]{order:2}
+}

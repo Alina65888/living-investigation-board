@@ -353,7 +353,9 @@ function gd_native_type(array $context):string {
     return $context['kind']==='payment'?GD_PAYMENT_SHEET:DC_NATIVE;
 }
 function gd_native_stamp(array $state,array $file):string {
-    return $state['kind']==='payment'?gd_generated_stamp($file):dc_stamp(dc_document($file['id']));
+    // Act identities predate the versioned contract baseline. Keep their
+    // original format so this update doesn't invalidate saved act links.
+    return $state['kind']==='payment'?gd_generated_stamp($file):dc_stamp(dc_document($file['id']),true);
 }
 function gd_native_remember(string $key,array $state,array $file,string $name,string $digest): array {
     if(($file['mimeType']??'')!==gd_native_type($state)||empty($file['version'])||empty($file['id']))fail(502,'Google не подтвердил создание редактируемого документа.');

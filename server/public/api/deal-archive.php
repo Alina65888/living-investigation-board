@@ -7,7 +7,8 @@ function dc_links(): array {
     $out=[];
     foreach(all("SELECT data FROM google_drive_state WHERE k LIKE 'contract:%'") as $row){
         $l=json_decode($row['data'],true);
-        $out[]=['deal'=>$l['deal'],'party'=>$l['party']??'','file'=>$l['file'],'state'=>$l['state'],'archiveName'=>$l['archiveName']??'','message'=>$l['message']??''];
+        $out[]=['deal'=>$l['deal'],'party'=>$l['party']??'','file'=>$l['file'],'state'=>$l['state'],'archiveName'=>$l['archiveName']??'','message'=>$l['message']??'',
+            'canReview'=>dc_reviewable($l),'reviewedWithDifferences'=>!empty($l['reviewedWithDifferences'])];
     }
     return $out;
 }
@@ -75,11 +76,21 @@ function dc_paragraphs($p): array {
     foreach($p as $s)if(!is_string($s))fail(422,'Некорректный текст договора.');
     return $p;
 }
-function dc_stamp(array $doc): string {
+// Google may serialize the same named fields in a different order. The order
+// of lists (paragraphs, runs, table cells etc.) is always significant.
+function dc_order_fields(array &$value): void {
+    if(!array_is_list($value))ksort($value,SORT_STRING);
+    foreach($value as &$child)if(is_array($child))dc_order_fields($child);
+}
+function dc_stamp(array $doc,bool $legacy=false): string {
     unset($doc['revisionId']);
     // Google periodically issues new URLs for unchanged inline images.
     array_walk_recursive($doc,static function(&$v,$k){if($k==='contentUri'||$k==='thumbnailUri')$v='';});
-    return hash('sha256',json_encode($doc,JSON_FLAGS));
+    if(!$legacy)dc_order_fields($doc);
+    return ($legacy?'':'v2:').hash('sha256',json_encode($doc,JSON_FLAGS));
+}
+function dc_stamp_matches(string $stamp,array $doc): bool {
+    return hash_equals($stamp,dc_stamp($doc,!str_starts_with($stamp,'v2:')));
 }
 function dc_document(string $file): array {
     $doc=gd_http('https://docs.googleapis.com/v1/documents/'.$file.'?includeTabsContent=true','GET',null,['Authorization: Bearer '.gd_token()]);
@@ -116,6 +127,52 @@ function dc_bind(object $deal,array $binding,string $file,array $source,array $r
     gd_put($key,$link);
     q('DELETE FROM google_drive_state WHERE k=?',['contract-create:'.hash('sha256',$deal->id)]);
     return $link;
+}
+function dc_reviewable(array $link): bool {
+    return ($link['state']??'')==='blocked'&&!empty($link['file'])&&empty($link['trashPaused']);
+}
+
+// Both phases run under the existing admin-only Drive lock. The preview is
+// read-only. Confirmation acknowledges precisely the two versions displayed.
+function dc_review(object $b,array $me,bool $confirm): array {
+    [$deal,$party,$binding]=dc_context($b);
+    $key=dc_key($deal->id);$link=gd_get($key);
+    if(!$link||!dc_reviewable($link)||$link['deal']!==$deal->id||$link['file']!==($b->file??'')
+        ||$link['party']!==$party->id||$link['project']!==$deal->folderId||$link['year']!==dc_year($deal)
+        ||$link['folder']!==$binding['folder'])fail(409,'Статус или привязка договора изменились. Откройте карточку заново.');
+    $source=dc_paragraphs($b->paragraphs??null);
+    $rows=$b->rows??null;
+    if(!is_array($rows)||!array_is_list($rows))fail(422,'Проверьте спецификацию договора.');
+    foreach($rows as $row){
+        if(!is_array($row)||!array_is_list($row))fail(422,'Проверьте строки спецификации.');
+        foreach($row as $cell){
+            if(!is_array($cell)||!array_is_list($cell))fail(422,'Проверьте ячейки спецификации.');
+            foreach($cell as $i)if(!is_int($i)||!isset($source[$i]))fail(422,'Проверьте текст спецификации.');
+        }
+    }
+    $meta=bs_source($link);
+    $doc=dc_document($link['file']);
+    $version=$meta['version']??'';
+    if($version===''||($doc['documentId']??'')!==$link['file']||($meta['id']??'')!==$link['file']
+        ||$version!==(gd_api('files/'.$link['file'],['fields'=>'version','supportsAllDrives'=>'true'])['version']??''))
+        fail(409,'Файл изменился во время сверки. Проверьте его заново.');
+    $remote=[];dc_remote_paragraphs($doc['tabs'][0]['documentTab']['body']['content']??[],$remote);
+    $localText=dc_normal(implode(' ',$source));$driveText=dc_normal(implode(' ',array_column($remote,'text')));
+    if($driveText===''||$localText==='')fail(409,'Не удалось прочитать текст обеих версий. Сверка остановлена.');
+    $matches=$localText===$driveText;
+    $stamp=dc_stamp($doc);
+    $snapshot=hash('sha256',json_encode([$b->revision,$link,$source,$rows,$version,$stamp,$me['email']],JSON_FLAGS));
+    if(!$confirm)return ['snapshot'=>$snapshot,'sameText'=>$matches,'siteText'=>$matches?'':$localText,'driveText'=>$matches?'':$driveText];
+    if(!is_string($b->snapshot??null)||!hash_equals($snapshot,$b->snapshot))
+        fail(409,'После открытия сверки договор изменился. Сравните версии еще раз.');
+    if(!$matches&&($b->keepDifferences??null)!==true)fail(409,'Тексты различаются. Проверьте ручные правки перед подтверждением.');
+    // Preserve all Drive edits. Future edits still go through dc_operations
+    // and the normal version guard. Never replay the stale pending changes.
+    $link['source']=$source;$link['rows']=$rows;$link['version']=$version;$link['stamp']=$stamp;
+    $link['reviewedAt']=now();$link['reviewedBy']=$me['email'];$link['reviewedWithDifferences']=!$matches;
+    $link['state']='ready';unset($link['pending'],$link['pendingRows'],$link['message']);
+    gd_put($key,$link);
+    return ['contractLinks'=>dc_links()];
 }
 function dc_routes(string $path): void {
     $b=read_json();
@@ -325,7 +382,7 @@ function dc_sync(string $key): void {
     try{
         $meta=bs_source($l);
         $doc=dc_document($l['file']);
-        if((!empty($l['version'])&&$l['version']!==($meta['version']??''))||!hash_equals($l['stamp'],dc_stamp($doc)))fail(409,'Обновление остановлено. Договор изменили на Google Диске. Сверьте обе версии.');
+        if((!empty($l['version'])&&$l['version']!==($meta['version']??''))||!dc_stamp_matches($l['stamp'],$doc))fail(409,'Обновление остановлено. Договор изменили на Google Диске. Сверьте обе версии.');
         $ops=dc_operations($l['source'],$l['pending'],$doc,$l['rows']??[],$l['pendingRows']??[]);
         if($ops){
             $res=bs_docs_api($l['file'],['writeControl'=>['requiredRevisionId'=>$doc['revisionId']],'requests'=>$ops]);

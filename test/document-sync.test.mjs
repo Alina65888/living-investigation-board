@@ -47,3 +47,12 @@ test('legacy prefixes are removed while actionable reasons remain specific',()=>
 test('summary counts use readable Russian contract names',()=>{
   assert.deepEqual([1,2,5,11,21,22].map(contractCount),['1 договор','2 договора','5 договоров','11 договоров','21 договор','22 договора']);
 });
+
+test('manual review with differences is distinct from a byte-for-byte sync',()=>{
+  const checked={deal:'a',state:'ready',reviewedWithDifferences:true};
+  const status=documentSyncStatus({drive:[checked],single:true});
+  assert.equal(status.issues.length,0);
+  assert.match(status.driveLabel,/Различия сохранены/);
+  assert.match(contractSyncMessage(checked),/Различия/);
+  assert.equal(documentSyncStatus({drive:[checked,{deal:'b',state:'blocked'}]}).counts.review,1);
+});

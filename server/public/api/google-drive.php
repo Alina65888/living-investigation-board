@@ -189,6 +189,8 @@ function gd_handle_locked(string $path, string $method, array $me): void {
     }
     if ($path==='/api/google-drive/contract-status'&&$method==='GET')send_json(['contractLinks'=>dc_links()]);
     if (!gd_ready()) fail(503, 'Администратору хостинга нужно установить GOOGLE_DRIVE_CLIENT_SECRET и включить PHP cURL/OpenSSL.');
+    if ($method==='POST'&&in_array($path,['/api/google-drive/contract-review','/api/google-drive/contract-confirm'],true))
+        send_json(dc_review(read_json(),$me,$path==='/api/google-drive/contract-confirm'));
     if ($method==='POST'&&in_array($path,['/api/google-drive/contract-link','/api/google-drive/contract-unlink'],true)) dc_routes($path);
     if (str_starts_with($path,'/api/google-drive/budget-')) bs_routes($path,$method);
     if ($path === '/api/google-drive/connect' && $method === 'POST') {
@@ -249,13 +251,14 @@ function gd_handle_locked(string $path, string $method, array $me): void {
                     if(!$link||$link['file']!==($b->file??'')||$link['party']!==$deal->executorId||$link['project']!==$deal->folderId||$link['year']!==dc_year($deal))fail(409,'Привязка договора изменилась.');
                     if($link['state']!=='ready')fail(409,'Сначала завершите синхронизацию договора.');
                     $meta=bs_source($link);$doc=dc_document($link['file']);
-                    if(($link['version']??'')!==($meta['version']??'')||!hash_equals($link['stamp'],dc_stamp($doc)))fail(409,'Договор изменён на Диске. Обновление оформления остановлено, чтобы сохранить ручные правки.');
+                    if(($link['version']??'')!==($meta['version']??'')||!dc_stamp_matches($link['stamp'],$doc))fail(409,'Договор изменён на Диске. Обновление оформления остановлено, чтобы сохранить ручные правки.');
                     $boundary='hq'.bin2hex(random_bytes(16));
                     $updated=gd_http('https://www.googleapis.com/upload/drive/v3/files/'.$link['file'].'?uploadType=multipart&supportsAllDrives=true&fields=id','PATCH',
                         gd_multipart($boundary,['mimeType'=>DC_NATIVE],$type,$raw),['Authorization: Bearer '.gd_token(),'Content-Type: multipart/related; boundary='.$boundary]);
                     if(($updated['id']??'')!==$link['file'])fail(502,'Google не подтвердил обновление исходного договора.');
                     $link['state']='blocked';$link['message']='Оформление отправлено. Проверяется новая версия.';gd_put(dc_key($deal->id),$link);
                     $meta=bs_source($link);$doc=dc_document($link['file']);
+                    unset($link['reviewedWithDifferences']);
                     $link['source']=$source;$link['rows']=$b->rows??[];$link['version']=$meta['version']??'';$link['stamp']=dc_stamp($doc);$link['state']='ready';$link['message']='Оформление обновлено по актуальному шаблону.';
                     gd_put(dc_key($deal->id),$link);
                     send_json(['id'=>$link['file'],'contractLinks'=>dc_links()]);

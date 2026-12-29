@@ -7,6 +7,7 @@ const words=(count,one,few,many)=>count%100>=11&&count%100<=14?many:count%10===1
 export const contractCount=count=>`${count} ${words(count,'договор','договора','договоров')}`;
 
 export function contractSyncMessage(link={}){
+  if(readyStates.has(link.state)&&link.reviewedWithDifferences)return 'Сверка подтверждена. Различия с версией на Google Диске сохранены.';
   if(readyStates.has(link.state))return 'Последние изменения этого договора сохранены на Google Диске.';
   if(pendingStates.has(link.state))return 'Изменения этого договора сохранены на сайте и ожидают отправки на Google Диск.';
   const message=String(link.message||'').trim();
@@ -34,7 +35,12 @@ export function documentSyncStatus({site='saved',drive=null,local=false,error=''
   if(!local&&issues.length){driveState='review';driveLabel=single?'Google Диск: нужно сверить этот договор':'Google Диск: нужно сверить '+contractCount(issues.length);}
   else if(!local&&pending){driveState='syncing';driveLabel='Синхронизация с Google Диском…';}
   else if(!local&&unknown){driveState='unknown';driveLabel='Статус Google Диска пока неизвестен';}
-  else if(!local&&ready){driveState='saved';driveLabel=single?'Договор синхронизирован с Google Диском':'Договоры синхронизированы с Google Диском';}
+  else if(!local&&ready){
+    driveState='saved';
+    driveLabel=links.some(link=>link.reviewedWithDifferences)
+      ?single?'Сверка подтверждена. Различия сохранены.':'Сверка завершена. В отдельных договорах сохранены различия.'
+      :single?'Договор синхронизирован с Google Диском':'Договоры синхронизированы с Google Диском';
+  }
   const siteState=Object.hasOwn(siteStates,site)?site:'saved';
   const state=['error','offline','conflict','saving'].includes(siteState)?siteState:driveState==='review'?'review':driveState==='syncing'?'syncing':'saved';
   return {state,site:siteState,siteState,driveState,siteLabel:siteStates[siteState],driveLabel,detail:error,driveDetail:'',issues:local?[]:issues,

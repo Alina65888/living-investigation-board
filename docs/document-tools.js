@@ -1,8 +1,8 @@
-import * as G from './docgen.js?v=115';
-import {paymentIssues} from './payment-orders.js?v=115';
-import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=115';
-import {safeFilename,shortCounterpartyName} from './document-library.js?v=115';
-import {documentSyncStatus,contractSyncMessage,contractCount} from './document-sync.js?v=115';
+import * as G from './docgen.js?v=116';
+import {paymentIssues} from './payment-orders.js?v=116';
+import {paymentRecordView,paymentRecordParties} from './payment-records.js?v=116';
+import {safeFilename,shortCounterpartyName} from './document-library.js?v=116';
+import {documentSyncStatus,contractSyncMessage,contractCount} from './document-sync.js?v=116';
 export {documentSyncStatus,contractSyncMessage};
 
 // Document tools operate on an explicit snapshot. The caller owns persistence,
@@ -142,12 +142,22 @@ function requireRecord(data,kind,id){
   return entry;
 }
 
+export function folderRemovalBlock(data,id){
+  const counts=[
+    ['сметы',data.estimates?.filter(e=>e.folderId===id).length],
+    ['договоры',data.deals?.filter(d=>d.folderId===id).length],
+    ['ПП',data.paymentOrders?.filter(p=>p.folderId===id||p.source?.deal?.folderId===id).length]
+  ].filter(([,n])=>n);
+  return counts.length?'Удалить можно только пустую папку. В проекте за все годы есть '+counts.map(([what,n])=>what+' ('+n+')').join(', ')+'.':'';
+}
+
 export function moveToDocumentTrash(data,kind,id,{actor='',at=new Date().toISOString(),id:trashId=uid()}={}){
   const entry=requireRecord(data,kind,id);
   if((data.documentTrash||[]).some(record=>record.id===trashId))throw Error('Это действие удаления уже сохранено. Обновите список.');
-  if(kind==='folder'&&(data.deals?.some(d=>d.folderId===id)||data.estimates?.some(e=>e.folderId===id)))throw Error('Сначала переместите документы проекта в другую папку.');
+  if(kind==='folder'){const block=folderRemovalBlock(data,id);if(block)throw Error(block);}
   if(kind==='party'&&(data.deals?.some(d=>d.customerId===id||d.executorId===id)||data.estimates?.some(e=>e.customerId===id)))throw Error('Контрагент используется в документах. Сначала измените стороны этих документов.');
   const record={id:trashId,kind,entityId:id,deletedAt:at,deletedBy:actorName(actor),label:documentEntityLabel(data,kind,entry),project:kind==='payment'?paymentContext(data,entry).project.name||projectLabel(data,entry.source?.deal||entry):projectLabel(data,entry),record:clone(entry),related:{}};
+  if(kind==='folder')record.project=[entry.organization,entry.code].filter(Boolean).join(' · ');
   if(kind==='deal'){
     record.related.paymentOrders=clone((data.paymentOrders||[]).filter(payment=>payment.dealId===id));
     data.paymentOrders=(data.paymentOrders||[]).filter(payment=>payment.dealId!==id);
@@ -179,7 +189,12 @@ export function documentRestorePreview(data,trashId){
   if(records.some(payment=>payment.dealId!==item.entityId))errors.push('Платежное поручение в корзине связано с другим договором.');
   if(records.some(payment=>find(data,'payment',payment.id)))errors.push('Одно из платежных поручений комплекта уже существует.');
   if(item.kind==='payment'&&!find(data,'deal',item.record.dealId))errors.push('Сначала восстановите договор, к которому относится это ПП.');
-  if(['deal','estimate'].includes(item.kind)&&item.record.folderId&&!find(data,'folder',item.record.folderId))warnings.push('Папка проекта недоступна. Запись можно найти через общий поиск документов.');
+  const parent=item.record.folderId||item.record.source?.deal?.folderId;
+  if(['deal','estimate','payment'].includes(item.kind)&&parent&&!find(data,'folder',parent)){
+    const removed=data.documentTrash.find(row=>row.kind==='folder'&&row.entityId===parent);
+    if(removed)errors.push('Сначала восстановите папку проекта «'+removed.label+'».');
+    else warnings.push('Папка проекта недоступна. Запись можно найти через общий поиск документов.');
+  }
   if(item.kind==='deal')for(const [field,label] of [['customerId','Заказчик'],['executorId','Исполнитель']])if(item.record[field]&&!find(data,'party',item.record[field]))warnings.push(label+' недоступен. Выберите карточку стороны после восстановления.');
   if(item.kind==='estimate')for(const link of item.related?.estimateLinks||[]){
     const deal=find(data,'deal',link.dealId);
@@ -273,7 +288,7 @@ export function openDocumentTrash({getData,data,commit,onRestored,toast,trigger}
     list.querySelectorAll('[data-restore-document]').forEach(button=>button.onclick=async()=>{
       if(busy)return;busy=true;const error=view.body.querySelector('[role=alert]');error.textContent='';view.element.querySelector('.document-tools-close').disabled=true;list.querySelectorAll('button').forEach(element=>element.disabled=true);
       const entry=entries[Number(button.dataset.restoreDocument)];let restored;
-      try{if(typeof commit!=='function')throw Error('Сохранение недоступно. Обновите страницу.');await commit(next=>{restored=restoreDocumentTrash(next,entry.id);});toast?.('Документ восстановлен.'+(restored.warnings.length?' '+restored.warnings.join(' '):''));onRestored?.(restored);draw();}catch(err){error.textContent=err.message;draw();}finally{busy=false;view.element.querySelector('.document-tools-close').disabled=false;}
+      try{if(typeof commit!=='function')throw Error('Сохранение недоступно. Обновите страницу.');await commit(next=>{restored=restoreDocumentTrash(next,entry.id);});toast?.((restored.kind==='folder'?'Карточка проекта восстановлена.':'Документ восстановлен.')+(restored.warnings.length?' '+restored.warnings.join(' '):''));onRestored?.(restored);draw();}catch(err){error.textContent=err.message;draw();}finally{busy=false;view.element.querySelector('.document-tools-close').disabled=false;}
     });
   }
   draw();return view.element;
@@ -295,27 +310,89 @@ export async function chooseDocumentBundle(documents,{trigger=document.activeEle
   });
 }
 
-export function renderDocumentStatus(element,status,{open}={}){
+// The dialog is scoped to the original issue. A status refresh can replace
+// the toolbar while the reviewer is comparing the versions on a phone.
+export async function openContractReview(issue,trigger,prepare,toast){
+  const view=dialog('Сверка договора',{trigger,wide:true});
+  const {body,element}=view,close=element.querySelector('.document-tools-close');
+  body.innerHTML='<strong data-review-title></strong><p class="document-tools-note" data-context></p><p role="status">Сравниваем версии на сайте и на Google Диске…</p>';
+  body.querySelector('[data-review-title]').textContent=issue.title;
+  body.querySelector('[data-context]').textContent=issue.context||'';
+  const status=body.querySelector('[role=status]');
+  let busy=false;
+  element.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  try{
+    const {preview,confirm}=await prepare(issue);
+    if(!element.open)return;
+    if(!preview?.snapshot||typeof preview.sameText!=='boolean')throw Error('Не удалось получить версии договора.');
+    const different=!preview.sameText;
+    status.textContent=different?'Тексты различаются. Перед подтверждением проверьте обе версии.':'Основной текст совпадает без учета пробелов и переносов строк. Проверьте также оформление и приложения.';
+    const controls=document.createElement('div');controls.className='document-review';
+    if(different){
+      const {siteText,driveText}=preview;
+      if(!siteText||!driveText)throw Error('Не удалось сравнить текст договора.');
+      let i=0;while(i<siteText.length&&siteText[i]===driveText[i])i++;
+      const pair=document.createElement('div');pair.className='document-review-pair';
+      for(const [label,str] of [['На сайте',siteText],['На Google Диске',driveText]]){
+        const block=document.createElement('section');
+        block.innerHTML='<strong></strong><p></p><details><summary>Весь текст</summary><p></p></details>';
+        block.querySelector('strong').textContent=label;
+        const highlight=document.createElement('mark');highlight.textContent=str.slice(i,i+42)||'Конец текста';
+        block.querySelector('p').append((i>72?'…':'')+str.slice(Math.max(0,i-72),i),highlight,str.slice(i+42,i+144)+(str.length>i+144?'…':''));
+        block.querySelector('details p').textContent=str;
+        pair.append(block);
+      }
+      controls.append(pair);
+    }
+    controls.insertAdjacentHTML('beforeend','<p>Подтверждение сохранит текущую версию как основу для следующих изменений. Текст, оформление и ссылка на Диске останутся прежними. Отложенные правки с сайта не отправятся.</p>'+
+      (different?'<label><input type="checkbox" data-keep-differences> Версии сверены. Оставить различия в силе</label>':'')+
+      '<p class="document-tools-error" role="alert"></p><div class="document-sync-actions"><button class="btn" type="button" data-cancel-review>Отмена</button><button class="btn primary" type="button" data-confirm-review>Подтвердить сверку</button></div>');
+    body.append(controls);
+    const accept=controls.querySelector('[data-confirm-review]'),cancel=controls.querySelector('[data-cancel-review]'),keep=controls.querySelector('input');
+    cancel.onclick=()=>element.close();
+    if(keep){accept.disabled=true;keep.onchange=()=>{accept.disabled=!keep.checked;};}
+    accept.onclick=async()=>{
+      if(busy||different&&!keep.checked)return;
+      busy=true;close.disabled=cancel.disabled=accept.disabled=true;
+      if(keep)keep.disabled=true;
+      accept.textContent='Проверяем версии…';
+      try{
+        await confirm(!!keep?.checked);
+        element.close();toast?.('Сверка подтверждена. Файл на Google Диске не менялся.');
+      }catch(error){
+        controls.querySelector('[role=alert]').textContent=error.message;
+        accept.hidden=true;cancel.textContent='Закрыть';
+      }finally{busy=false;close.disabled=cancel.disabled=false;}
+    };
+  }catch(error){status.textContent=error.message;status.className='document-tools-error';}
+}
+
+export function renderDocumentStatus(element,status,{open,prepareReview,toast}={}){
   const wasOpen=element.querySelector('[data-sync-review]')?.getAttribute('aria-expanded')==='true';
   const focused=element.contains(document.activeElement)?document.activeElement:null;
-  const focusKey=focused?.hasAttribute('data-sync-review')?{kind:'review'}:focused?.dataset.syncOpen?{kind:'open',id:focused.dataset.syncOpen}:focused?.hasAttribute('data-sync-file')?{kind:'file',id:focused.closest('[data-sync-issue]')?.dataset.syncIssue}:null;
+  const focusKey=focused?.hasAttribute('data-sync-review')?{kind:'review'}:focused?.dataset.syncConfirm?{kind:'confirm',id:focused.dataset.syncConfirm}:focused?.dataset.syncOpen?{kind:'open',id:focused.dataset.syncOpen}:focused?.hasAttribute('data-sync-file')?{kind:'file',id:focused.closest('[data-sync-issue]')?.dataset.syncIssue}:null;
   const issues=(status.issues||[]).filter(issue=>issue.deal),panelId=element.dataset.syncPanelId||'document-sync-'+uid();element.dataset.syncPanelId=panelId;
   element.className='document-sync-status';element.dataset.state=status.state;element.removeAttribute('role');
   element.innerHTML=`<div class="document-sync-fact" data-sync-site data-state="${esc(status.siteState||status.site||'saved')}" role="status"><span class="document-sync-dot" aria-hidden="true"></span><span><strong>${esc(status.siteLabel)}</strong>${status.detail?`<small class="document-tools-error">${esc(status.detail)}</small>`:''}</span></div>
     <div class="document-sync-fact" data-sync-drive data-state="${esc(status.driveState||'unknown')}"><span class="document-sync-dot" aria-hidden="true"></span><span><small role="status">${esc(status.driveLabel)}</small>${status.driveDetail?`<small class="document-sync-note">${esc(status.driveDetail)}</small>`:''}${issues.length?`<button type="button" class="document-sync-review" data-sync-review aria-expanded="${wasOpen}" aria-controls="${esc(panelId)}">${status.single?'Сверить договор':'Показать договоры'} <span aria-hidden="true">${wasOpen?'⌃':'⌄'}</span></button>`:''}</span></div>
     ${issues.length?`<section class="document-sync-issues" data-sync-issues id="${esc(panelId)}" ${wasOpen?'':'hidden'} aria-label="Договоры для сверки"><p data-sync-scope-note>${status.single?'Проверка касается только этого договора.':'Проверка касается только перечисленных договоров.'} Другие договоры обрабатываются независимо.${status.counts?.pending?' Ожидают отправки: '+contractCount(status.counts.pending)+'.':''}</p>${issues.map(issue=>{
       const url=/^[A-Za-z0-9_-]{10,200}$/.test(issue.file||'')?'https://docs.google.com/document/d/'+issue.file+'/edit':'';
-      return `<article data-sync-issue="${esc(issue.deal)}"><strong>${esc(issue.title||'Договор без номера')}</strong>${issue.context?`<small>${esc(issue.context)}</small>`:''}<p>${esc(issue.reason||contractSyncMessage(issue))}</p><div class="document-sync-actions">${open?`<button type="button" class="btn" data-sync-open="${esc(issue.deal)}">Открыть на сайте</button>`:''}${url?`<a class="btn" data-sync-file href="${esc(url)}" target="_blank" rel="noopener">Открыть на Google Диске ↗</a>`:''}</div></article>`;
+      return `<article data-sync-issue="${esc(issue.deal)}"><strong>${esc(issue.title||'Договор без номера')}</strong>${issue.context?`<small>${esc(issue.context)}</small>`:''}<p>${esc(issue.reason||contractSyncMessage(issue))}</p><div class="document-sync-actions">${open?`<button type="button" class="btn" data-sync-open="${esc(issue.deal)}">Открыть на сайте</button>`:''}${url?`<a class="btn" data-sync-file href="${esc(url)}" target="_blank" rel="noopener">Открыть на Google Диске ↗</a>`:''}${url&&issue.canReview&&prepareReview?`<button class="btn" type="button" data-sync-confirm="${esc(issue.deal)}" ${status.siteState==='saved'?'':'disabled'}>Подтвердить сверку</button>`:''}</div></article>`;
     }).join('')}</section>`:''}`;
   const review=element.querySelector('[data-sync-review]'),panel=element.querySelector('[data-sync-issues]');
   review?.addEventListener('click',()=>{const expanded=review.getAttribute('aria-expanded')!=='true';review.setAttribute('aria-expanded',String(expanded));panel.hidden=!expanded;review.querySelector('span').textContent=expanded?'⌃':'⌄';});
   element.querySelectorAll('[data-sync-open]').forEach(button=>button.onclick=()=>{const issue=issues.find(item=>item.deal===button.dataset.syncOpen);if(issue)open?.({kind:'deal',id:issue.deal,folderId:issue.folderId,year:issue.year});});
-  if(focusKey?.kind==='review')review?.focus({preventScroll:true});
+  element.querySelectorAll('[data-sync-confirm]').forEach(button=>button.onclick=()=>{
+    const issue=issues.find(item=>item.deal===button.dataset.syncConfirm);
+    if(issue)openContractReview(issue,button,prepareReview,toast);
+  });
+  if(focusKey?.kind==='confirm')[...element.querySelectorAll('[data-sync-confirm]')].find(button=>button.dataset.syncConfirm===focusKey.id)?.focus({preventScroll:true});
+  else if(focusKey?.kind==='review')review?.focus({preventScroll:true});
   else if(focusKey?.kind==='open')[...element.querySelectorAll('[data-sync-open]')].find(button=>button.dataset.syncOpen===focusKey.id)?.focus({preventScroll:true});
   else if(focusKey?.kind==='file')[...element.querySelectorAll('[data-sync-issue]')].find(row=>row.dataset.syncIssue===focusKey.id)?.querySelector('[data-sync-file]')?.focus({preventScroll:true});
 }
 
-export function mountDocumentTools(host,{getData,open,commit,onRestored,toast,entityId='',getStatus,generateBundle,onRetry}={}){
+export function mountDocumentTools(host,{getData,open,commit,onRestored,toast,entityId='',getStatus,generateBundle,onRetry,prepareReview}={}){
   style();const bar=document.createElement('section');bar.className='document-tools-bar';bar.setAttribute('aria-label','Инструменты документов');
   bar.innerHTML='<div class="document-tools-actions"><button type="button" class="btn" data-document-tool="search">Поиск</button><button type="button" class="btn" data-document-tool="history">История</button><button type="button" class="btn" data-document-tool="trash">Корзина</button>'+(generateBundle?'<button type="button" class="btn" data-document-tool="bundle">Скачать комплект ZIP</button>':'')+(onRetry?'<button type="button" class="btn" data-document-tool="retry" hidden>Повторить сохранение</button>':'')+'</div><div data-document-sync></div><p class="document-tools-error" data-document-tool-error role="alert"></p>';
   host.append(bar);
@@ -327,7 +404,7 @@ export function mountDocumentTools(host,{getData,open,commit,onRestored,toast,en
   function refresh(){
     const current=getData?.()||{},count=current.documentTrash?.length||0;bar.querySelector('[data-document-tool=trash]').textContent='Корзина'+(count?' · '+count:'');
     const status=getStatus?.();bar.querySelector('[data-document-sync]').hidden=!status;
-    if(status){renderDocumentStatus(bar.querySelector('[data-document-sync]'),status.siteLabel?status:documentSyncStatus(status),{open});const retry=bar.querySelector('[data-document-tool=retry]');if(retry)retry.hidden=!['error','offline'].includes(status.site||status.state);}
+    if(status){renderDocumentStatus(bar.querySelector('[data-document-sync]'),status.siteLabel?status:documentSyncStatus(status),{open,prepareReview,toast});const retry=bar.querySelector('[data-document-tool=retry]');if(retry)retry.hidden=!['error','offline'].includes(status.site||status.state);}
   }
   refresh();return {element:bar,refresh,dispose:()=>bar.remove()};
 }

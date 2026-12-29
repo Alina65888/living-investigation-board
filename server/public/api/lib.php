@@ -504,6 +504,7 @@ function handle_api(string $path, string $method, array $me): void
         if((int)prop($body,'revision',0)!==(int)$previous['revision'])fail(409,'Документы только что изменил другой руководитель. Обновите страницу, чтобы не затереть его правки.');
         validate_document_payments($body->data,$previous['data']?json_decode($previous['data']):null);
         validate_document_contracts($body->data,$previous['data']?json_decode($previous['data']):null);
+        validate_document_folders($body->data,$previousData);
         $updates=[]; $key=null;
         if (isset($body->driveBinding)) {
             $change=$body->driveBinding;
