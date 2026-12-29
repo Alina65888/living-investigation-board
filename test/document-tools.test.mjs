@@ -98,3 +98,31 @@ test('readiness and sync states distinguish incomplete data, pending Drive sync,
   const conflict=documentSyncStatus({site:'saved',drive:{state:'blocked',message:'Файл изменен на Диске'}});assert.equal(conflict.state,'review');assert.equal(conflict.siteState,'saved');assert.equal(conflict.driveState,'review');assert.match(conflict.driveLabel,/нужно сверить 1 договор/);
   assert.equal(documentSyncStatus({local:true}).siteLabel,'Сохранено в этом браузере');
 });
+
+test('trash only an empty project by id across all years and restore profiles, links and history',()=>{
+  const data=fixture(),old=structuredClone(data),folder={...data.folders[0],id:'empty',workspaceProjectId:'board',profiles:{2025:{officialName:'Проект'},2026:{code:'К'}}};
+  data.folders.push(folder);
+  const snapshot=structuredClone(data);
+  assert.throws(()=>moveToDocumentTrash(data,'folder','f1'),/сметы.*договоры.*ПП/);
+  assert.deepEqual(data,snapshot);
+  const trash=moveToDocumentTrash(data,'folder','empty',{actor:'Admin'});
+  assert.deepEqual(data.folders,old.folders);
+  assert.deepEqual(data.paymentOrders,old.paymentOrders);
+  assert.equal(documentChanges(snapshot,data)[0].action,'trashed');
+  const beforeRestore=structuredClone(data);
+  restoreDocumentTrash(data,trash.id);
+  assert.deepEqual(data.folders.find(f=>f.id==='empty'),folder);
+  assert.equal(documentChanges(beforeRestore,data)[0].action,'restored');
+  for(const kind of ['deals','estimates','paymentOrders']){
+    const only=fixture();
+    for(const field of ['deals','estimates','paymentOrders'])if(field!==kind)only[field]=[];
+    assert.throws(()=>moveToDocumentTrash(only,'folder','f1'),/пустую папку/);
+  }
+  const deal=moveToDocumentTrash(data,'deal','d');
+  const estimate=moveToDocumentTrash(data,'estimate','e1');
+  const removed=moveToDocumentTrash(data,'folder','f1');
+  for(const entry of [deal,estimate])assert.throws(()=>restoreDocumentTrash(data,entry.id),/восстановите папку/);
+  restoreDocumentTrash(data,removed.id);
+  restoreDocumentTrash(data,deal.id);restoreDocumentTrash(data,estimate.id);
+  assert.deepEqual(data.paymentOrders,old.paymentOrders);
+});

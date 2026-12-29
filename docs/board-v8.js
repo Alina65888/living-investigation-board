@@ -1,7 +1,7 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=115';
-import {hosted,session,isAdmin,loadWorkspace,saveWorkspace,settle} from './workspace-store.js?v=115';
-import {CorkBoard,LINKS} from './corkboard.js?v=115';
-import {wouldCreateCycle} from './schedule.js?v=115';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=116';
+import {hosted,session,isAdmin,loadWorkspace,saveWorkspace,settle} from './workspace-store.js?v=116';
+import {CorkBoard,LINKS} from './corkboard.js?v=116';
+import {wouldCreateCycle} from './schedule.js?v=116';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);

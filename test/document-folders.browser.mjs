@@ -87,6 +87,37 @@ async function setup(role='admin',width=1440){
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
 
 try{
+  {
+    const group=await setup('admin',390),page=group.page;
+    try{
+      await page.locator('[data-view=docs]').click();
+      await page.locator('[data-folder="mant-pearl"]').click();
+      await page.locator('[data-folder-edit]').click();
+      await page.locator('[data-folder-delete]').click();
+      assert.match(await page.locator('[data-card-error]').innerText(),/сметы/);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-folder=""]').click();
+      await page.locator('[data-folder="mant-meetings"]').click();
+      await page.locator('[data-folder-edit]').click();
+      page.removeAllListeners('dialog');page.once('dialog',dialog=>dialog.dismiss());
+      await page.locator('[data-folder-delete]').click();
+      assert.ok(await page.locator('[data-folder-form]').isVisible());
+      page.once('dialog',dialog=>dialog.accept());
+      await page.locator('[data-folder-delete]').click();
+      await page.locator('[data-folder-new]').waitFor();
+      assert.equal(await page.locator('[data-folder="mant-meetings"]').count(),0);
+      assert.equal(group.docs().documentTrash[0].entityId,'mant-meetings');
+      assert.equal(group.docs().documentHistory.at(-1).action,'trashed');
+      await page.reload();
+      await page.locator('[data-document-tool=trash]').click();
+      await page.locator('[data-restore-document]').click();
+      await page.locator('[data-folder="mant-meetings"]').waitFor({state:'attached'});
+      assert.equal(group.docs().documentHistory.at(-1).action,'restored');
+      assert.equal(group.docs().folders.filter(x=>x.id==='mant-meetings').length,1);
+      assert.deepEqual(group.errors,[]);
+      console.log('PASS mobile: protected populated folder, cancel, trash and restore');
+    }finally{await group.context.close();}
+  }
   const mobile=await setup('admin',390),r=mobile.page;
   await r.locator('[data-view="docs"]').click();
   await r.locator('[data-folder]').first().waitFor();

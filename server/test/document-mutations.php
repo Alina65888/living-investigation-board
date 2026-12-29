@@ -16,3 +16,20 @@ $failed=(object)['mutationId'=>'rolled-back-001','data'=>(object)[]];$m=document
 db()->beginTransaction();document_mutation_store($m,2);db()->rollBack();check(document_mutation_replay($m,1)===null,'failed transaction does not claim successful request');
 check(document_mutation((object)['data'=>(object)[]],$admin)===null,'older clients remain compatible');
 echo "PASS document retries: lost response, payload mismatch, newer revision, actor scoping, transactional rollback\n";
+
+$folder=(object)['id'=>'f','name'=>'Проект','profiles'=>(object)['2025'=>(object)['officialName'=>'Проект']]];
+$old=(object)['folders'=>[$folder]];
+$empty=(object)['folders'=>[]];
+expect_http(409,fn()=>validate_document_folders($empty,$old),'hard deletion blocked');
+$deleted=(object)['folders'=>[],'documentTrash'=>[(object)['kind'=>'folder','entityId'=>'f','record'=>clone $folder]]];
+validate_document_folders($deleted,$old);
+validate_document_folders($old,$deleted);
+foreach(['deals','estimates','paymentOrders'] as $group){
+    $new=clone $old;
+    $child=(object)['folderId'=>'f','year'=>'2025'];
+    $new->{$group}=[$group==='paymentOrders'?(object)['source'=>(object)['deal'=>$child]]:$child];
+    expect_http(409,fn()=>validate_document_folders($deleted,$new),'no cascade deletion');
+    $orphan=clone $deleted;$orphan->{$group}=$new->{$group};
+    expect_http(409,fn()=>validate_document_folders($orphan,$deleted),'no restores under trashed parent');
+}
+echo "PASS document folders: recoverable empty only, all years, payment snapshots\n";
