@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Offline doubles: there is deliberately no Drive write endpoint in this test.
 require __DIR__.'/../public/api/deal-archive.php';
+require __DIR__.'/../public/api/drive-generated.php';
 const JSON_FLAGS=JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES;
 class HttpError extends Exception {public function __construct(public int $status,string $text){parent::__construct($text);}}
 function fail(int $s,string $m): never {throw new HttpError($s,$m);}
@@ -58,6 +59,8 @@ check($state[$key]['state']==='ready'&&!isset($state[$key]['pending'])&&!isset($
 check($state[$key]['version']==='4'&&$state[$key]['source']===$body->paragraphs&&dc_stamp_matches($state[$key]['stamp'],$remote),'exact selected contract acknowledged');
 check($state[dc_key('other')]===$before[dc_key('other')]&&count($result['contractLinks'])===2,'other link stays blocked');
 check(dc_stamp_matches(dc_stamp($remote,true),$remote),'old stamps remain readable');
+$act=$remote;unset($act['revisionId']);
+check(gd_native_stamp(['kind'=>'act'],['id'=>'file-one'])===hash('sha256',json_encode($act,JSON_FLAGS)),'contract format change must not invalidate existing acts');
 reject($body);
 $state[$key]=$blocked;
 $body->paragraphs=['Оплата 300 рублей'];
