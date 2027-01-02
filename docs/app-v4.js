@@ -8,10 +8,9 @@ import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=118';
 import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=118';
 import {createTeamUI} from './team-ui.js?v=118'
 import {authGate,openAccount} from './auth-ui.js?v=118'
-import {createDocumentsUI} from './documents.js?v=118';
+import {createDocumentsUI} from './documents.js?v=119';
+import {createProjectDirectory} from './project-directory.js?v=119';
 import {openBackupManager} from './backup-ui.js?v=118';
-import {HQView} from './hq.js?v=118'
-import {LINKS} from './corkboard.js?v=118';
 import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=118';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
@@ -93,12 +92,19 @@ await authGate();
 try{state=await loadState()}catch(e){const root=document.querySelector('#app');root.innerHTML='<div class="connection-error"><h1>Не удалось открыть рабочее пространство</h1><p></p><button onclick="location.reload()">Попробовать ещё раз</button></div>';root.querySelector('p').textContent=e.message;throw e}
 let dirty=false,editGeneration=0;
 let lastWorkView='list',hqFocusId=null;
-let view='home',calendarMode='month',scope='all',assigneeFilter='all',currentProject='all',selectedTaskId=null,selectedProjectId=null,search='',hq=null,saveTimer=null,monthAnchor=new Date(),timelineStart=new Date();
+let view,calendarMode='month',scope='all',assigneeFilter='all',currentProject='all',selectedTaskId=null,selectedProjectId=null,search='',hq=null,saveTimer=null,monthAnchor=new Date(),timelineStart=new Date();
 const initialHash=new URLSearchParams(location.hash.replace(/^#/,''));
 const taskPeopleOptions=()=>assigneeOptions(state.tasks,hosted?session.team:[]);
 const validAssignee=value=>taskPeopleOptions().some(o=>o.key===value)?value:'all';
 assigneeFilter=validAssignee(initialHash.get('assignee'));
-if(['home','board','list','kanban','calendar','people','hq','problems','integrations','notifications','archive','docs','mine','awaiting'].includes(initialHash.get('view')))view=initialHash.get('view');
+const defaultView=()=>isAdmin()?'projects':'home';
+const VIEWS=['projects','docs','home','board','list','kanban','calendar','people','hq','problems','integrations','notifications','archive','mine','awaiting'];
+function routeView(params){
+  const requested=params.get('view');
+  if(VIEWS.includes(requested))return ['docs','projects'].includes(requested)&&!isAdmin()?'home':requested;
+  return ['project','task','focus','scope','assignee','q'].some(key=>params.has(key))?'home':defaultView();
+}
+view=routeView(initialHash);
 if(isWorkView(view)&&view!=='board')lastWorkView=view;
 if(initialHash.get('project')&&state.projects.some(p=>p.id===initialHash.get('project')))currentProject=initialHash.get('project');
 if(initialHash.get('task')&&state.tasks.some(t=>t.id===initialHash.get('task')))selectedTaskId=initialHash.get('task');
@@ -106,8 +112,9 @@ if(initialHash.get('focus')&&state.projects.some(p=>p.id===initialHash.get('focu
 timelineStart.setHours(12,0,0,0);timelineStart.setDate(timelineStart.getDate()-3);
 const app=document.querySelector('#app');
 const teamUI=createTeamUI({statusOf:t=>effectiveStatus(t),statusName:v=>statusName(v),getState:()=>state,getView:()=>view,flush:flushChanges,reload:reloadTeam,modal,toast,setView,rerender:()=>{renderMain();renderInspector()},updateTask,openData:openDataModal,openTask:(id)=>{selectedTaskId=id;selectedProjectId=null;renderInspector()}});
-const documentsUI=createDocumentsUI({toast,getState:()=>state,getProject:()=>currentProject,showAll:()=>{currentProject='all';scope='all';search='';documentsUI.reset();renderAll(true);},routeChanged:updateUrl,openTask:async id=>{await setView('list');selectedTaskId=id;selectedProjectId=null;renderInspector()}});
+const documentsUI=createDocumentsUI({toast,getState:()=>state,getProject:()=>currentProject,showAll:()=>{currentProject='all';scope='all';search='';documentsUI.reset();renderAll(true);},routeChanged:updateDocumentRoute,openTask:async id=>{await setView('list');selectedTaskId=id;selectedProjectId=null;renderInspector()}});
 documentsUI.restoreRoute(initialHash);
+const renderProjectDirectory=createProjectDirectory({openDocument:openDocumentArea,openAction:openDirectoryAction});
 const workflow=createWorkflow({getState:()=>state,getTasks:()=>dailyTasks(state.tasks,state.projects,search),getSearch:()=>search,clearSearch:()=>{search='';const input=document.querySelector('#search');if(input)input.value='';renderMain();updateUrl();},modal,toast,setView,updateTask,deleteTask,blockers:autoBlockers,help:(id,reason)=>teamUI.openProblem(id,reason),answerProblem:x=>teamUI.answer(x),documents:documentsUI,openTask:id=>{selectedTaskId=id;selectedProjectId=null;renderInspector()},closeTask:()=>{selectedTaskId=null;renderInspector()},flush:flushChanges,reload:reloadTeam,addTask});
 async function flushChanges(){clearTimeout(saveTimer);await settle();if(dirty){await persist();dirty=false;}if(hasConflict())throw new Error('Обновите общую базу перед продолжением.');if(!dirty&&!isPending())setSaveState(hosted?'Общая база · сохранено':'На устройстве · сохранено');}
 async function reloadTeam(){state=normalizeState(await loadWorkspace());scheduleCache.clear();if(!state.tasks.some(t=>t.id===selectedTaskId))selectedTaskId=null;renderAll(false);}
@@ -160,7 +167,7 @@ const routeState=()=>({hq:true,scroll:0,entry:crypto.randomUUID()});
 function updateUrl(replace=false){
   if(restoringRoute)return;
   const q=new URLSearchParams;
-  if(view!=='home')q.set('view',view);
+  if(view!=='home'||defaultView()!=='home')q.set('view',view);
   if(currentProject!=='all')q.set('project',currentProject);
   if(scope!=='all')q.set('scope',scope);
   if(assigneeFilter!=='all')q.set('assignee',assigneeFilter);
@@ -169,26 +176,93 @@ function updateUrl(replace=false){
   if(view==='docs')documentsUI.writeRoute(q);
   const url=location.pathname+location.search+(q.size?'#'+q:'');
   if(!routeReady){history.replaceState(routeState(),'',url);routeReady=true;}
-  else if(url!==location.pathname+location.search+location.hash)history[replace?'replaceState':'pushState'](routeState(),'',url);
+  else if(url!==location.pathname+location.search+location.hash){
+    const state=replace&&history.state?.hq?history.state:routeState();
+    history[replace?'replaceState':'pushState'](state,'',url);
+  }
 }
 function restoreRoute(){
   restoringRoute=true;
   const savedScroll=routeScroll.get(history.state?.entry)??history.state?.scroll??0;
   const q=new URLSearchParams(location.hash.slice(1));
-  view=['home','mine','list','kanban','calendar','board','hq','people','problems','docs','integrations','notifications','archive','awaiting'].includes(q.get('view'))?q.get('view'):'home';
-  if(view==='docs'&&!isAdmin())view='home';
+  const previous=view;
+  view=routeView(q);
+  if(previous==='board'&&view!=='board')void boardModule?.then(module=>module.closeBoard());
   currentProject=q.get('project')==='inbox'||state.projects.some(p=>p.id===q.get('project'))?q.get('project'):'all';
   assigneeFilter=validAssignee(q.get('assignee'));
   scope=SCOPES.some(([k])=>k===q.get('scope'))?q.get('scope'):'all';search=q.get('q')||'';
   selectedTaskId=state.tasks.some(t=>t.id===q.get('task'))?q.get('task'):null;
   selectedProjectId=!selectedTaskId&&state.projects.some(p=>p.id===q.get('focus'))?q.get('focus'):null;
   if(isWorkView(view)&&view!=='board')lastWorkView=view;
-  documentsUI.restoreRoute(q);renderAll(true);restoringRoute=false;
-  requestAnimationFrame(()=>{const area=document.querySelector('#main .main-scroll');if(area)area.scrollTop=savedScroll;});
+  documentsUI.restoreRoute(q);const result=renderAll(true,{replaceDocumentRoute:true});restoringRoute=false;
+  const entry=history.state?.entry;
+  void Promise.resolve(result).then(()=>requestAnimationFrame(()=>{
+    if(history.state?.entry!==entry)return;
+    const area=document.querySelector('#main .main-scroll');if(area)area.scrollTop=savedScroll;
+  }));
 }
 addEventListener('popstate',restoreRoute);
 document.addEventListener('scroll',e=>{if(!restoringRoute&&e.target.matches?.('#main .main-scroll')){const entry=history.state?.entry;if(entry){routeScroll.set(entry,e.target.scrollTop);if(routeScroll.size>200)routeScroll.delete(routeScroll.keys().next().value);}}},true);
-async function setView(next){if(isWorkView(next)&&next!=='board')lastWorkView=next;if(next==='board'&&dirty){clearTimeout(saveTimer);try{await persist();dirty=false;}catch(e){showSaveRecovery(e);return;}}if(next==='docs'&&!isAdmin())return;if(view==='docs'&&next!=='docs'){try{await documentsUI.flush();}catch(e){toast(e.message);return;}}view=next;if(next==='home')workflow.resetHome();if(!isWorkView(next)){selectedTaskId=null;selectedProjectId=null;}document.querySelectorAll('.view-tabs [data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));document.querySelector('[data-place=work]')?.classList.toggle('active',isWorkView(view));renderMain();renderInspector();updateUrl()}
+let boardModule,mainGeneration=0,replaceDocumentGeneration=-1;
+function updateDocumentRoute(){
+  const replace=replaceDocumentGeneration===mainGeneration;
+  replaceDocumentGeneration=-1;
+  updateUrl(replace);
+}
+function documentWorkspace(){return view==='projects'||view==='docs';}
+
+async function setView(next,options={}){
+  if((next==='docs'||next==='projects')&&!isAdmin())return false;
+  if(next==='board'&&dirty){
+    clearTimeout(saveTimer);
+    try{await persist();dirty=false;}catch(error){showSaveRecovery(error);return false;}
+  }
+  if(view==='docs'&&(next!=='docs'||options.documentRoute)){
+    try{await documentsUI.flush();}catch(error){toast(error.message);return false;}
+  }
+  if(options.documentRoute){
+    currentProject='all';scope='all';assigneeFilter='all';search='';
+    document.querySelector('#search').value='';
+    documentsUI.restoreRoute(options.documentRoute);
+  }
+  if(isWorkView(next)&&next!=='board')lastWorkView=next;
+  const previous=view;
+  view=next;
+  if(previous==='board'&&next!=='board')void boardModule?.then(module=>module.closeBoard());
+  if(next==='home')workflow.resetHome();
+  if(!isWorkView(next)){selectedTaskId=null;selectedProjectId=null;}
+  syncShellNavigation();
+  if(!documentWorkspace()&&(previous==='docs'||previous==='projects'))renderSidebar();
+  const rendering=renderMain(),generation=mainGeneration;
+  if(next==='docs'){
+    await rendering;
+    if(generation!==mainGeneration)return false;
+    renderInspector();
+  }else{
+    renderInspector();
+    await rendering;
+  }
+  return generation===mainGeneration;
+}
+
+async function openDocumentArea(params){
+  if(await setView('docs',{documentRoute:params})){
+    const heading=document.querySelector('#main h1');
+    if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+    return true;
+  }
+  return false;
+}
+
+async function openDirectoryAction(action){
+  const controls={project:'[data-folder-new]',deal:'[data-new-deal]',drive:'[data-open-drive]'};
+  if(!controls[action]||!await openDocumentArea(new URLSearchParams()))return;
+  const button=document.querySelector(`#main ${controls[action]}`);
+  if(button){
+    if(action==='deal')replaceDocumentGeneration=mainGeneration;
+    button.focus({preventScroll:true});button.click();
+  }
+}
 
 const criticalPath=p=>projectSchedule(p).chain;
 function allCriticalIds(){const set=new Set();for(const p of state.projects)projectSchedule(p.id).chain.forEach(x=>set.add(x));return set}
@@ -231,8 +305,42 @@ function addRelation(a,b,type='blocks'){if(!isAdmin()){toast('Действие �
 const WORK_VIEWS=[['list','Список'],['kanban','Доска'],['calendar','Календарь'],['board','Свободный холст'],['hq','Связи']];
 function isWorkView(v){return['list','kanban','calendar','board','hq'].includes(v)}
 const SCOPES=[['all','Все'],['overdue','Просрочено'],['today','Сегодня'],['week','Неделя'],['blocked','Заблокировано'],['approval','Ждут решения'],['risks','Риски'],['critical','Критический путь']];
-function places(){return [['home',hosted&&!isAdmin()?'Мои задачи':'Сегодня'],['work','Проекты'],...(isAdmin()?[['docs','Документы']]:[]),['people','Команда']];}
-function placeTab([v,n]){return v==='work'?`<button class="tab ${isWorkView(view)?'active':''}" data-place="work">${n}</button>`:`<button class="tab ${view===v?'active':''}" data-view="${v}">${n}</button>`;}
+function places(){
+  if(isAdmin())return [['projects','Проекты'],['docs','Документы'],...(hosted?[['letters','Письма и макеты']]:[]),['home','Сегодня']];
+  return [['home','Мои задачи'],['work','Проекты'],['people','Команда']];
+}
+function placeTab([key,label]){
+  const attr=key==='work'?'data-place="work"':key==='letters'?'data-open-letters':`data-view="${key}"`;
+  return `<button type="button" class="tab" ${attr}>${label}</button>`;
+}
+function syncKeyboardViewport(){
+  const shell=document.querySelector('.document-workspace');
+  if(!shell||!window.visualViewport)return;
+  const field=document.activeElement;
+  const editable=field?.matches('textarea,[contenteditable=true],input:not([type=button],[type=checkbox],[type=radio],[type=submit],[type=file],[readonly])');
+  const keyboard=editable&&matchMedia('(max-width:760px)').matches&&visualViewport.scale===1&&innerHeight-visualViewport.height>130;
+  shell.classList.toggle('keyboard-open',!!keyboard);
+  if(keyboard)shell.style.setProperty('--directory-visible-height',`${Math.round(visualViewport.height)}px`);
+  else shell.style.removeProperty('--directory-visible-height');
+}
+window.visualViewport?.addEventListener('resize',syncKeyboardViewport,{passive:true});
+document.addEventListener('focusin',syncKeyboardViewport);
+document.addEventListener('focusout',()=>queueMicrotask(syncKeyboardViewport));
+
+function syncShellNavigation(){
+  const shell=document.querySelector('.app-shell');
+  shell.classList.toggle('document-workspace',documentWorkspace());
+  if(documentWorkspace())syncKeyboardViewport();else shell.classList.remove('keyboard-open');
+  for(const button of shell.querySelectorAll('.view-tabs [data-view], .view-tabs [data-place]')){
+    const active=button.dataset.place==='work'?isWorkView(view):button.dataset.view===view;
+    button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  }
+}
+async function openLetters(){
+  try{await flushChanges();if(view==='docs')await documentsUI.flush();location.href=isAdmin()?'letters.html?tab=library':'letters.html';}
+  catch(error){toast(error.message);}
+}
 function workBar(main){
   if(!isWorkView(view))return;const bar=document.createElement('div');bar.className='work-bar';
   bar.innerHTML=`<div class="work-views" aria-label="Как показать задачи">${WORK_VIEWS.slice(0,3).map(([v,n])=>`<button aria-pressed="${view===v}" class="${view===v?'active':''}" data-view="${v}">${n}</button>`).join('')}</div><label class="scope-select project-select">Проект <select data-project-select><option value="all">Все проекты</option><option value="inbox" ${currentProject==='inbox'?'selected':''}>Входящие</option>${state.projects.filter(p=>!p.archived).map(p=>`<option value="${esc(p.id)}" ${p.id===currentProject?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="scope-select assignee-select">Исполнитель <select data-assignee-select>${taskPeopleOptions().map(o=>`<option value="${esc(o.key)}" ${o.key===assigneeFilter?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label><label class="scope-select">Показать <select data-scope>${SCOPES.filter(([v])=>!['risks','critical'].includes(v)||v===scope).map(([v,n])=>`<option value="${v}" ${scope===v?'selected':''}>${n}</option>`).join('')}</select></label><details class="work-tools"><summary>Дополнительно</summary><div><label>Инструмент <select data-more-view><option value="">Выберите</option>${WORK_VIEWS.slice(3).map(([v,n])=>`<option value="${v}" ${view===v?'selected':''}>${n}</option>`).join('')}</select></label>${isAdmin()?`<label>Анализ <select data-analysis><option value="all">Без фильтра</option>${SCOPES.filter(([v])=>['risks','critical'].includes(v)).map(([v,n])=>`<option value="${v}" ${scope===v?'selected':''}>${n}</option>`).join('')}</select></label>`:''}</div></details>${currentProject!=='all'&&currentProject!=='inbox'?'<button class="btn" data-project-info>О проекте</button>':''}${currentProject!=='all'&&currentProject!=='inbox'&&isAdmin()?'<button class="btn" data-project-docs>Документы проекта</button>':''}`;
@@ -244,14 +352,21 @@ function workBar(main){
   bar.querySelector('[data-project-docs]')?.addEventListener('click',()=>{documentsUI.reset();setView('docs');});
 }
 function shell(){
-  app.innerHTML=`<div class="app-shell"><header class="topbar"><div class="brand"><div class="mark"></div><div><strong>Проектная</strong><small>${hosted?esc(session.me.name)+' · '+(isAdmin()?'Администратор':'Участник'):'Мои проекты · на этом устройстве'}</small></div></div><nav class="view-tabs" aria-label="Разделы">${places().map(placeTab).join('')}</nav><div class="top-search"><input id="search" aria-label="Поиск" placeholder="Поиск задач, проектов, людей…" value="${esc(search)}"></div><span class="save-state" id="saveState">${dirty?'Сохраняю…':hosted?'Общая база':'На устройстве'}</span><div class="top-actions">${!hosted&&TEAM_URL?`<a class="btn team-mode" href="${TEAM_URL}">Командный режим ↗</a>`:''}${hosted?'<button class="btn notification-button" data-view="notifications" title="Уведомления" aria-label="Уведомления"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span data-unread></span></button>':''}<button class="btn journey-menu" id="mobileMenu" aria-label="Открыть меню">Меню</button><button class="btn primary" id="newTask">+ Задача</button></div></header><aside class="sidebar" id="sidebar"></aside><main class="main" id="main"></main><aside class="inspector" id="inspector"></aside></div>`;
-  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));document.querySelector('[data-place=work]').onclick=()=>setView(lastWorkView);
-  document.querySelector('#search').oninput=e=>{search=e.target.value;renderMain();updateUrl(true)};
-  document.querySelector('#newTask').onclick=openTaskModal;document.querySelector('#mobileMenu').onclick=openMobileMenu;
-
+  app.innerHTML=`<div class="app-shell ${isAdmin()?'administrator-shell':''}"><header class="topbar"><div class="brand"><div class="mark"></div><div><strong>Проектная</strong><small>${hosted?esc(session.me.name)+' · '+(isAdmin()?'Администратор':'Участник'):'Мои проекты · на этом устройстве'}</small></div></div><nav class="view-tabs" aria-label="Разделы">${places().map(placeTab).join('')}</nav><div class="top-search"><input id="search" aria-label="Поиск по задачам" placeholder="Поиск задач, проектов, людей…" value="${esc(search)}"></div><span class="save-state" id="saveState" role="status">${dirty?'Сохраняю…':hosted?'Общая база':'На устройстве'}</span><div class="top-actions">${!hosted&&TEAM_URL?`<a class="btn team-mode" href="${TEAM_URL}">Командный режим ↗</a>`:''}${hosted?'<button class="btn notification-button" data-view="notifications" title="Уведомления" aria-label="Уведомления"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span data-unread></span></button>':''}<button type="button" class="btn journey-menu" id="mobileMenu" aria-haspopup="dialog">${isAdmin()?'Ещё':'Меню'}</button><button class="btn primary" id="newTask" aria-label="Новая задача">+ Задача</button></div></header><aside class="sidebar" id="sidebar"></aside><main class="main" id="main"></main><aside class="inspector" id="inspector"></aside></div>`;
+  app.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{
+    if(button.dataset.view==='docs'&&view!=='docs')return openDocumentArea(new URLSearchParams());
+    return setView(button.dataset.view);
+  });
+  const work=app.querySelector('[data-place=work]');
+  if(work)work.onclick=()=>setView(lastWorkView);
+  app.querySelector('[data-open-letters]')?.addEventListener('click',openLetters);
+  app.querySelector('#search').oninput=event=>{search=event.target.value;renderMain();updateUrl(true);};
+  app.querySelector('#newTask').onclick=openTaskModal;
+  app.querySelector('#mobileMenu').onclick=openMobileMenu;
+  syncShellNavigation();
 }
 function renderSidebar(){
-  const el=document.querySelector('#sidebar');if(!el)return;
+  const el=document.querySelector('#sidebar');if(!el||documentWorkspace())return;
   const inbox=state.tasks.filter(t=>!t.projectId||t.inbox).length;
   const activeProjects=state.projects.filter(p=>!p.archived);
   let html=`<div class="side-title"><b>Пространство</b><button class="icon-btn" id="newOrg" aria-label="Управление пространствами" title="Управление пространствами">⚙</button></div><div class="tree"><div class="project-link ${currentProject==='inbox'?'active':''}" data-project="inbox" role="button" tabindex="0"><span>📥 Входящие</span><span class="count-pill">${inbox}</span></div><div class="project-link all-projects ${currentProject==='all'?'active':''}" data-project="all" role="button" tabindex="0"><span>Все проекты</span><span class="count-pill">${activeProjects.length}</span></div>`;
@@ -269,8 +384,66 @@ function pageTitle(){if(currentProject==='inbox')return'Входящие';if(cur
 function contextName(){if(currentProject==='inbox')return'Входящие';if(currentProject!=='all')return projectBy(currentProject)?.name||'Проект';return'Все проекты'}
 function contextBar(main){if(view==='board')return;if(hosted&&['home','mine'].includes(view)){if(!isAdmin()||view==='mine'||!search)return;const bar=document.createElement('div');bar.className='context-bar';bar.innerHTML='<span>Поиск по всем проектам:</span><b></b><button class="btn mini">Сбросить поиск</button>';bar.querySelector('b').textContent=search;bar.querySelector('button').onclick=()=>{search='';document.querySelector('#search').value='';renderMain();updateUrl()};main.prepend(bar);return;}const names={today:'Срок сегодня',overdue:'Просрочено',blocked:'Заблокировано',week:'Ближайшие 7 дней',risks:'Риски',approval:'Ждут решения',critical:'Критический путь'};const active=currentProject!=='all'||(scope!=='all'&&!isWorkView(view))||!!search||(isWorkView(view)&&assigneeFilter!=='all');if(!active)return;const bar=document.createElement('div');bar.className='context-bar';bar.innerHTML=`<span>Показано:</span><b>${esc(contextName())}</b>${scope!=='all'?`<b>${esc(names[scope]||scope)}</b>`:''}${isWorkView(view)&&assigneeFilter!=='all'?`<b>${esc(taskPeopleOptions().find(o=>o.key===assigneeFilter)?.label||'Исполнитель')}</b>`:''}${search?`<b>Поиск: ${esc(search)}</b>`:''}<button class="btn mini" data-reset-context>Сбросить</button>`;main.prepend(bar);bar.querySelector('[data-reset-context]').onclick=()=>{currentProject='all';scope='all';assigneeFilter='all';search='';selectedTaskId=null;selectedProjectId=null;document.querySelector('#search').value='';renderAll(false);updateUrl()}}
 let lastRenderedView=null;
-function renderMain(){const renderKey=[view,isWorkView(view)?currentProject:'',isWorkView(view)?scope:'',isWorkView(view)?assigneeFilter:'',search].join('|');const saved=lastRenderedView===renderKey?captureSurface(document.querySelector('#main')):null;renderMainContent();restoreSurface(document.querySelector('#main'),saved);lastRenderedView=renderKey;}
-function renderMainContent(){documentsUI.cancelRender();const main=document.querySelector('#main');if(!main)return;main.classList.remove('has-workbar');if(hq){hqSaved={key:hqKey(),view:hq.view};hq.destroy();hq=null}if(view==='board'){main.innerHTML='<div class="loading-state">Открываю доску…</div>';window.dispatchEvent(new CustomEvent('living-hq:open-board'));return}const items=filteredTasks();if(view==='home'&&hosted)workflow.home(main);else if(view==='mine'&&hosted)workflow.mine(main);else if(view==='awaiting'&&hosted)workflow.awaiting(main);else if(view==='notifications'&&hosted)workflow.notifications(main);else if(view==='archive'&&hosted)workflow.archive(main);else if(view==='home')renderHome(main,items);else if(view==='list')renderList(main,items);else if(view==='kanban')renderKanban(main,items);else if(view==='calendar')renderCalendar(main,items);else if(view==='people')renderPeople(main,items);else if(view==='problems')teamUI.problems(main);else if(view==='docs'&&isAdmin())documentsUI.render(main).then(()=>{if(view==='docs'&&history.state?.scroll)main.querySelector('.main-scroll')?.scrollTo(0,history.state.scroll);});else if(view==='integrations')teamUI.integrations(main);else renderHQ(main,items);workBar(main);contextBar(main)}
+function renderMain({replaceDocumentRoute=false}={}){
+  const main=document.querySelector('#main');
+  if(!main)return;
+  const renderKey=[view,isWorkView(view)?currentProject:'',isWorkView(view)?scope:'',isWorkView(view)?assigneeFilter:'',search].join('|');
+  const saved=lastRenderedView===renderKey?captureSurface(main):null,generation=++mainGeneration;
+  if(replaceDocumentRoute&&view==='docs')replaceDocumentGeneration=generation;
+  const isCurrent=()=>main.isConnected&&generation===mainGeneration;
+  const result=renderMainContent(main,isCurrent);
+  lastRenderedView=renderKey;
+  if(result)return result.then(()=>{if(isCurrent())restoreSurface(main,saved);});
+  restoreSurface(main,saved);
+}
+function renderMainContent(main,isCurrent){
+  documentsUI.cancelRender();
+  main.classList.remove('has-workbar');
+  if(hq){hqSaved={key:hqKey(),view:hq.view};hq.destroy();hq=null;}
+  if(view==='projects')return renderProjectDirectory(main,isCurrent);
+  if(view==='docs'&&isAdmin())return documentsUI.render(main);
+  if(view==='board')return renderBoardView(main,isCurrent);
+  if(view==='home'&&hosted)workflow.home(main);
+  else if(view==='mine'&&hosted)workflow.mine(main);
+  else if(view==='awaiting'&&hosted)workflow.awaiting(main);
+  else if(view==='notifications'&&hosted)workflow.notifications(main);
+  else if(view==='archive'&&hosted)workflow.archive(main);
+  else if(view==='problems')teamUI.problems(main);
+  else if(view==='integrations')teamUI.integrations(main);
+  else if(view==='hq')return renderHQView(main,isCurrent);
+  else{
+    const items=filteredTasks();
+    if(view==='home')renderHome(main,items);
+    else if(view==='list')renderList(main,items);
+    else if(view==='kanban')renderKanban(main,items);
+    else if(view==='calendar')renderCalendar(main,items);
+    else renderPeople(main,items);
+  }
+  workBar(main);contextBar(main);
+}
+async function renderBoardView(main,isCurrent){
+  main.innerHTML='<div class="loading-state" role="status">Открываю доску…</div>';
+  try{
+    boardModule??=import('./board-v8.js?v=119');
+    const module=await boardModule;
+    if(isCurrent())await module.openBoard(isCurrent);
+  }catch(error){
+    boardModule=null;
+    if(!isCurrent())return;
+    main.innerHTML='<div class="main-scroll"><h1>Не удалось открыть доску</h1><p role="alert"></p><button type="button" class="btn">Вернуться к задачам</button></div>';
+    main.querySelector('p').textContent=error.message;
+    main.querySelector('button').onclick=()=>setView(lastWorkView);
+  }
+}
+async function renderHQView(main,isCurrent){
+  main.innerHTML='<div class="loading-state" role="status">Открываю связи…</div>';
+  try{
+    const [{HQView},{LINKS}]=await Promise.all([import('./hq.js?v=118'),import('./corkboard.js?v=118')]);
+    if(!isCurrent())return;
+    renderHQ(main,HQView,LINKS);
+  }catch{if(isCurrent())renderHQFallback(main);}
+  if(isCurrent()){workBar(main);contextBar(main);}
+}
 function taskStatusChip(t){const st=effectiveStatus(t),auto=st==='blocked'&&t.status!=='blocked';return`<span class="status-chip status-${st}">${statusName(st)}${auto?' · авто':''}</span>`}
 function nextAction(p){const tasks=projectTasks(p.id).filter(t=>effectiveStatus(t)!=='done').sort((a,b)=>{const ar=isRisk(a)?0:1,br=isRisk(b)?0:1;return ar-br||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')});return tasks[0]}
 // Each open task that needs someone becomes one sentence with the button that resolves it.
@@ -363,7 +536,7 @@ function renderTimeline(el,items){
 
 let hqSaved=null;
 const hqKey=()=>`${currentProject}|${scope}`;
-function renderHQ(main){
+function renderHQ(main,HQView,LINKS){
   main.innerHTML=`<div class="hq-shell"><div class="hq-canvas" id="hqCanvas"></div><div class="hq-toolbar"><span class="hq-title" title="Тяните фон — двигать доску · колесо — масштаб · двойной клик — открыть задачу · клик по нити — выбрать связь">Связи</span><button class="btn active" data-hqmode="select">Выбор</button><button class="btn" data-hqmode="connect">Протянуть нить</button><button class="btn" id="fitHQ">Показать всё</button><button class="btn ${scope==='critical'?'active':''}" id="criticalHQ">Критический путь</button></div><aside class="ib-legend"><h4>Нити</h4>${REL_TYPES.map(([v,n])=>`<div><i class="${v==='related'?'dash':''}" style="--c:${LINKS[v].color}"></i>${esc(n.toLowerCase())}</div>`).join('')}</aside><div class="ib-linkbar" hidden></div><div class="ib-choice" hidden></div></div>`;
   const linkbar=main.querySelector('.ib-linkbar'),choice=main.querySelector('.ib-choice');
   const showLink=l=>{if(!l){linkbar.hidden=true;return}const a=taskBy(l.a),b=taskBy(l.b),label=(REL_TYPES.find(x=>x[0]===l.type)?.[1]||'Связано').toLowerCase();linkbar.innerHTML=`<span class="ib-linkbar-text"><b>${esc(a?.title||'Задача')}</b> <em style="--c:${LINKS[l.type]?.color||LINKS.related.color}">${esc(label)}</em> <b>${esc(b?.title||'Задача')}</b></span>${isAdmin()?'<button class="danger" data-del-link>Удалить связь</button>':''}<button data-close-link aria-label="Закрыть">✕</button>`;linkbar.hidden=false;linkbar.querySelector('[data-close-link]').onclick=()=>{linkbar.hidden=true;hq?.select(null)};const del=linkbar.querySelector('[data-del-link]');if(del)del.onclick=()=>{state.relations=state.relations.filter(r=>l.id?r.id!==l.id:!(r.sourceId===l.a&&r.targetId===l.b&&r.type===l.type));scheduleSave();renderInspector();renderMain();toast('Связь удалена')}};
@@ -382,7 +555,7 @@ function renderHQ(main){
     if(hqFocusId){const id=hqFocusId;hqFocusId=null;requestAnimationFrame(()=>hq?.focus(id))}else if(hqSaved&&hqSaved.key===hqKey())hq.restore(hqSaved.view);else requestAnimationFrame(()=>hq?.fit());
   }catch(e){console.warn('Relations board unavailable',e);renderHQFallback(main)}
 }
-function renderHQFallback(main){const items=filteredTasks(),ids=new Set(items.map(t=>t.id)),rels=state.relations.filter(r=>ids.has(r.sourceId)&&ids.has(r.targetId));main.innerHTML=`<div class="main-scroll relation-fallback"><div class="page-head"><div><div class="eyebrow">Упрощённый режим</div><h1>Связи задач</h1><p>Не удалось открыть доску связей. Все зависимости остаются доступны в списке.</p></div><button class="btn" data-try-3d>Открыть доску снова</button></div><div class="relation-projects">${state.projects.filter(p=>!p.archived&&(currentProject==='all'||p.id===currentProject)).map(p=>`<section class="relation-project"><h2>${esc(p.name)}</h2>${items.filter(t=>t.projectId===p.id).map(t=>`<button data-task="${t.id}" class="relation-task"><b>${esc(t.title)}</b>${taskStatusChip(t)}<small>${esc(t.assignee||'Без ответственного')} · ${fmtDate(t.dueDate)}</small></button>`).join('')||'<div class="home-empty">Нет задач</div>'}</section>`).join('')}</div><section class="relation-list"><h2>Зависимости</h2>${rels.map(r=>`<button data-task="${r.sourceId}"><b>${esc(taskBy(r.sourceId)?.title||'Задача')}</b><span>${esc(REL_TYPES.find(x=>x[0]===r.type)?.[1]||r.type).toLowerCase()} →</span><b>${esc(taskBy(r.targetId)?.title||'Задача')}</b></button>`).join('')||'<div class="home-empty">Связей пока нет</div>'}</section></div>`;main.querySelectorAll('[data-task]').forEach(x=>x.onclick=()=>{selectedTaskId=x.dataset.task;selectedProjectId=null;renderInspector()});main.querySelector('[data-try-3d]').onclick=()=>renderHQ(main)}
+function renderHQFallback(main){const items=filteredTasks(),ids=new Set(items.map(t=>t.id)),rels=state.relations.filter(r=>ids.has(r.sourceId)&&ids.has(r.targetId));main.innerHTML=`<div class="main-scroll relation-fallback"><div class="page-head"><div><div class="eyebrow">Упрощённый режим</div><h1>Связи задач</h1><p>Не удалось открыть доску связей. Все зависимости остаются доступны в списке.</p></div><button class="btn" data-try-3d>Открыть доску снова</button></div><div class="relation-projects">${state.projects.filter(p=>!p.archived&&(currentProject==='all'||p.id===currentProject)).map(p=>`<section class="relation-project"><h2>${esc(p.name)}</h2>${items.filter(t=>t.projectId===p.id).map(t=>`<button data-task="${t.id}" class="relation-task"><b>${esc(t.title)}</b>${taskStatusChip(t)}<small>${esc(t.assignee||'Без ответственного')} · ${fmtDate(t.dueDate)}</small></button>`).join('')||'<div class="home-empty">Нет задач</div>'}</section>`).join('')}</div><section class="relation-list"><h2>Зависимости</h2>${rels.map(r=>`<button data-task="${r.sourceId}"><b>${esc(taskBy(r.sourceId)?.title||'Задача')}</b><span>${esc(REL_TYPES.find(x=>x[0]===r.type)?.[1]||r.type).toLowerCase()} →</span><b>${esc(taskBy(r.targetId)?.title||'Задача')}</b></button>`).join('')||'<div class="home-empty">Связей пока нет</div>'}</section></div>`;main.querySelectorAll('[data-task]').forEach(x=>x.onclick=()=>{selectedTaskId=x.dataset.task;selectedProjectId=null;renderInspector()});main.querySelector('[data-try-3d]').onclick=()=>renderMain()}
 function renderHQData(){if(!hq)return;const tasks=filteredTasks().map(t=>({...t,status:effectiveStatus(t)})),ids=new Set(tasks.map(t=>t.id)),projects=currentProject==='all'||currentProject==='inbox'?state.projects:state.projects.filter(p=>p.id===currentProject);hq.setData({projects,tasks,stages:state.stages,relations:state.relations.filter(r=>ids.has(r.sourceId)&&ids.has(r.targetId))});if(selectedTaskId&&ids.has(selectedTaskId))hq.select(selectedTaskId)}
 
 function renderInspector(){const el=document.querySelector('#inspector');if(!el)return;updateUrl();if(selectedTaskId){const task=taskBy(selectedTaskId);if(hosted&&task)return workflow.inspector(el,task,renderTaskInspector);renderTaskInspector(el,task);if(task&&isAdmin())documentsUI.mountLinks(el,task);return;}if(selectedProjectId){renderProjectInspector(el,projectBy(selectedProjectId));if(isAdmin())documentsUI.mountLinks(el,{projectId:selectedProjectId});if(!isAdmin())el.querySelectorAll('input,textarea,select,button:not(#closeInspector)').forEach(c=>c.disabled=true);return;}el.className='inspector empty';el.innerHTML='<div><b>Выберите задачу или проект</b><p>Здесь появятся детали, этапы, вехи и зависимости.</p></div>'}
@@ -454,22 +627,53 @@ function startClean(){if(!isAdmin()){toast('Действие доступно а
 function exportWorkspace(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`proektnaya-${todayISO()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Резервная копия сохранена')}
 function openDataModal(){if(hosted&&isAdmin())return openBackupManager({getState:()=>state,flush:async()=>{await flushChanges();await documentsUI.flush();},restoreProject:async pid=>{const p=projectBy(pid);if(!p)throw Error('Проект больше не найден. Обновите общую базу.');p.archived=false;scheduleSave();await flushChanges();renderAll(true);},toast,onRestored:()=>{dirty=false;location.reload();},importWorkspace:async incoming=>{state=normalizeState(incoming);currentProject='all';scope='all';search='';selectedTaskId=null;selectedProjectId=null;await persist();dirty=false;renderAll(true);toast('Проекты и задачи восстановлены');}});const archived=state.projects.filter(p=>p.archived);const b=modal(`<h2>Данные и резервная копия</h2><p class="data-note">${hosted?'Проекты хранятся в общей базе команды. Импорт заменит все общие проекты и задачи. Сначала скачайте копию.':'Проекты хранятся на этом устройстве. Для переноса в командную версию скачайте копию и загрузите её там от имени руководителя.'}</p><div class="data-actions"><button class="btn primary" data-export>Скачать копию</button><label class="btn file-btn">Загрузить копию<input type="file" accept="application/json,.json" data-import></label></div>${archived.length?`<div class="ins-section"><h3>Архив</h3>${archived.map(p=>`<button class="archive-row" data-restore="${p.id}">${esc(p.name)}<span>Восстановить</span></button>`).join('')}</div>`:''}<div class="modal-actions"><button class="btn ghost" data-close>Закрыть</button></div>`);b.querySelector('[data-export]').onclick=exportWorkspace;b.querySelector('[data-import]').onchange=e=>{const file=e.target.files?.[0];if(!file)return;const reader=new FileReader;reader.onload=()=>{try{const incoming=JSON.parse(reader.result);if(!incoming||!Array.isArray(incoming.projects)||!Array.isArray(incoming.tasks))throw new Error;if(!isAdmin()){toast('Импорт доступен администратору');return;}if(!confirm('Заменить все проекты и задачи содержимым копии?'))return;state=normalizeState(incoming);currentProject='all';scope='all';search='';selectedTaskId=null;selectedProjectId=null;scheduleSave();b.remove();renderAll(true);toast('Резервная копия загружена')}catch{b.querySelector('.data-note').textContent='Файл не похож на резервную копию Проектная.'}};reader.readAsText(file)};b.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>{const p=projectBy(x.dataset.restore);if(p)p.archived=false;scheduleSave();b.remove();renderAll(true);toast('Проект восстановлен')});b.querySelector('[data-close]').onclick=()=>b.remove()}
 function openMobileMenu(){
-  const entries=[...(isAdmin()?[['project','+ Новый проект']]:[]),...(hosted&&isAdmin()?[['mine','Мои задачи']]:[]),...(hosted?[['awaiting','Ждут моего ответа'],['letters','Благодарственные письма']]:[]),['problems','Помощь и вопросы'],...(hosted?[['notifications','Уведомления'],['refresh','Обновить данные']]:[]),...(isAdmin()?[['data','Данные и резервная копия'],...(hosted?[['archive','Архив задач']]:[])]:[]),['integrations','Подключения'],...(hosted?[['account','Аккаунт и пароль']]:[]),['all','Все проекты']];
-  const b=modal(`<h2>Меню</h2><div class="mobile-action-list">${entries.map(([key,label])=>`<button class="btn" data-menu-action="${key}">${label}</button>`).join('')}</div>${accentMenu()}<div class="modal-actions"><button class="btn ghost" data-close>Закрыть</button></div>`);
-  bindAccentMenu(b);b.querySelectorAll('[data-menu-action]').forEach(btn=>btn.onclick=()=>{const key=btn.dataset.menuAction;b.remove();if(key==='project')openProjectModal();else if(key==='data')openDataModal();else if(key==='letters'){flushChanges().then(()=>view==='docs'?documentsUI.flush():null).then(()=>{location.href='letters.html'}).catch(e=>toast(e.message));}else if(key==='account')openAccount(modal,toast);else if(key==='refresh'){if(!dirty&&!isPending())location.reload();else toast('Дождитесь сохранения изменений');}else if(key==='all'){currentProject='all';scope='all';setView('list');}else setView(key);});b.querySelector('[data-close]').onclick=()=>b.remove();
+  const admin=isAdmin();
+  const groups=[
+    ['Задачи',[
+      ...(admin?[['home','Сегодня'],['project','Проект на доске']]:[]),
+      ...(hosted&&admin?[['mine','Мои задачи']]:[]),
+      ['all','Задачи проектов'],
+      ...(hosted?[['awaiting','Ждут моего ответа']]:[]),
+      ...(hosted&&admin?[['archive','Архив задач']]:[])
+    ]],
+    ['Рабочее пространство',[
+      ...(admin?[['people','Команда'],['data','Данные и резервная копия']]:[]),
+      ...(hosted&&!admin?[['letters','Письма и макеты']]:[]),
+      ['problems','Помощь и вопросы'],['integrations','Подключения'],
+      ...(hosted?[['notifications','Уведомления'],['account','Аккаунт и пароль'],['refresh','Обновить данные']]:[])
+    ]]
+  ];
+  const b=modal(`<h2>${admin?'Дополнительно':'Меню'}</h2><div class="workspace-menu">${groups.map(([label,entries])=>`<section><h3>${label}</h3><div class="mobile-action-list">${entries.map(([key,title])=>`<button type="button" class="btn" data-menu-action="${key}">${title}</button>`).join('')}</div></section>`).join('')}</div>${accentMenu()}<div class="modal-actions"><button class="btn ghost" data-close>Закрыть</button></div>`);
+  bindAccentMenu(b);
+  b.querySelectorAll('[data-menu-action]').forEach(button=>button.onclick=()=>{
+    const key=button.dataset.menuAction;
+    closeModal(b);
+    if(key==='project')openProjectModal();
+    else if(key==='data')openDataModal();
+    else if(key==='letters')void openLetters();
+    else if(key==='account')openAccount(modal,toast);
+    else if(key==='refresh'){
+      if(!dirty&&!isPending()&&!documentsUI.isPending())location.reload();
+      else toast('Дождитесь сохранения изменений.');
+    }else if(key==='all'){currentProject='all';scope='all';setView('list');}
+    else setView(key);
+  });
+  b.querySelector('[data-close]').onclick=()=>closeModal(b);
 }
 function openStageModal(projectId){const b=modal(`<h2>Новый этап</h2><div class="field"><label>Название</label><input id="sName" autofocus placeholder="Например: Закупки"></div><div class="modal-actions"><button class="btn ghost" data-close>Отмена</button><button class="btn primary" id="sSave">Добавить</button></div>`);b.querySelector('#sSave').onclick=()=>{const name=b.querySelector('#sName').value.trim();if(!name)return;state.stages.push({id:id(),projectId,name,order:projectStages(projectId).length+1});scheduleSave();b.remove();renderInspector();renderMain()};b.querySelector('[data-close]').onclick=()=>b.remove()}
 function openMilestoneModal(projectId){const stages=projectStages(projectId);const b=modal(`<h2>Новая веха</h2><div class="field"><label>Название</label><input id="msTitle" autofocus placeholder="Например: Программа утверждена"></div><div class="grid2"><div class="field"><label>Дата</label><input type="date" id="msDue"></div><div class="field"><label>Этап</label><select id="msStage"><option value="">Без этапа</option>${stages.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div></div><div class="modal-actions"><button class="btn ghost" data-close>Отмена</button><button class="btn primary" id="msSave">Добавить</button></div>`);b.querySelector('#msSave').onclick=()=>{const title=b.querySelector('#msTitle').value.trim();if(!title)return;state.milestones.push({id:id(),projectId,stageId:b.querySelector('#msStage').value,title,dueDate:b.querySelector('#msDue').value,done:false});scheduleSave();b.remove();renderInspector();renderMain()};b.querySelector('[data-close]').onclick=()=>b.remove()}
 function openRelationModal(sourceId){if(!isAdmin()){toast('Действие доступно администратору');return;}const options=state.tasks.filter(t=>t.id!==sourceId).map(t=>`<option value="${t.id}">${esc(t.title)} — ${esc(projectBy(t.projectId)?.name||'Входящие')}</option>`).join('');const b=modal(`<h2>Добавить зависимость</h2><div class="field"><label>Связать с задачей</label><select id="rTask">${options}</select></div><div class="field"><label>Тип</label><select id="rType">${REL_TYPES.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></div><div class="modal-actions"><button class="btn ghost" data-close>Отмена</button><button class="btn primary" id="rSave">Связать</button></div>`);b.querySelector('#rSave').onclick=()=>{addRelation(sourceId,b.querySelector('#rTask').value,b.querySelector('#rType').value);b.remove()};b.querySelector('[data-close]').onclick=()=>b.remove()}
 
-function renderAll(rebuild=true){if(rebuild)shell();document.querySelectorAll('.view-tabs [data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));document.querySelector('[data-place=work]')?.classList.toggle('active',isWorkView(view));renderSidebar();renderMain();renderInspector();updateUrl()}
-addEventListener('keydown',e=>{if(e.defaultPrevented||document.querySelector('dialog[open],.board8-modal'))return;if(e.key==='Escape'){const m=document.querySelector('.modal-backdrop');if(m){closeModal(m);return}if((selectedTaskId||selectedProjectId)&&view!=='board'&&!e.target.closest?.('input,textarea,select')){selectedTaskId=null;selectedProjectId=null;renderInspector();return}}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();openQuickModal()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('#search')?.focus()}});
+function renderAll(rebuild=true,{replaceDocumentRoute=false}={}){
+  if(rebuild)shell();else syncShellNavigation();
+  renderSidebar();const rendering=renderMain({replaceDocumentRoute});renderInspector();return rendering;
+}
+addEventListener('keydown',e=>{if(e.defaultPrevented||document.querySelector('dialog[open],.board8-modal'))return;if(e.key==='Escape'){const m=document.querySelector('.modal-backdrop');if(m){closeModal(m);return}if((selectedTaskId||selectedProjectId)&&view!=='board'&&!e.target.closest?.('input,textarea,select')){selectedTaskId=null;selectedProjectId=null;renderInspector();return}}if(!documentWorkspace()&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();openQuickModal()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('.directory-search input, .app-shell:not(.document-workspace) #search')?.focus()}});
 addEventListener('living-hq:board-closed',()=>{if(view==='board')setView(lastWorkView)});
 addEventListener('beforeunload',e=>{if(dirty||isPending()||documentsUI.isPending()){e.preventDefault();e.returnValue=''}});
 addEventListener('unhandledrejection',e=>{if(e.reason?.message){toast(e.reason.message);setSaveState('Ошибка сохранения')}});
 scope=SCOPES.some(([k])=>k===initialHash.get('scope'))?initialHash.get('scope'):'all';search=initialHash.get('q')||'';
 if(initialHash.get('project')==='inbox')currentProject='inbox';
-if(view==='docs'&&!isAdmin())view='home';
-renderAll(true);
+renderAll(true,{replaceDocumentRoute:true});
 
 addEventListener('living-hq:member-task',e=>{setTimeout(()=>{setView('home');if(e.detail.id){selectedTaskId=e.detail.id;selectedProjectId=null;renderInspector()}else openTaskModal()},0)});
