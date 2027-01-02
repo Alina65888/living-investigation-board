@@ -1,8 +1,8 @@
-import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=118';
-import {normalizeAppendixReferences} from './document-references.js?v=118';
+import {compactDocumentLayout,normalizeTemplateLayout} from './document-layout.js?v=120';
+import {normalizeAppendixReferences} from './document-references.js?v=120';
 // Fill the approved Word packages without rebuilding their styles, sections or tables.
-import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=118';
-import * as G from './docgen.js?v=118';
+import {projectReferenceText, shortCounterpartyName} from './document-library.js?v=120';
+import * as G from './docgen.js?v=120';
 
 const encode = new TextEncoder(), decode = new TextDecoder();
 const xml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));

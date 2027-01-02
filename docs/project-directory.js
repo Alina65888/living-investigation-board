@@ -1,6 +1,6 @@
-import {api,hosted,loadDocs} from './workspace-store.js?v=118';
-import {DEFAULT_FOLDERS,documentFilename,projectCode} from './document-library.js?v=118';
-import {projectDocumentYear} from './project-cards.js?v=118';
+import {api,hosted,loadDocs} from './workspace-store.js?v=120';
+import {DEFAULT_FOLDERS,documentFilename,projectCode} from './document-library.js?v=120';
+import {projectDocumentYear} from './project-cards.js?v=120';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const normalize=value=>String(value??'').normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е').trim();

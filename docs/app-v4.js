@@ -1,17 +1,17 @@
-import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=118';
-import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=118';
-import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=118';
-import {bindDraft,draftKey} from './drafts.js?v=118';
-import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=118';
-import {createWorkflow} from './task-workflow.js?v=118';
-import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=118';
-import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=118';
-import {createTeamUI} from './team-ui.js?v=118'
-import {authGate,openAccount} from './auth-ui.js?v=118'
-import {createDocumentsUI} from './documents.js?v=119';
-import {createProjectDirectory} from './project-directory.js?v=119';
-import {openBackupManager} from './backup-ui.js?v=118';
-import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=118';
+import {addWindowHeader,keepFocusInWindow} from './window-controls.js?v=120';
+import {driveFolderField,driveFolderChange,boardDriveYear} from './project-drive-field.js?v=120';
+import {assigneeOptions,matchesAssignee} from './task-assignees.js?v=120';
+import {bindDraft,draftKey} from './drafts.js?v=120';
+import {dailyTasks,captureSurface,restoreSurface} from './journey-state.js?v=120';
+import {createWorkflow} from './task-workflow.js?v=120';
+import {greeting,gauge,accentMenu,bindAccentMenu} from './theme.js?v=120';
+import {api,hosted,session,isAdmin,canEditTask,canonicalName,loadWorkspace,saveWorkspace,isPending,hasConflict,settle,TEAM_URL} from './workspace-store.js?v=120';
+import {createTeamUI} from './team-ui.js?v=120'
+import {authGate,openAccount} from './auth-ui.js?v=120'
+import {createDocumentsUI} from './documents.js?v=120';
+import {createProjectDirectory} from './project-directory.js?v=120';
+import {openBackupManager} from './backup-ui.js?v=120';
+import {slackByTask, criticalChain, projectProgress as computeProgress, wouldCreateCycle} from './schedule.js?v=120';
 
 const DB_NAME='living-project-hq', STORE='workspace', KEY='main';
 const STATUS=[['planned','Запланирована'],['doing','В работе'],['blocked','Заблокирована'],['approval','На проверке'],['done','Готово']];
@@ -424,7 +424,7 @@ function renderMainContent(main,isCurrent){
 async function renderBoardView(main,isCurrent){
   main.innerHTML='<div class="loading-state" role="status">Открываю доску…</div>';
   try{
-    boardModule??=import('./board-v8.js?v=119');
+    boardModule??=import('./board-v8.js?v=120');
     const module=await boardModule;
     if(isCurrent())await module.openBoard(isCurrent);
   }catch(error){
@@ -438,7 +438,7 @@ async function renderBoardView(main,isCurrent){
 async function renderHQView(main,isCurrent){
   main.innerHTML='<div class="loading-state" role="status">Открываю связи…</div>';
   try{
-    const [{HQView},{LINKS}]=await Promise.all([import('./hq.js?v=118'),import('./corkboard.js?v=118')]);
+    const [{HQView},{LINKS}]=await Promise.all([import('./hq.js?v=120'),import('./corkboard.js?v=120')]);
     if(!isCurrent())return;
     renderHQ(main,HQView,LINKS);
   }catch{if(isCurrent())renderHQFallback(main);}

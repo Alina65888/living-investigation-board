@@ -1,7 +1,7 @@
-import {driveApi} from './google-drive.js?v=118';
-import {currentDocsRevision,projectDriveBinding,contractLink} from './workspace-store.js?v=118';
-import {projectDocumentYear} from './project-cards.js?v=118';
-import {shortCounterpartyName} from './document-library.js?v=118';
+import {driveApi} from './google-drive.js?v=120';
+import {currentDocsRevision,projectDriveBinding,contractLink} from './workspace-store.js?v=120';
+import {projectDocumentYear} from './project-cards.js?v=120';
+import {shortCounterpartyName} from './document-library.js?v=120';
 
 function el(parent,tag,text='',className=''){
   const e=document.createElement(tag);e.textContent=text;e.className=className;parent.append(e);return e;
