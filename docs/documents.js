@@ -423,7 +423,16 @@ export function createDocumentsUI(ctx){
   async function render(main){
     disposePaymentRegister();
     main.innerHTML='<div class="main-scroll"><div class="loading-state">Открываю документы…</div></div>';
-    const generation=++renderGeneration;try{await ensure();}catch(e){main.innerHTML='<div class="main-scroll"><h1>Документы не загрузились</h1><p class="docs-warn"></p></div>';main.querySelector('p').textContent=e.message;return;}if(generation!==renderGeneration||!main.isConnected)return;
+    const generation=++renderGeneration;
+    const isCurrent=()=>generation===renderGeneration&&main.isConnected;
+    try{await ensure();}
+    catch(error){
+      if(!isCurrent())return;
+      main.innerHTML='<div class="main-scroll"><h1>Документы не загрузились</h1><p class="docs-warn" role="alert"></p></div>';
+      main.querySelector('p').textContent=error.message;
+      return;
+    }
+    if(!isCurrent())return;
     if(folderId&&data.documentTrash?.some(item=>item.kind==='folder'&&item.entityId===folderId)){
       folderId='';folderYear='';
     }
