@@ -48,10 +48,12 @@ async function setup(role='admin',width=1440){
     }else if(path==='/api/task-files'){out=files[u.searchParams.get('taskId')]||[];}
     else if(path==='/api/problems'){if(b){if(b.action==='read'){const problem=problems.find(p=>p.id===b.id);assert.equal(b.version,problem.response_version);problem.response_read=true;}else b.id?Object.assign(problems.find(p=>p.id===b.id),b):problems.push({...b,id:'question-'+problems.length,task_id:b.taskId,author:me.email,status:'open',created_at:new Date().toISOString()});out={ok:true};}else out=problems;}
     else if(path==='/api/notifications')out=[];
+    else if(path==='/api/google-drive/status')out={connected:false,bindings:[],generatedFiles:[]};
+    else if(path==='/api/google-drive/budget-issues')out={issues:[]};
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});
   });
-  await page.goto(base);await page.locator('#newTask').waitFor();
+  await page.goto(base+'/#view=home');await page.locator('#newTask').waitFor();
   return {page,context,calls,errors,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
@@ -119,7 +121,7 @@ try{
   await p.locator('[data-next-step]').click();assert.equal(await p.locator('[data-f="subject"]').isVisible(),false);
   await p.goBack();await p.locator('[data-f="subject"]').waitFor();assert.equal(await p.locator('[data-f="subject"]').inputValue(),'Аренда оборудования');
   await p.locator('[data-copy]').click();assert.equal(await p.locator('[data-f="number"]').inputValue(),'');assert.equal(await p.locator('[data-f="deadline"]').inputValue(),'');assert.equal(await p.locator('[data-f="subject"]').inputValue(),'Аренда оборудования');
-  await p.locator('[data-back]').click();await p.locator('[data-view="home"]').click();await p.getByRole('heading',{name:'Что требует решения',exact:true}).waitFor();
+  await p.locator('[data-back]').click();await p.locator('#mobileMenu').click();await p.locator('[data-menu-action=home]').click();await p.getByRole('heading',{name:'Что требует решения',exact:true}).waitFor();
   assert.equal(a.docs().deals.length,2);assert.equal(a.docs().deals.filter(d=>d.taskId==='review').length,1);
   if(shotDir)await p.screenshot({path:resolve(shotDir,'manager-desktop.png')});
   assert.deepEqual(a.errors,[]);console.log('PASS manager: decision queue, creation, history, linked documents and repeat deal');await a.context.close();
@@ -185,7 +187,7 @@ try{
   const overflows=await r.evaluate(()=>[...document.querySelectorAll('.topbar,.view-tabs,.main')].map(e=>({name:e.className,width:e.getBoundingClientRect().width,scroll:e.scrollWidth})).filter(e=>e.scroll>e.width+3));
   assert.deepEqual(overflows,[],'mobile navigation must fit the viewport');
   if(shotDir)await r.screenshot({path:resolve(shotDir,'manager-mobile.png')});
-  await r.locator('[data-place=work]').click();await r.locator('[data-project-select]').selectOption('p1');assert.equal(await r.locator('#inspector').evaluate(e=>e.classList.contains('empty')),true,'choosing a project shows tasks without an inspector overlay');
+  await r.locator('#mobileMenu').click();await r.locator('[data-menu-action=all]').click();await r.locator('[data-project-select]').selectOption('p1');assert.equal(await r.locator('#inspector').evaluate(e=>e.classList.contains('empty')),true,'choosing a project shows tasks without an inspector overlay');
   await r.locator('[data-view="docs"]').click();await r.locator('[data-new-deal]').click();await r.locator('[data-k="name"]').fill('Организация');await r.locator('[data-back]').click();await r.locator('[data-next-step]').click();
   assert.equal(await r.locator('[data-f="subject"]').isVisible(),true);
   if(shotDir)await r.screenshot({path:resolve(shotDir,'documents-mobile.png')});

@@ -17,14 +17,14 @@ try{
  // Delete a task directly from its card; stale tabs cannot resurrect it.
  const originalWorkspace=await call(boss,'/api/workspace');
  const taskData={meta:{demo:false},organizations:[{id:'org',name:'Тест'}],projects:[],stages:[],milestones:[],events:[],archive:[],tasks:[{id:'remove-task',title:'Удалить тестовую задачу',status:'planned',assignee:'Исполнитель Тест',createdBy:'member@example.test',description:'',checklist:[]},{id:'keep-task',title:'Оставить задачу',status:'planned',checklist:[]}],relations:[{id:'test-link',sourceId:'remove-task',targetId:'keep-task',type:'related'}]};
- await call(boss,'/api/workspace',{action:'sync',revision:originalWorkspace.revision,data:taskData});
+ await call(boss,'/api/workspace',{action:'sync',syncProtocol:2,revision:originalWorkspace.revision,data:taskData});
  const tasksPage=await boss.newPage();tasksPage.on('dialog',d=>d.accept());tasksPage.on('pageerror',e=>errors.push(e.message));await tasksPage.goto(base+'/index.html#view=list');
  const saveDeletion=tasksPage.waitForResponse(r=>r.url().endsWith('/api/workspace')&&r.request().method()==='POST');await tasksPage.locator('[data-delete-task="remove-task"]').click();await saveDeletion;
  let ws=await call(boss,'/api/workspace');assert.ok(!ws.data.tasks.some(t=>t.id==='remove-task'));assert.equal(ws.data.relations.length,0);
  const undoSave=tasksPage.waitForResponse(r=>r.url().endsWith('/api/workspace')&&r.request().method()==='POST');await tasksPage.locator('.toast button').filter({hasText:'Отменить'}).click();await undoSave;
  ws=await call(boss,'/api/workspace');assert.ok(ws.data.tasks.some(t=>t.id==='remove-task'));assert.equal(ws.data.relations.length,1);const stale=structuredClone(ws);
  await tasksPage.goto(base+'/index.html#view=kanban');const deleteAgain=tasksPage.waitForResponse(r=>r.url().endsWith('/api/workspace')&&r.request().method()==='POST');await tasksPage.locator('[data-delete-task="remove-task"]').click();await deleteAgain;
- await call(boss,'/api/workspace',{action:'sync',revision:stale.revision,data:stale.data});await call(member,'/api/workspace',{action:'sync',revision:stale.revision,data:stale.data});ws=await call(boss,'/api/workspace');assert.ok(!ws.data.tasks.some(t=>t.id==='remove-task'));
+ await call(boss,'/api/workspace',{action:'sync',syncProtocol:2,revision:stale.revision,data:stale.data});await call(member,'/api/workspace',{action:'sync',syncProtocol:2,revision:stale.revision,data:stale.data});ws=await call(boss,'/api/workspace');assert.ok(!ws.data.tasks.some(t=>t.id==='remove-task'));
  const memberTasks=await member.newPage();await memberTasks.goto(base+'/index.html#view=list');assert.equal(await memberTasks.locator('[data-delete-task]').count(),0);
  await tasksPage.close();await memberTasks.close();
  // Draft deletion: owner/admin only, confirmation and revision checks.
@@ -79,6 +79,11 @@ try{
  await call(member,`/api/letter-render?id=${id}&revision=${l.revision}&mode=print`,null,403);await call(other,'/api/letters?id='+id,null,403);
  await call(member,'/api/letters',{action:'approve',id,revision:l.revision},403);
  await call(member,'/api/letters',{action:'save',id,revision:1,title:'stale',fields:l.fields},409);
+ const longDraftBody='Строка благодарности\n'.repeat(100);
+ await p.locator('[name=body]').fill(longDraftBody);
+ await p.locator('[data-preview-status]').filter({hasText:'Текст не помещается'}).waitFor();
+ assert.equal(await p.locator('[data-letter-form] [type=submit]').isDisabled(),true);
+ await p.locator('[name=body]').fill(l.fields.body);
  await p.locator('[data-letter-form] [type=submit]').click();await p.locator('.status.pending').waitFor();l=await call(member,'/api/letters?id='+id);assert.equal(l.status,'pending');
  await call(member,'/api/letters',{action:'save',id,revision:l.revision,title:'edited',fields:l.fields},409);
  await call(boss,'/api/letters',{action:'approve',id,revision:l.revision},400);
@@ -103,6 +108,9 @@ try{
  await ap.waitForFunction(()=>Math.abs(Number(document.querySelector('[data-signature-y]').value)-150)<0.2);
  const dragImage=ap.frameLocator('[data-signature-frame]').locator('img[data-letter-signature]');await dragImage.waitFor();const dragBox=await dragImage.boundingBox();await ap.mouse.move(dragBox.x+dragBox.width/2,dragBox.y+dragBox.height/2);await ap.mouse.down();await ap.mouse.move(dragBox.x+dragBox.width/2+32,dragBox.y+dragBox.height/2-16,{steps:6});await ap.mouse.up();
  assert.ok(Number(await ap.locator('[data-signature-x]').inputValue())>130,'drag moves the signature');assert.ok(Number(await ap.locator('[data-signature-y]').inputValue())<150,'vertical input and drag are preserved');
+ // Move the test signature below the letter text before saving its position.
+ await ap.locator('[data-signature-y]').fill('171');await ap.locator('[data-signature-y]').press('Tab');
+ await ap.waitForFunction(()=>Math.abs(Number(document.querySelector('[data-signature-y]').value)-171)<0.2);
  await ap.screenshot({path:dir+'/signature-position-editor.png',fullPage:true});await ap.setViewportSize({width:390,height:844});await ap.screenshot({path:dir+'/signature-position-mobile.png'});assert.ok(await ap.evaluate(()=>document.querySelector('.signature-layout-dialog').scrollWidth<=document.querySelector('.signature-layout-dialog').clientWidth));await ap.setViewportSize({width:1280,height:900});
  await ap.locator('.signature-layout-dialog [data-confirm]').click();await ap.locator('[data-signature-status="mant-v1"]').filter({hasText:'Общая подпись настроена'}).waitFor();
  assert.deepEqual(await call(boss,'/api/letters?id='+id),pendingLetter,'saving template settings neither edits nor approves a letter');
@@ -122,7 +130,13 @@ try{
  await call(boss,'/api/letter-signature',{image:png,signerName:'Новый Подписант',signerRole:'Другая должность'});html=await call(member,`/api/letter-render?id=${id}&revision=${l.revision}&mode=print`);assert.ok(html.includes('Тестовый Подписант'));assert.ok(!html.includes('Новый Подписант'),'old approval keeps its signature metadata');
  await p.reload();await p.locator('[data-print]').waitFor();await p.setViewportSize({width:390,height:844});await p.frameLocator('[data-preview]').locator('[data-field=recipient]').waitFor();await p.locator('[data-preview]').scrollIntoViewIfNeeded();await p.waitForTimeout(150);await p.screenshot({path:dir+'/letters-mobile.png',fullPage:true});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile page fits');
  await p.locator('[data-revise]').click();await p.locator('.status.draft').waitFor();const revised=await call(member,'/api/letters?id='+id);assert.equal(revised.approval,null);await call(member,`/api/letter-render?id=${id}&revision=${l.revision}&mode=print`,null,409);await call(member,`/api/letter-render?id=${id}&revision=${revised.revision}&mode=print`,null,403);
- await call(boss,'/api/letters',{action:'approve',id,revision:l.revision},409);await p.locator('[name=body]').fill('Строка благодарности\n'.repeat(100));await p.locator('[data-preview-status]').filter({hasText:'Текст не помещается'}).waitFor();assert.equal(await p.locator('[data-letter-form] [type=submit]').isDisabled(),true);await p.locator('[name=body]').fill(revised.fields.body);await p.locator('[data-letter-form] [type=submit]').waitFor();await p.waitForFunction(()=>!document.querySelector('[data-letter-form] [type=submit]').disabled);
+ await call(boss,'/api/letters',{action:'approve',id,revision:l.revision},409);
+ await p.locator('[name=body]').fill(longDraftBody);
+ await p.locator('[data-preview-status]').filter({hasText:'Подпись пересекает текст'}).waitFor();
+ assert.equal(await p.locator('[data-letter-form] [type=submit]').isDisabled(),true);
+ await p.locator('[name=body]').fill(revised.fields.body);
+ await p.locator('[data-letter-form] [type=submit]').waitFor();
+ await p.waitForFunction(()=>!document.querySelector('[data-letter-form] [type=submit]').disabled);
  const malicious='<style>@import url("https://example.invalid/track");.page{width:1123px;height:794px}</style><div class="page"><script>parent.hacked=true</script><iframe src="/api/letters"></iframe><img src="https://example.invalid/track" onerror="parent.hacked=true"><meta http-equiv="refresh" content="0;url=https://example.invalid"><p>{{recipient}}</p><p>{{body}}</p><p>{{order}}</p><div>{{signerRole}} {{signature}} {{signerName}}</div></div>';
  const custom=await call(boss,'/api/letter-templates',{name:'Тестовый макет',html:malicious,orientation:'landscape'});const customBefore=await call(boss,'/api/letter-signature?templateId='+custom.id);const customPreview=await call(boss,'/api/letter-signature-preview',{templateId:custom.id});assert.equal(customPreview.signatureVersion,customBefore.version);
  await call(boss,'/api/letter-signature-layout',{templateId:custom.id,signatureVersion:customBefore.version,placement:{x:30,y:50,width:12}});
@@ -157,8 +171,11 @@ try{
  const studentId='student-day-certificate-v1';const studentSig=await call(second,'/api/letter-signature?templateId='+studentId);
  await call(second,'/api/letter-signature-layout',{templateId:studentId,signatureVersion:studentSig.version,placement:{x:60,y:75.5,width:16}});
  const studentPage=await member.newPage();await studentPage.goto(base+'/letters.html');await studentPage.locator('[data-new]').click();await studentPage.locator(`[data-use="${studentId}"]`).click();
- assert.equal(await studentPage.locator('[name=recipients]').getAttribute('placeholder'),'Ивану Иванову\nАнне Петровой');await studentPage.locator('[name=recipients]').fill('Ивану Иванову\nАнне Петровой');await studentPage.locator('[data-letter-form] [type=submit]').click();await studentPage.locator('.status.pending').waitFor();
- const studentLetterId=new URL(studentPage.url()).searchParams.get('letter');let studentLetter=await call(member,'/api/letters?id='+studentLetterId);const studentReady=await call(second,'/api/letter-signature?templateId='+studentId);
+ assert.equal(await studentPage.locator('[name=recipients]').getAttribute('placeholder'),'Ивану Иванову\nАнне Петровой');await studentPage.locator('[name=recipients]').fill('Ивану Иванову\nАнне Петровой');
+ await studentPage.locator('[name=showOrder]').uncheck();
+ assert.equal(await studentPage.locator('[name=orderNumber]').isHidden(),true);
+ await studentPage.locator('[data-letter-form] [type=submit]').click();await studentPage.locator('.status.pending').waitFor();
+ const studentLetterId=new URL(studentPage.url()).searchParams.get('letter');let studentLetter=await call(member,'/api/letters?id='+studentLetterId);assert.equal(studentLetter.fields.showOrder,false);const studentReady=await call(second,'/api/letter-signature?templateId='+studentId);
  studentLetter=await call(second,'/api/letters',{action:'approve',id:studentLetterId,revision:studentLetter.revision,signatureVersion:studentReady.version});
  await studentPage.goto(base+`/api/letter-render?id=${studentLetterId}&revision=${studentLetter.revision}&mode=print`);await studentPage.waitForFunction(()=>!document.getElementById('letter-print').disabled);await studentPage.evaluate(()=>document.fonts.ready);
  assert.equal(await studentPage.locator('.place').first().textContent(),'Казань, 2026 г.');assert.equal(await studentPage.locator('img[data-letter-signature]').count(),2);await studentPage.screenshot({path:dir+'/student-certificate-approved.png',fullPage:true});await studentPage.pdf({path:dir+'/student-certificate-approved.pdf',preferCSSPageSize:true,printBackground:true});

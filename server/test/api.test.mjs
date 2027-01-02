@@ -304,6 +304,29 @@ test('new payment schema rejects cached document clients before and after migrat
   assert.equal(after.revision,migrated.data.revision);assert.deepEqual(after.data.deals,[]);
 });
 
+test('two document editors on one revision accept one save without duplicating or discarding records', async () => {
+  const secondSession = client();
+  assert.equal((await secondSession('/api/login', {email:ADMIN.email,password:ADMIN.password})).status,200);
+  const current = (await boss('/api/docs')).data;
+  assert.equal((await secondSession('/api/docs')).data.revision,current.revision);
+  const edits = ['А','Б'].map((name,index)=>({
+    data: {...current.data,parties:[...current.data.parties,{id:`concurrent-party-${index}`,kind:'org',name:`Тест ${name}`}]},
+    revision: current.revision,
+    documentProtocol: 2,
+    mutationId: `concurrent-document-write-${index}`,
+  }));
+  const writers = [boss,secondSession];
+  const results = await Promise.all(writers.map((write,index)=>write('/api/docs',edits[index])));
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+  const accepted = results.findIndex(result=>result.status===200);
+  const replay = await writers[accepted]('/api/docs',edits[accepted]);
+  assert.equal(replay.status,200);
+  assert.equal(replay.data.revision,current.revision+1);
+  const after = (await boss('/api/docs')).data;
+  assert.equal(after.revision,current.revision+1);
+  assert.deepEqual(after.data,edits[accepted].data);
+});
+
 test('quick assignment preserves helpers; explicit contributor changes still apply', async () => {
   await boss('/api/task-actions', { action: 'assign', ids: ['t1'], patch: { lead: 'Анна', contributors: ['Иван'] } });
   await boss('/api/task-actions', { action: 'assign', ids: ['t1', 't2'], patch: { lead: ADMIN.name } });

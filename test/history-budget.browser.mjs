@@ -59,7 +59,7 @@ async function setup(role='admin',width=1440){
       history[method]=(...args)=>{window.historyWrites++;if(window.historyWrites>100)throw new DOMException('Attempt to use history.pushState() more than 100 times per 10 seconds','SecurityError');return original(...args)};
     }
   });
-  await page.goto(base);await page.locator('#newTask').waitFor();
+  await page.goto(base+'/#view=home');await page.locator('.topbar').waitFor();
   return {page,context,calls,errors,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
