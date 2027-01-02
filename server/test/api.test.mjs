@@ -9,12 +9,13 @@ const ADMIN = { name: 'Алина Руководитель', email: 'boss@exampl
 
 function client() {
   let jar = '';
-  const call = async (path, body, { raw = false, form } = {}) => {
+  const call = async (path, body, { raw = false, form, headers = {}, stream } = {}) => {
     if(path==='/api/workspace'&&body)body={syncProtocol:2,...body};
     const r = await fetch(BASE + path, {
-      method: body || form ? 'POST' : 'GET',
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(jar ? { Cookie: jar } : {}) },
-      body: form || (body ? JSON.stringify(body) : undefined)
+      method: body || form || stream ? 'POST' : 'GET',
+      headers: { ...(body || stream ? { 'Content-Type': 'application/json' } : {}), ...(jar ? { Cookie: jar } : {}), ...headers },
+      body: stream || form || (body ? JSON.stringify(body) : undefined),
+      ...(stream ? { duplex: 'half' } : {})
     });
     const set = r.headers.get('set-cookie');
     if (set) jar = set.split(';')[0];
@@ -59,6 +60,48 @@ test('member must replace the temporary password', async () => {
   assert.equal((await anna('/api/workspace')).status, 200);
   await ivan('/api/login', { email: 'ivan@example.com', password: ivanTemp });
   await ivan('/api/password', { next: 'ivan-password-1' });
+});
+
+test('documents, backup, Drive and template APIs enforce the administrator role', async () => {
+  for (const path of ['/api/backup', '/api/backup/snapshots', '/api/google-drive/status', '/api/google-drive/contract-status']) {
+    assert.equal((await boss(path)).status, 200, path);
+    assert.equal((await anna(path)).status, 403, path);
+    assert.equal((await stranger(path)).status, 401, path);
+  }
+  const asset = '/api/docs/template-assets/' + '0'.repeat(64);
+  assert.equal((await boss(asset)).status, 404);
+  assert.equal((await anna(asset)).status, 403);
+  assert.equal((await anna('/api/backup/restore', {})).status, 403);
+  assert.equal((await anna('/api/docs', { data: {} })).status, 403);
+});
+
+test('JSON parser accepts media type parameters and bounds streamed diploma drafts', async () => {
+  const path = '/api/festival-diploma-state';
+  const headers = { 'X-HQ-DIPLOMA': '1', 'Content-Type': 'Application/JSON; charset=UTF-8' };
+  const draft = {
+    records: [{
+      mode: 'solo', group: '', solo: 'Тестовый получатель', title: 'Диплом',
+      direction: '', country: '', school: '', leader: '', choreo: '', members: '',
+      specialName: '', verb: '', festival: '', position: '', signer: '', place: ''
+    }],
+    stamp: { x: 125, y: 246, width: 38 }
+  };
+  const wrongType = await anna(path, {}, { headers: { ...headers, 'Content-Type': 'application/jsonp' } });
+  assert.equal(wrongType.status, 415);
+  const normal = await anna(path, { ...draft, revision: 0 }, { headers });
+  assert.equal(normal.status, 200);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from('{"revision":1,"title":"'));
+      for (let i = 0; i < 5; i++) controller.enqueue(Buffer.alloc(1024 * 1024, 'x'));
+      controller.enqueue(Buffer.from('"}'));
+      controller.close();
+    }
+  });
+  assert.equal((await anna(path, null, { headers, stream })).status, 413);
+  const next = await anna(path, { ...draft, revision: 1 }, { headers });
+  assert.equal(next.status, 200, 'rejected draft must leave the previous version intact');
+  assert.equal(next.data.revision, 2);
 });
 
 test('admin saves the workspace; people are linked by name', async () => {
@@ -259,6 +302,29 @@ test('new payment schema rejects cached document clients before and after migrat
   assert.equal(downgrade.status,409,'stored schema2 requires protocol2 even for an incoming old schema');
   const after=(await boss('/api/docs')).data;
   assert.equal(after.revision,migrated.data.revision);assert.deepEqual(after.data.deals,[]);
+});
+
+test('two document editors on one revision accept one save without duplicating or discarding records', async () => {
+  const secondSession = client();
+  assert.equal((await secondSession('/api/login', {email:ADMIN.email,password:ADMIN.password})).status,200);
+  const current = (await boss('/api/docs')).data;
+  assert.equal((await secondSession('/api/docs')).data.revision,current.revision);
+  const edits = ['А','Б'].map((name,index)=>({
+    data: {...current.data,parties:[...current.data.parties,{id:`concurrent-party-${index}`,kind:'org',name:`Тест ${name}`}]},
+    revision: current.revision,
+    documentProtocol: 2,
+    mutationId: `concurrent-document-write-${index}`,
+  }));
+  const writers = [boss,secondSession];
+  const results = await Promise.all(writers.map((write,index)=>write('/api/docs',edits[index])));
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+  const accepted = results.findIndex(result=>result.status===200);
+  const replay = await writers[accepted]('/api/docs',edits[accepted]);
+  assert.equal(replay.status,200);
+  assert.equal(replay.data.revision,current.revision+1);
+  const after = (await boss('/api/docs')).data;
+  assert.equal(after.revision,current.revision+1);
+  assert.deepEqual(after.data,edits[accepted].data);
 });
 
 test('quick assignment preserves helpers; explicit contributor changes still apply', async () => {

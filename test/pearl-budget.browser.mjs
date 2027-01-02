@@ -16,7 +16,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const shotDir=process.env.JOURNEY_SCREENSHOTS;
 if(shotDir)await mkdir(shotDir,{recursive:true});
 const team=[{name:'Руководитель Тест',email:'boss@example.test',role:'admin',active:true},{name:'Анна Тест',email:'anna@example.test',role:'member',active:true}];
-const date=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Moscow'});
+const date='2026-10-29';
 function fixture(){const task=(id,title,extra={})=>({id,title,projectId:'p1',stageId:'s1',status:'doing',dueDate:date,assignee:team[1].name,lead:team[1].name,assigneeEmail:team[1].email,assigneeEmails:[team[1].email],checklist:[],progress:30,priority:'medium',...extra});return {organizations:[{id:'o1',name:'Тестовое пространство'}],projects:[{id:'p1',orgId:'o1',name:'Форум',owner:team[0].name},{id:'p2',orgId:'o1',name:'Выставка'}],stages:[{id:'s1',projectId:'p1',name:'Подготовка',order:1}],tasks:[task('simple','Позвонить на площадку'),task('review','Подготовить договор',{requiresReview:true}),task('approval','Проверить программу',{status:'approval',requiresReview:true,result:{text:'Программа подготовлена',url:'https://example.test/result',fileIds:[]}}),task('inbox','Распределить поручение',{projectId:'',assignee:'',assigneeEmail:'',assigneeEmails:[]}),task('later','Дальняя задача',{dueDate:'2099-01-01'})],relations:[],events:[],milestones:[],meta:{demo:false}};}
 async function setup(role='admin',width=1440){
   const context=await browser.newContext({viewport:{width,height:960},timezoneId:'Europe/Moscow'}),page=await context.newPage();
@@ -52,7 +52,8 @@ async function setup(role='admin',width=1440){
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});
   });
-  await page.goto(base);await page.locator('#newTask').waitFor();
+  await page.clock.setFixedTime(new Date('2026-10-29T10:00:00Z'));
+  await page.goto(base+'/#view=home');await page.locator('.topbar').waitFor();
   return {page,context,calls,errors,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}

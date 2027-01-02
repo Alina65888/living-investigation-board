@@ -1,7 +1,7 @@
-import {BUDGET_FORMATS,estimateHeading,remapBudgetFormat} from './project-budget.js?v=118';
-import {projectCode,dealYear} from './document-library.js?v=118';
-import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=118';
-import {composeSubject} from './subject-grammar.js?v=118';
+import {BUDGET_FORMATS,estimateHeading,remapBudgetFormat} from './project-budget.js?v=120';
+import {projectCode,dealYear} from './document-library.js?v=120';
+import {longDate,partyShortTitle,formatServicePeriod} from './docgen.js?v=120';
+import {composeSubject} from './subject-grammar.js?v=120';
 export const PROJECT_CUSTOMERS=['Министерство по делам молодежи Республики Татарстан','Министерство культуры Республики Татарстан','Министерство образования и науки Республики Татарстан'];
 export const FUNDING_TYPES={subsidy:'Субсидия',grant:'Грант'};
 export const fundingType=e=>e.fundingType||(e.format==='grant'?'grant':'subsidy');
@@ -88,10 +88,12 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
  estimate.heading=estimateHeading(estimate);
  const card=resolvedProject(folder,estimate.year),old=estimate.projectInfo||resolvedProject(oldFolder,estimate.year);
  const format=card.fundingType==='grant'?'grant':card.fundingType==='subsidy'?'competition':null;
- // Older subsidy templates have their own sections. Saving the annual card is not a format upgrade.
+ // Compare annual cards supplied by an explicit card edit. Hydration may see
+ // older estimates that have no projectInfo or use a different funding layout.
+ const fundingChanged=projectCard(oldFolder,estimate.year).fundingType!==card.fundingType;
  const sameSubsidy=format==='competition'&&['forum','subsidy'].includes(estimate.format);
  if(!estimate.driveSections?.length&&format&&estimate.format!==format&&
-    (upgradeSubsidy||(!sameSubsidy&&(!estimate.projectInfo||old.fundingType!==card.fundingType)))){
+    (upgradeSubsidy||(!sameSubsidy&&fundingChanged))){
   const before=estimate.heading;
   const previousHeading=BUDGET_FORMATS[estimate.format]?.heading;
   remapBudgetFormat(estimate,format);

@@ -1,24 +1,24 @@
-import {mountProjectDirectory,mountDealDirectory,openProjectLinks} from './document-links.js?v=118';
-import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=118';
-import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=118';
-import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=118';
+import {mountProjectDirectory,mountDealDirectory,openProjectLinks} from './document-links.js?v=120';
+import {archivePath,archiveNameForDeal,resetArchiveDestination,contractParagraphs,contractSnapshots} from './deal-archive.js?v=120';
+import {driveFolderField,driveFolderChange,boardDocumentFolders,boardDriveYear} from './project-drive-field.js?v=120';
+import {openDriveManager,deliverDocument,driveApi,saveToDrive,generatedFileLinks} from './google-drive.js?v=120';
 // «Документы»: party cards + deals → contract, invoice, act and UPD (docgen.js builds the files in the browser).
-import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=118';
-import * as G from './docgen.js?v=118';
-import * as PP from './payment-orders.js?v=118';
-import * as PR from './payment-records.js?v=118';
-import * as DT from './document-tools.js?v=118';
-import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=118';
-import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=118';
-import {buildDocumentPreview} from './document-preview.js?v=118';
-import {renderTemplateManager,templateBytes} from './template-editor.js?v=118';
-import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=118';
-import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=118';
+import {contractLink,rememberContractLinks,currentDocsRevision,hosted,loadDocs,saveDocs,checkPaymentNumber,refreshIdleDocs,projectDriveBinding,session,saveDocumentDraft,loadDocumentDraft,clearDocumentDraft} from './workspace-store.js?v=120';
+import * as G from './docgen.js?v=120';
+import * as PP from './payment-orders.js?v=120';
+import * as PR from './payment-records.js?v=120';
+import * as DT from './document-tools.js?v=120';
+import {createDocumentSaveQueue,transientSaveError,applyConfirmedDocumentChange} from './document-save-queue.js?v=120';
+import {composeSubject,dictionaryKey,rememberSubjectForm} from './subject-grammar.js?v=120';
+import {buildDocumentPreview} from './document-preview.js?v=120';
+import {renderTemplateManager,templateBytes} from './template-editor.js?v=120';
+import {persistTemplateRecords,templateRecordsEqual} from './template-storage.js?v=120';
+import {DEFAULT_FOLDERS,dealYear,documentFilename,projectCode,fillProjectCodes,shortCounterpartyName} from './document-library.js?v=120';
 
-import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=118';
-import {seedPearlBudget} from './pearl-budget.js?v=118';
-import {renderProjectBudget} from './project-budget-ui.js?v=118';
-import {BUDGET_FORMATS,budgetGroups,withEstimateSections,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=118';
+import {projectCard,projectDocumentYear,resolvedProject,estimateWithProjectCard,synchronizeProjectDocuments,applyEstimateProjectDefaults,projectCardFields,readProjectCard,applyProjectDefaults,nextContractNumber,enableAutomaticSubject,resetProjectField} from './project-cards.js?v=120';
+import {seedPearlBudget} from './pearl-budget.js?v=120';
+import {renderProjectBudget} from './project-budget-ui.js?v=120';
+import {BUDGET_FORMATS,budgetGroups,withEstimateSections,itemsForDeal,refreshEstimateItems,budgetIssues} from './project-budget.js?v=120';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
@@ -423,7 +423,16 @@ export function createDocumentsUI(ctx){
   async function render(main){
     disposePaymentRegister();
     main.innerHTML='<div class="main-scroll"><div class="loading-state">Открываю документы…</div></div>';
-    const generation=++renderGeneration;try{await ensure();}catch(e){main.innerHTML='<div class="main-scroll"><h1>Документы не загрузились</h1><p class="docs-warn"></p></div>';main.querySelector('p').textContent=e.message;return;}if(generation!==renderGeneration||!main.isConnected)return;
+    const generation=++renderGeneration;
+    const isCurrent=()=>generation===renderGeneration&&main.isConnected;
+    try{await ensure();}
+    catch(error){
+      if(!isCurrent())return;
+      main.innerHTML='<div class="main-scroll"><h1>Документы не загрузились</h1><p class="docs-warn" role="alert"></p></div>';
+      main.querySelector('p').textContent=error.message;
+      return;
+    }
+    if(!isCurrent())return;
     if(folderId&&data.documentTrash?.some(item=>item.kind==='folder'&&item.entityId===folderId)){
       folderId='';folderYear='';
     }
@@ -1030,7 +1039,7 @@ export function createDocumentsUI(ctx){
     main.querySelector('[data-prev-step]').hidden=step===1;main.querySelector('[data-prev-step]').onclick=()=>goStep(step-1);
     main.querySelector('[data-next-step]').hidden=step===3;main.querySelector('[data-next-step]').textContent=step===2?'К документам':'Далее';main.querySelector('[data-next-step]').onclick=()=>goStep(step+1);
     main.querySelector('[data-source-task]')?.addEventListener('click',async()=>{try{await flush();ctx.openTask(d.taskId);}catch(e){ctx.toast(e.message);}});
-    main.querySelector('[data-copy]').onclick=()=>{const copy=structuredClone(d);Object.assign(copy,{id:uid(),number:'',date:today(),deadline:'',period:'',invoiceNumber:'',invoiceDate:'',updNumber:'',actDate:'',paid:false,taskId:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});resetArchiveDestination(copy);delete copy.projectBinding;delete copy.projectInfo;copy.projectDefaults={date:copy.date};if(copy.customerId===projectCard(sourceFolder(copy),projectDocumentYear(copy)).customerId)copy.projectDefaults.customerId=copy.customerId;copy.projectOverrides={};if(copy.subjectMode==='auto')copy.projectDefaults.subject=copy.subject;else{copy.subjectMode='manual';copy.projectOverrides.subject=true;}applyProjectDefaults(copy,sourceFolder(copy),data.deals,projectDocumentYear(copy),sourceFolder(copy),data.subjectDictionary);delete copy.estimateId;for(const key of Object.keys(copy))if(key.startsWith('payment'))delete copy[key];copy.items=copy.items.map(i=>{const item={...i,id:uid()};delete item.estimateId;delete item.estimateItemId;delete item.estimateDefaults;delete item.estimateOverrides;return item;});data.deals.unshift(copy);editing={kind:'deal',id:copy.id,step:2};persist();render(main);ctx.toast('Копия создана. Проверьте номер, сроки и стоимость.');};
+    main.querySelector('[data-copy]').onclick=()=>{const copy=structuredClone(d);Object.assign(copy,{id:uid(),number:'',date:today(),deadline:'',period:'',invoiceNumber:'',invoiceDate:'',updNumber:'',updDate:'',actDate:'',paid:false,taskId:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});resetArchiveDestination(copy);delete copy.projectBinding;delete copy.projectInfo;copy.projectDefaults={date:copy.date};if(copy.customerId===projectCard(sourceFolder(copy),projectDocumentYear(copy)).customerId)copy.projectDefaults.customerId=copy.customerId;copy.projectOverrides={};if(copy.subjectMode==='auto')copy.projectDefaults.subject=copy.subject;else{copy.subjectMode='manual';copy.projectOverrides.subject=true;}applyProjectDefaults(copy,sourceFolder(copy),data.deals,projectDocumentYear(copy),sourceFolder(copy),data.subjectDictionary);delete copy.estimateId;for(const key of Object.keys(copy))if(key.startsWith('payment'))delete copy[key];copy.items=copy.items.map(i=>{const item={...i,id:uid()};delete item.estimateId;delete item.estimateItemId;delete item.estimateDefaults;delete item.estimateOverrides;return item;});data.deals.unshift(copy);editing={kind:'deal',id:copy.id,step:2};persist();render(main);ctx.toast('Копия создана. Проверьте номер, сроки и стоимость.');};
     main.querySelector('[data-new-own]').onclick=()=>{const p={id:uid(),own:true,kind:'org',signerPosition:'директор',basis:'устава'};data.parties.push(p);d.customerId=p.id;persist();editing={kind:'party',id:p.id,returnTo:id};renderParty(main,p.id);};
     for(const [key,field] of [['own','customerId'],['exec','executorId']])main.querySelector(`[data-edit-${key}]`).onclick=()=>{if(!party(d[field]))return ctx.toast('Сначала выберите сторону');editing={kind:'party',id:d[field],returnTo:id};renderParty(main,d[field]);};
     main.querySelector('[data-source-estimate]')?.addEventListener('click',()=>{editing={kind:'estimate',id:d.estimateId,view:'estimate'};render(main);});

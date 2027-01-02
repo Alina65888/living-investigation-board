@@ -1,0 +1,122 @@
+{
+  "engine": "Chromium 156.0.8078.79",
+  "platform": "Debian 13",
+  "before": "5d067916d905a8bd88253659e0c38c39a641814a",
+  "after": "5d608cc",
+  "runs": [
+    [
+      {
+        "build": "after",
+        "width": 390,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 416
+      },
+      {
+        "build": "before",
+        "width": 390,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 484
+      },
+      {
+        "build": "after",
+        "width": 1440,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 436
+      },
+      {
+        "build": "before",
+        "width": 1440,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 524
+      }
+    ],
+    [
+      {
+        "build": "after",
+        "width": 390,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 528
+      },
+      {
+        "build": "before",
+        "width": 390,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 692
+      },
+      {
+        "build": "after",
+        "width": 1440,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 684
+      },
+      {
+        "build": "before",
+        "width": 1440,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 664
+      }
+    ],
+    [
+      {
+        "build": "after",
+        "width": 390,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 340
+      },
+      {
+        "build": "before",
+        "width": 390,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 372
+      },
+      {
+        "build": "after",
+        "width": 1440,
+        "jsBytes": 758661,
+        "cssBytes": 200792,
+        "fontsBytes": 49620,
+        "jsRequests": 43,
+        "fcpMs": 320
+      },
+      {
+        "build": "before",
+        "width": 1440,
+        "jsBytes": 788212,
+        "cssBytes": 187126,
+        "fontsBytes": 49620,
+        "jsRequests": 45,
+        "fcpMs": 432
+      }
+    ]
+  ]
+}

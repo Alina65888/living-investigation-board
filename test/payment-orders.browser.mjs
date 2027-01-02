@@ -16,7 +16,8 @@ try{
   const me={name:'Администратор Тест',email:'admin@example.test',role:'admin',active:true};
   let paymentChecks=0;const localToday=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
   const supply=e.kind==='org',paymentDeal=supply?{...deal,type:'supply',subject:'футболка с нанесением',items:[{name:'Футболка с нанесением',qty:1,price:14533.12}]}:deal;
-  let docs={version:1,parties:[{...customer,own:true},e],deals:[{...paymentDeal,paymentNumber:'',paymentDate:'',folderId:'test',projectId:'p'}],folders:[{...project,id:'test',organization:'Тест'}],estimates:[]},revision=0;
+  const originalUpdDate='2025-11-14';
+  let docs={version:1,parties:[{...customer,own:true},e],deals:[{...paymentDeal,updDate:originalUpdDate,paymentNumber:'',paymentDate:'',folderId:'test',projectId:'p'}],folders:[{...project,id:'test',organization:'Тест'}],estimates:[]},revision=0;
   const data={organizations:[{id:'o',name:'Тест'}],projects:[{id:'p',name:project.name,orgId:'o'}],stages:[],tasks:[],events:[],relations:[],milestones:[],archive:[],meta:{demo:false}};
   await page.route('**/api/**',async route=>{const r=route.request(),path=new URL(r.url()).pathname;let b;try{b=r.postDataJSON()}catch{}let out;
    if(path==='/api/me')out={team:true,me,setup:false};
@@ -47,7 +48,11 @@ try{
   await page.locator('[data-payment-panel]').scrollIntoViewIfNeeded();await page.screenshot({path:output+'/'+e.kind+'-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.reload();await page.locator('[data-make="payment"]').waitFor();await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'29');
   if(supply)assert.match(await page.locator('[data-payment-preview]').textContent(),/за поставку футболки с нанесением/);
-  await page.locator('[data-copy]').click();await page.locator('[data-step="3"]').click();await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);
+  const copySaved=page.waitForResponse(response=>response.url().endsWith('/api/docs')&&response.ok()&&response.request().method()==='POST'&&response.request().postDataJSON().data.deals.length===2);
+  await page.locator('[data-copy]').click();await copySaved;
+  assert.equal(docs.deals.find(record=>record.id!=='d').updDate,'','copy starts without the original delivery note date');
+  assert.equal(docs.deals.find(record=>record.id==='d').updDate,originalUpdDate,'original delivery note date is preserved');
+  await page.locator('[data-step="3"]').click();await page.locator('[data-payment-panel]').evaluate(panel=>panel.open=true);
   assert.equal(await page.locator('[data-payment-fields]').isVisible(),false,'copy starts without payment records');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),'');assert.equal(docs.paymentOrders.length,1,'original PP remains independent');
   await page.locator('[data-create-payment]').click();await page.locator('[data-f="paymentNumber"]').waitFor();assert.equal(await page.locator('[data-f="paymentNumber"]').inputValue(),'');assert.equal(await page.locator('[data-f="paymentDate"]').inputValue(),localToday());assert.equal(await page.locator('[data-f="paymentAmount"]').inputValue(),'14533.12');assert.equal(docs.paymentOrders.length,2);
   assert.deepEqual(errors,[]);await context.close();

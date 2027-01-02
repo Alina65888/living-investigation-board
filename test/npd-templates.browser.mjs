@@ -74,7 +74,7 @@ async function setup(role='admin',width=1440,kind='ip',type='supply'){
     else throw Error('Unexpected API path '+path);
     await route.fulfill({json:out});
   });
-  await page.goto(base);await page.locator('#newTask').waitFor();
+  await page.goto(base+'/#view=home');await page.locator('.topbar').waitFor();
   return {page,context,calls,errors,assets,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}

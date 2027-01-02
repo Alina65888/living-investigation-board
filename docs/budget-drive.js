@@ -1,5 +1,5 @@
-import {driveApi} from './google-drive.js?v=118';
-import {currentDocsRevision} from './workspace-store.js?v=118';
+import {driveApi} from './google-drive.js?v=120';
+import {currentDocsRevision} from './workspace-store.js?v=120';
 
 export function mountBudgetDrive(el,{estimate,flush,reopen,refresh}){
  if(!el)return;

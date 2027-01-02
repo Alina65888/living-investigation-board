@@ -1,0 +1,264 @@
+/* Document workspace. Shared editors keep their existing controls and form behavior. */
+.administrator-shell {
+  --directory-canvas: #f5f5f0;
+  --directory-paper: #fff;
+  --directory-ink: #202b25;
+  --directory-muted: #526159;
+  --directory-line: #dde3dc;
+  --directory-border: #8b988f;
+  --directory-accent: #1d5b44;
+  --directory-accent-hover: #154632;
+  --directory-active: #e6f0e9;
+  --directory-hover: #f0f5f0;
+  --directory-focus: #175c9e;
+  --directory-radius: 6px;
+}
+.administrator-shell.document-workspace {
+  --bg: var(--directory-canvas);
+  --panel: var(--directory-paper);
+  --panel2: #eef2ed;
+  --line: var(--directory-line);
+  --line2: var(--directory-border);
+  --ink: var(--directory-ink);
+  --ink-2: var(--directory-muted);
+  --text: var(--directory-ink);
+  --muted: var(--directory-muted);
+  --soft: var(--directory-muted);
+  --acc: var(--directory-accent);
+  --acc-ink: #fff;
+  --acc-soft: var(--directory-active);
+  --radius: 8px;
+  --radius-s: 6px;
+  --shadow: none;
+  background: var(--directory-canvas) !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.document-workspace > .sidebar,
+.document-workspace > .inspector,
+.document-workspace .top-search,
+.document-workspace #newTask,
+.document-workspace .view-tabs [data-view="home"] { display: none !important }
+.document-workspace > .main { grid-column: 1 !important }
+.administrator-shell .topbar {
+  background: var(--directory-paper) !important;
+  border-color: var(--directory-line) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.administrator-shell .brand { min-width: 0 !important }
+.administrator-shell .brand > div:last-child { min-width: 0 }
+.administrator-shell .brand small { max-width: min(26vw, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.administrator-shell .brand small { color: var(--directory-muted) !important }
+.administrator-shell .brand .mark {
+  background: var(--directory-ink) !important;
+  border: 0;
+  border-radius: 8px !important;
+  box-shadow: none;
+}
+.administrator-shell .brand .mark::after { background: #e4b85c !important; box-shadow: none }
+.administrator-shell .brand .mark::before { background: #fff; box-shadow: 7px 6px 0 #fff, 2px 12px 0 #fff }
+html body .administrator-shell .topbar .view-tabs {
+  background: var(--directory-paper) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  gap: 4px !important;
+}
+html body .administrator-shell .topbar .view-tabs .tab {
+  min-width: 0 !important;
+  min-height: 44px;
+  padding: 0 12px !important;
+  border-radius: var(--directory-radius) !important;
+  font-size: 14px !important;
+  color: var(--directory-muted) !important;
+  box-shadow: none !important;
+}
+html body .administrator-shell .topbar .view-tabs .tab.active {
+  background: var(--directory-active) !important;
+  color: var(--directory-accent) !important;
+}
+.administrator-shell .topbar #mobileMenu,
+.administrator-shell .topbar .notification-button {
+  display: inline-grid !important;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--directory-radius) !important;
+  box-shadow: none;
+}
+.administrator-shell :focus-visible { outline: 2px solid var(--directory-focus) !important; outline-offset: 3px }
+.administrator-shell .docs-page .btn {
+  border-radius: var(--directory-radius) !important;
+  min-height: 44px;
+  box-shadow: none;
+}
+.administrator-shell .docs-page .home-panel { border-color: var(--directory-line) !important }
+.document-workspace .docs-page > .page-head,
+.document-workspace .docs-page .home-panel { animation: none }
+.administrator-shell .docs-page .docs-row { overflow-wrap: anywhere }
+.administrator-shell .docs-page .field input,
+.administrator-shell .docs-page .field select,
+.administrator-shell .docs-page .field textarea { border-radius: var(--directory-radius) !important }
+.workspace-menu { display: grid; gap: 16px }
+.workspace-menu h3 { margin: 0 0 8px; font-size: 14px }
+.workspace-menu .btn { border-radius: 6px !important; min-height: 44px }
+
+.project-directory {
+  padding: 34px clamp(20px, 4vw, 64px) 48px !important;
+  color: var(--directory-ink);
+  text-align: left;
+  scrollbar-gutter: stable;
+}
+.directory-content { width: min(1120px, 100%); margin-inline: auto }
+.directory-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px }
+.directory-heading h1 { margin: 0; font-size: clamp(30px, 3.2vw, 43px); font-weight: 650; letter-spacing: -.045em; line-height: 1.1 }
+.directory-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 8px;
+  border: 1px solid var(--directory-border);
+  border-radius: var(--directory-radius) !important;
+  padding: 7px 13px;
+  background: var(--directory-paper);
+  color: var(--directory-accent);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+}
+.directory-button:hover { background: var(--directory-hover) }
+.directory-primary { background: var(--directory-accent); border-color: var(--directory-accent); color: #fff }
+.directory-primary:hover { background: var(--directory-accent-hover) }
+.directory-primary span { font-size: 20px; font-weight: 400; line-height: 1 }
+.directory-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, .34fr) minmax(126px, .24fr); gap: 12px; align-items: end }
+.directory-controls label { display: block; min-width: 0 }
+.directory-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650 }
+.directory-controls input,
+.directory-controls select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--directory-border);
+  border-radius: var(--directory-radius);
+  padding: 7px 12px;
+  background-color: var(--directory-paper);
+  color: var(--directory-ink);
+  font-size: 16px;
+}
+.directory-controls input::placeholder { color: var(--directory-muted); opacity: 1 }
+.directory-controls select {
+  padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--directory-muted) 50%), linear-gradient(135deg, var(--directory-muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.directory-search { position: relative }
+.directory-search input { padding-left: 39px }
+.directory-search-icon { position: absolute; width: 13px; height: 13px; bottom: 17px; left: 15px; border: 2px solid var(--directory-muted); border-radius: 50%; pointer-events: none }
+.directory-search-icon::after { content: ''; position: absolute; width: 6px; height: 2px; left: 8px; top: 9px; background: var(--directory-muted); transform: rotate(45deg) }
+.directory-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px }
+.directory-shortcuts .directory-button { background: transparent }
+.directory-shortcuts .directory-button:hover { background: var(--directory-hover) }
+.directory-section { margin-top: 28px }
+.directory-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px }
+.directory-section-head h2 { margin: 0; font-size: 21px; font-weight: 650 }
+.directory-status { margin: 0; color: var(--directory-muted); font-size: 13px; font-variant-numeric: tabular-nums }
+.directory-projects,
+.directory-results { margin: 0; padding: 0; list-style: none; background: var(--directory-paper); border: 1px solid var(--directory-line); border-radius: var(--directory-radius) }
+.directory-columns,
+.directory-project-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, 16%) minmax(58px, 12%) 90px 12px; align-items: center; column-gap: 12px; padding-inline: 16px }
+.directory-columns { min-height: 34px; color: var(--directory-muted); font-size: 13px; font-weight: 650 }
+.directory-project-row { position: relative; min-height: 62px; color: var(--directory-muted); font-size: 14px }
+.directory-project-row + .directory-project-row,
+.directory-results li + li { border-top: 1px solid var(--directory-line) }
+.directory-project-row:focus-within,
+.directory-project-row:hover,
+.directory-results a:focus-visible,
+.directory-results a:hover { background: var(--directory-hover) }
+.directory-project-link { display: flex; gap: 11px; align-items: center; min-height: 44px; padding-block: 8px; color: var(--directory-ink); text-decoration: none }
+.directory-project-link::after { content: ''; position: absolute; inset: 0 }
+.directory-project-link :is(strong,small),
+.directory-results :is(strong,small) { display: block; overflow-wrap: anywhere }
+.directory-project-link strong,
+.directory-results strong { font-size: 15px; font-weight: 650; line-height: 1.3 }
+.directory-project-link small,
+.directory-results small { margin-top: 3px; color: var(--directory-muted); font-size: 13px; line-height: 1.35 }
+.directory-project-link:hover strong,
+.directory-results a:hover strong { text-decoration: underline; text-underline-offset: 3px }
+.directory-folder {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 21px;
+  height: 14px;
+  margin-top: 4px;
+  border: 1.5px solid var(--directory-accent);
+  border-radius: 2px;
+}
+.directory-folder::before { content: ''; position: absolute; top: -5px; left: -1.5px; width: 9px; height: 5px; border: 1.5px solid var(--directory-accent); border-bottom: 0; border-radius: 3px 3px 0 0 }
+.directory-year a { position: relative; display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: var(--directory-accent); text-underline-offset: 3px; font-variant-numeric: tabular-nums }
+.directory-count { font-variant-numeric: tabular-nums }
+.directory-count span { display: none }
+.directory-chevron { display: inline-block; flex: none; width: 7px; height: 7px; border: solid var(--directory-accent); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); pointer-events: none }
+.directory-results a { display: grid; grid-template-columns: 90px minmax(0, 1fr) 12px; gap: 12px; align-items: center; min-height: 56px; padding: 10px 16px; text-decoration: none; color: var(--directory-ink) }
+.directory-result-type { color: var(--directory-accent); font-size: 13px; font-weight: 650 }
+.directory-empty { padding: 16px; margin: 0; background: var(--directory-paper); border: 1px solid var(--directory-line); border-radius: var(--directory-radius); color: var(--directory-muted) }
+.directory-more { margin-top: 12px }
+
+@media (max-width: 760px) {
+  html body .administrator-shell.app-shell { height: var(--directory-visible-height, 100dvh); grid-template-rows: calc(58px + env(safe-area-inset-top)) minmax(0, 1fr) !important }
+  html body .administrator-shell .topbar {
+    height: calc(58px + env(safe-area-inset-top)) !important;
+    padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)) !important;
+    gap: 6px !important;
+  }
+  .administrator-shell .topbar .brand strong { font-size: 15px !important }
+  .administrator-shell .topbar .brand small { font-size: 11px !important }
+  html body .administrator-shell .topbar .view-tabs {
+    grid-auto-columns: minmax(0, 1fr);
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    border-top: 1px solid var(--directory-line) !important;
+    gap: 4px !important;
+    padding: 5px max(5px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left)) !important;
+  }
+  html body .administrator-shell .topbar .view-tabs .tab { padding: 0 3px !important; font-size: 13px !important; white-space: normal; text-overflow: clip; line-height: 1.2 }
+  .administrator-shell.document-workspace .main-scroll {
+    padding-left: max(14px, env(safe-area-inset-left)) !important;
+    padding-right: max(14px, env(safe-area-inset-right)) !important;
+    padding-bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  html body .administrator-shell.keyboard-open .topbar .view-tabs { display: none !important }
+  .administrator-shell.document-workspace.keyboard-open .main-scroll {
+    padding-bottom: 24px !important;
+    scroll-padding-bottom: 24px;
+  }
+  .project-directory { padding-top: 20px !important; scrollbar-gutter: auto }
+  .directory-heading { margin-bottom: 18px }
+  .directory-heading h1 { font-size: 30px }
+  .directory-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px }
+  .directory-search { grid-column: 1 / -1 }
+  .directory-section { margin-top: 23px }
+  .directory-section-head h2 { font-size: 18px }
+  .directory-columns { display: none }
+  .directory-project-row { grid-template-columns: auto auto minmax(0, 1fr) 8px; gap: 0 10px; padding: 4px 11px; min-height: 74px; align-items: center }
+  .directory-project-link { grid-column: 1 / -1; min-height: 0; padding: 6px 15px 3px 0 }
+  .directory-project-link small { display: inline; margin-left: 6px }
+  .directory-project-link strong { display: inline; overflow-wrap: anywhere }
+  .directory-organization { grid-column: 1; padding-left: 32px }
+  .directory-year { grid-column: 2 }
+  .directory-year a { min-height: 44px }
+  .directory-count span { display: inline }
+  .directory-project-row .directory-chevron { grid-column: 4; grid-row: 1 / 3 }
+  .directory-results a { grid-template-columns: minmax(0, 1fr) 8px; gap: 3px 5px; padding: 9px 11px }
+  .directory-results a .directory-result-type { grid-column: 1 }
+  .directory-results a .directory-chevron { grid-column: 2; grid-row: 1 / 3 }
+}

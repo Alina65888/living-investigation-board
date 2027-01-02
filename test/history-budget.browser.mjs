@@ -59,7 +59,7 @@ async function setup(role='admin',width=1440){
       history[method]=(...args)=>{window.historyWrites++;if(window.historyWrites>100)throw new DOMException('Attempt to use history.pushState() more than 100 times per 10 seconds','SecurityError');return original(...args)};
     }
   });
-  await page.goto(base);await page.locator('#newTask').waitFor();
+  await page.goto(base+'/#view=home');await page.locator('.topbar').waitFor();
   return {page,context,calls,errors,data:()=>data,docs:()=>docs};
 }
 async function waitForSaved(page){await page.waitForFunction(()=>!document.querySelector('#saveState')?.textContent.includes('Сохраняю'));}
@@ -74,7 +74,8 @@ try{
  const before=await p.evaluate(()=>historyWrites);
  await p.evaluate(()=>{const area=document.querySelector('#main .main-scroll');for(let i=0;i<150;i++)area.dispatchEvent(new Event('scroll',{bubbles:true}));});
  assert.equal(await p.evaluate(()=>historyWrites),before,'scroll events must not write browser history');
- await p.locator('[data-back]').click();
+ // Locator.click scrolls the off-screen button into view, changing the position being tested.
+ await p.locator('[data-back]').evaluate(button=>button.click());
  await p.locator('[data-step="2"]').click();
  await p.goBack();await p.locator('[data-f="folderId"]').waitFor({state:'visible'});
  await p.goForward();await p.locator('[data-f="subject"]').waitFor({state:'visible'});
