@@ -18,6 +18,9 @@ concurrency:
   group: deploy-hosting
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -34,7 +37,16 @@ jobs:
       - name: Check PHP syntax
         run: for f in server/public/api/*.php; do php -l "$f"; done
       - name: Check server data safety and document regressions
-        run: for file in server/test/*.php; do php "$file"; done
+        run: |
+          fixtures="$RUNNER_TEMP/letter-pdf-fixtures"
+          mkdir -p "$fixtures"
+          for file in server/test/*.php; do
+            if [ "$file" = server/test/letter-pdf-fixtures.php ]; then
+              php "$file" "$fixtures"
+            else
+              php "$file"
+            fi
+          done
       - name: Check shared team API on an isolated database
         run: node scripts/test-team-api.mjs
       - name: Build the site folder
@@ -43,7 +55,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site-for-hosting
-          path: server/dist/site/
+          path: |
+            server/dist/site/
+            !server/dist/site/api/config.deploy.php
           include-hidden-files: true
           retention-days: 30
       - name: Check the FTP address
@@ -129,4 +143,4 @@ jobs:
             **/*.db
       - name: Notice
         if: env.FTP_SERVER == ''
-        run: echo "::notice::FTP secrets are not set — download the 'site-for-hosting' artifact and upload it to the site folder manually."
+        run: echo "::notice::Скачайте site-for-hosting для ручной установки. На новом хостинге настройте api/config.php по server/README.md."
