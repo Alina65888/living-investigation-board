@@ -238,7 +238,7 @@ function gd_handle_locked(string $path, string $method, array $me): void {
         send_json(['ok'=>true]);
     }
     if ($path === '/api/google-drive/upload' && $method === 'POST') {
-        $b = read_json(); $key = gd_binding_key((string)($b->project ?? ''), (string)($b->year ?? '')); $binding = gd_get($key);
+        $b = read_json(15 * 1024 * 1024); $key = gd_binding_key((string)($b->project ?? ''), (string)($b->year ?? '')); $binding = gd_get($key);
         if (!$binding) send_json(['skipped' => true]);
         $f = gd_inside_root($binding['folder']);
         if (empty($f['capabilities']['canAddChildren'])) fail(403, 'Нет права сохранять документы в папку проекта.');

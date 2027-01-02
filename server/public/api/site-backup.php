@@ -51,7 +51,10 @@ function site_backup_capture(): array {
                 if(!site_backup_asset_id($row['id']))fail(422,'У вложения недопустимый идентификатор.');
                 $path=data_dir().'/files/'.$row['id'];
                 if(!is_file($path)||is_link($path))fail(409,'Не найдено вложение «'.$row['name'].'». Копия не создана, чтобы не потерять файл при восстановлении.');
-                $raw=file_get_contents($path);$bytes+=strlen($raw)*1.34;
+                $raw=@file_get_contents($path,false,null,0,MAX_FILE+1);
+                if($raw===false||strlen($raw)>MAX_FILE||strlen($raw)!==(int)$row['size'])
+                    fail(409,'Не удалось подтвердить размер вложения «'.$row['name'].'». Сверьте файл на сервере перед созданием копии.');
+                $bytes+=strlen($raw)*1.34;
                 if($bytes>SITE_BACKUP_MAX)fail(413,'Копия больше 100 МБ. Для полного переноса используйте копию базы и папки данных у хостинга.');
                 $assets[]=['id'=>$row['id'],'size'=>strlen($raw),'sha256'=>hash('sha256',$raw),'data'=>base64_encode($raw)];
             }
@@ -200,6 +203,20 @@ function site_backup_pause_drive(): void {
         gd_put($row['k'],$link);
     }
 }
+function site_backup_rollback_attachments(array $replaced): bool {
+    $ok=true;
+    foreach($replaced as $id=>$old) {
+        $target=data_dir().'/files/'.$id;
+        // Keep the previous bytes in staging if the filesystem won't restore
+        // them. Renaming over the new file avoids a window with neither version.
+        if($old!==null) {
+            if(!@rename($old,$target))$ok=false;
+        } elseif(is_file($target)&&!@unlink($target)) {
+            $ok=false;
+        }
+    }
+    return $ok;
+}
 function site_backup_restore(array $backup,array $sections,string $fingerprint,array $me): array {
     if(!$sections||count(array_filter($sections,'is_string'))!==count($sections)||array_diff($sections,array_keys($backup['sections'])))fail(422,'Выберите разделы из загруженной копии.');
     $sections=array_values(array_unique($sections));
@@ -207,8 +224,10 @@ function site_backup_restore(array $backup,array $sections,string $fingerprint,a
     gd_state_table();letters_migrate(db(),is_mysql());
     $long=is_mysql()?'LONGTEXT':'TEXT';q("CREATE TABLE IF NOT EXISTS festival_diploma_drafts (email VARCHAR(191) PRIMARY KEY,data $long,revision INT NOT NULL DEFAULT 0)");
     $lock=gd_lock();$pdo=db();$staged=[];$replaced=[];$restoreId=uid();$stageDir=site_backup_dir().'/restore-'.$restoreId;
+    $transactionOpen=false;$keepStage=false;
     try {
         if(is_mysql())$pdo->beginTransaction();else $pdo->exec('BEGIN IMMEDIATE');
+        $transactionOpen=true;
         if(is_mysql()) {
             $tables=[];foreach(SITE_BACKUP_SECTIONS as $spec)foreach($spec['tables'] as $table=>$columns)$tables[$table]=$columns[0];ksort($tables);
             foreach($tables as $table=>$primary)q('SELECT '.$primary.' FROM '.$table.' FOR UPDATE');
@@ -259,18 +278,39 @@ function site_backup_restore(array $backup,array $sections,string $fingerprint,a
         if(in_array('drive',$sections,true)||in_array('documents',$sections,true))site_backup_pause_drive();
         foreach($staged as $id=>$path) {
             $target=data_dir().'/files/'.$id;$old=$stageDir.'/'.$id.'.previous';
-            if(is_file($target)) {if(!rename($target,$old))fail(503,'Не удалось сохранить прежнее вложение.');$replaced[$id]=$old;}else $replaced[$id]=null;
-            if(!rename($path,$target))fail(503,'Не удалось восстановить вложение.');
+            if(is_file($target)) {
+                if(!@rename($target,$old))fail(503,'Не удалось сохранить прежнее вложение.');
+                $replaced[$id]=$old;
+            }
+            if(!@rename($path,$target))fail(503,'Не удалось восстановить вложение.');
+            if(!array_key_exists($id,$replaced))$replaced[$id]=null;
         }
         is_mysql()?$pdo->commit():$pdo->exec('COMMIT');
         return ['ok'=>true,'sections'=>$sections,'snapshotId'=>$snapshotId,'reconnectDrive'=>in_array('drive',$sections,true)||in_array('documents',$sections,true)];
     } catch(Throwable $e) {
-        try {is_mysql()?($pdo->inTransaction()&&$pdo->rollBack()):$pdo->exec('ROLLBACK');}catch(Throwable){}
-        foreach($replaced as $id=>$old) {$target=data_dir().'/files/'.$id;if(is_file($target))unlink($target);if($old!==null&&is_file($old))rename($old,$target);}
+        $rolledBack=true;
+        try {
+            if($transactionOpen) {
+                if(is_mysql()) {
+                    if($pdo->inTransaction())$rolledBack=$pdo->rollBack();
+                } else {
+                    $rolledBack=$pdo->exec('ROLLBACK')!==false;
+                }
+            }
+        } catch(Throwable) {
+            $rolledBack=false;
+        }
+        if(!$rolledBack||!site_backup_rollback_attachments($replaced)) {
+            $keepStage=true;
+            error_log('Site backup: incomplete restore rollback '.$restoreId.', snapshot '.($snapshotId??'unavailable').', original error code '.$e->getCode());
+            fail(503,'Не удалось завершить откат восстановления. Обратитесь к администратору сервера и сообщите номер операции '.$restoreId.'.');
+        }
         throw $e;
     } finally {
-        foreach(glob($stageDir.'/*')?:[] as $file)if(is_file($file))unlink($file);
-        if(is_dir($stageDir))rmdir($stageDir);
+        if(!$keepStage) {
+            foreach(glob($stageDir.'/*')?:[] as $file)if(is_file($file))unlink($file);
+            if(is_dir($stageDir))rmdir($stageDir);
+        }
         flock($lock,LOCK_UN);fclose($lock);
     }
 }
@@ -297,7 +337,7 @@ function site_backup_routes(string $path,string $method,array $me): void {
     if((int)($_SERVER['CONTENT_LENGTH']??0)>SITE_BACKUP_MAX+1024*1024)fail(413,'Копия больше 100 МБ.');
     $limit=trim((string)ini_get('post_max_size'));$postLimit=(int)$limit;if(preg_match('/([KMG])$/i',$limit,$m))$postLimit*=1024**(['K'=>1,'M'=>2,'G'=>3][strtoupper($m[1])]);
     if($postLimit>0&&(int)($_SERVER['CONTENT_LENGTH']??0)>$postLimit)fail(413,'На хостинге установлен предел загрузки '.round($postLimit/1024/1024,1).' МБ. Увеличьте post_max_size в настройках PHP для этой копии.');
-    $body=read_json();$backup=site_backup_validate($body->backup??null);
+    $body=read_json(SITE_BACKUP_MAX+1024*1024);$backup=site_backup_validate($body->backup??null);
     if($path==='/api/backup/preview') {
         $pdo=db();$pdo->beginTransaction();
         try {$fingerprint=site_backup_fingerprint(site_backup_capture());$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}

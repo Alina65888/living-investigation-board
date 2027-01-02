@@ -66,7 +66,7 @@ function handle_festival_diploma(string $path,string $method,array $me): void {
     if($path==='/api/festival-diploma-state'&&$method==='POST'){
         if(($_SERVER['HTTP_X_HQ_DIPLOMA']??'')!=='1')fail(403,'Обновите страницу');
         if((int)($_SERVER['CONTENT_LENGTH']??0)>5*1024*1024)fail(413,'Слишком большой комплект дипломов');
-        $b=read_json();$state=festival_validate($b);$rev=$b->revision??null;
+        $b=read_json(5*1024*1024);$state=festival_validate($b);$rev=$b->revision??null;
         if(!is_int($rev)||$rev<0)fail(400,'Некорректная версия');
         $st=q('UPDATE festival_diploma_drafts SET data=?,revision=revision+1 WHERE email=? AND revision=?',[json_encode($state,JSON_FLAGS),$me['email'],$rev]);
         if($st->rowCount()!==1)fail(409,'Комплект изменён в другой вкладке. Сохраните HTML-копию текущих правок и обновите страницу');

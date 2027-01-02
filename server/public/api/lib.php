@@ -124,10 +124,15 @@ function is_https(): bool
 {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['SERVER_PORT'] ?? '') === '443';
 }
-function read_json(): object
+function read_json(int $maxBytes = 24 * 1024 * 1024): object
 {
-    if (!str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) fail(415, 'Ожидался JSON');
-    $body = json_decode((string)file_get_contents('php://input'));
+    $type = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
+    if ($type !== 'application/json') fail(415, 'Ожидался JSON');
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBytes) fail(413, 'Запрос превышает допустимый размер.');
+    $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+    if ($raw === false) fail(400, 'Не удалось прочитать запрос.');
+    if (strlen($raw) > $maxBytes) fail(413, 'Запрос превышает допустимый размер.');
+    $body = json_decode($raw);
     if (!is_object($body)) fail(400, 'Некорректный запрос');
     return $body;
 }

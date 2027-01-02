@@ -9,12 +9,13 @@ const ADMIN = { name: 'Алина Руководитель', email: 'boss@exampl
 
 function client() {
   let jar = '';
-  const call = async (path, body, { raw = false, form } = {}) => {
+  const call = async (path, body, { raw = false, form, headers = {}, stream } = {}) => {
     if(path==='/api/workspace'&&body)body={syncProtocol:2,...body};
     const r = await fetch(BASE + path, {
-      method: body || form ? 'POST' : 'GET',
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(jar ? { Cookie: jar } : {}) },
-      body: form || (body ? JSON.stringify(body) : undefined)
+      method: body || form || stream ? 'POST' : 'GET',
+      headers: { ...(body || stream ? { 'Content-Type': 'application/json' } : {}), ...(jar ? { Cookie: jar } : {}), ...headers },
+      body: stream || form || (body ? JSON.stringify(body) : undefined),
+      ...(stream ? { duplex: 'half' } : {})
     });
     const set = r.headers.get('set-cookie');
     if (set) jar = set.split(';')[0];
@@ -59,6 +60,48 @@ test('member must replace the temporary password', async () => {
   assert.equal((await anna('/api/workspace')).status, 200);
   await ivan('/api/login', { email: 'ivan@example.com', password: ivanTemp });
   await ivan('/api/password', { next: 'ivan-password-1' });
+});
+
+test('documents, backup, Drive and template APIs enforce the administrator role', async () => {
+  for (const path of ['/api/backup', '/api/backup/snapshots', '/api/google-drive/status', '/api/google-drive/contract-status']) {
+    assert.equal((await boss(path)).status, 200, path);
+    assert.equal((await anna(path)).status, 403, path);
+    assert.equal((await stranger(path)).status, 401, path);
+  }
+  const asset = '/api/docs/template-assets/' + '0'.repeat(64);
+  assert.equal((await boss(asset)).status, 404);
+  assert.equal((await anna(asset)).status, 403);
+  assert.equal((await anna('/api/backup/restore', {})).status, 403);
+  assert.equal((await anna('/api/docs', { data: {} })).status, 403);
+});
+
+test('JSON parser accepts media type parameters and bounds streamed diploma drafts', async () => {
+  const path = '/api/festival-diploma-state';
+  const headers = { 'X-HQ-DIPLOMA': '1', 'Content-Type': 'Application/JSON; charset=UTF-8' };
+  const draft = {
+    records: [{
+      mode: 'solo', group: '', solo: 'Тестовый получатель', title: 'Диплом',
+      direction: '', country: '', school: '', leader: '', choreo: '', members: '',
+      specialName: '', verb: '', festival: '', position: '', signer: '', place: ''
+    }],
+    stamp: { x: 125, y: 246, width: 38 }
+  };
+  const wrongType = await anna(path, {}, { headers: { ...headers, 'Content-Type': 'application/jsonp' } });
+  assert.equal(wrongType.status, 415);
+  const normal = await anna(path, { ...draft, revision: 0 }, { headers });
+  assert.equal(normal.status, 200);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from('{"revision":1,"title":"'));
+      for (let i = 0; i < 5; i++) controller.enqueue(Buffer.alloc(1024 * 1024, 'x'));
+      controller.enqueue(Buffer.from('"}'));
+      controller.close();
+    }
+  });
+  assert.equal((await anna(path, null, { headers, stream })).status, 413);
+  const next = await anna(path, { ...draft, revision: 1 }, { headers });
+  assert.equal(next.status, 200, 'rejected draft must leave the previous version intact');
+  assert.equal(next.data.revision, 2);
 });
 
 test('admin saves the workspace; people are linked by name', async () => {
