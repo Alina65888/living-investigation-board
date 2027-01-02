@@ -122,9 +122,23 @@ test('custom estimate text is protected while generated titles follow the projec
  assert.equal(custom.subtitle,'Особая смета: Фестиваль, этап 2');assert.equal(custom.registryTitle,'Отчет по Фестиваль');assert.equal(custom.officialName,'Ручное наименование');assert.equal(auto.subtitle,'на реализацию проекта «Фестиваль народов» в 2026 году');assert.equal(synchronizeProjectDocuments(data),false);
 });
 
-test('changing funding type updates existing estimate layouts without dropping expense rows',()=>{
+test('opening a historical estimate keeps its original layout even when the annual funding type differs',()=>{
+ const folder={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
+ const estimate={id:'legacy',folderId:'f',year:'2026',format:'competition',heading:'Историческая смета',items:[{id:'row',section:3,name:'Оборудование',qty:2,price:150}]};
+ const originalItems=structuredClone(estimate.items);
+ const data={folders:[folder],deals:[],estimates:[estimate]};
+ synchronizeProjectDocuments(data);
+ assert.equal(estimate.format,'competition');
+ assert.equal(estimate.sectionSchemaVersion,undefined);
+ assert.equal(estimate.heading,'Историческая смета');
+ assert.deepEqual(estimate.items,originalItems);
+ assert.equal(synchronizeProjectDocuments(data),false);
+});
+
+test('changing funding type in the annual card updates existing layouts without dropping expense rows',()=>{
  const f={id:'f',name:'Проект',profiles:{2026:{fundingType:'grant'}}};
  const e={id:'e',folderId:'f',year:'2026',format:'grant',heading:'Бюджет',projectInfo:{name:'Проект',fundingType:'grant'},items:[{id:'insurance',section:2,name:'Взносы',qty:1,price:100},{id:'other',section:0,name:'Координатор',qty:2,price:150}]};
- f.profiles[2026].fundingType='subsidy';synchronizeProjectDocuments({folders:[f],deals:[],estimates:[e]});
+ const changedFolder=structuredClone(f);changedFolder.profiles[2026].fundingType='subsidy';
+ synchronizeProjectDocuments({folders:[changedFolder],deals:[],estimates:[e]},[f]);
  assert.equal(e.format,'competition');assert.equal(e.items.length,2);assert.equal(e.items[0].section,-1);assert.equal(e.items[0].previousSection,'Страховые взносы');assert.equal(e.items[1].section,-1);assert.match(e.items[1].previousSection,/Оплата труда штатных/);assert.equal(e.items[1].price,150);
 });

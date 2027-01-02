@@ -88,10 +88,12 @@ export function applyEstimateProjectDefaults(estimate,folder,oldFolder=folder,up
  estimate.heading=estimateHeading(estimate);
  const card=resolvedProject(folder,estimate.year),old=estimate.projectInfo||resolvedProject(oldFolder,estimate.year);
  const format=card.fundingType==='grant'?'grant':card.fundingType==='subsidy'?'competition':null;
- // Older subsidy templates have their own sections. Saving the annual card is not a format upgrade.
+ // Compare annual cards supplied by an explicit card edit. Hydration may see
+ // older estimates that have no projectInfo or use a different funding layout.
+ const fundingChanged=projectCard(oldFolder,estimate.year).fundingType!==card.fundingType;
  const sameSubsidy=format==='competition'&&['forum','subsidy'].includes(estimate.format);
  if(!estimate.driveSections?.length&&format&&estimate.format!==format&&
-    (upgradeSubsidy||(!sameSubsidy&&(!estimate.projectInfo||old.fundingType!==card.fundingType)))){
+    (upgradeSubsidy||(!sameSubsidy&&fundingChanged))){
   const before=estimate.heading;
   const previousHeading=BUDGET_FORMATS[estimate.format]?.heading;
   remapBudgetFormat(estimate,format);

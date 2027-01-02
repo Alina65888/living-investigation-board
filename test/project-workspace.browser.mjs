@@ -17,7 +17,7 @@ const contentTypes = {'.html':'text/html', '.css':'text/css', '.js':'text/javasc
 const docsRoute = '#view=docs&folder=forum&year=2026';
 const taskRoute = '#view=list&project=board-a&task=task-a';
 const widths = [320, 375, 390, 430, 768, 1024, 1440];
-const profiles = {'2026':{},'2025':{}};
+const profiles = {'2026':{},'2025':{fundingType:'grant'}};
 const folders = [
   {id:'forum', code:'ФОР', organization:'МАНТ', name:'Форум «Городские инициативы»', workspaceProjectId:'board-a', profiles},
   {id:'school', code:'ШК', organization:'ЦКД', name:'Школа молодых руководителей культурных проектов муниципальных районов', profiles},
