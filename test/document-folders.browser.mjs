@@ -101,6 +101,7 @@ try{
       await page.locator('[data-view=docs]').click();
       await page.locator('[data-folder="mant-pearl"]').click();
       await page.locator('[data-year="2026"]').click();
+      await page.locator('[data-document-sync]').getByText('Сохранено на сайте',{exact:true}).waitFor();
       await page.locator('[data-project-links]').click();
       const dialog=page.locator('dialog.document-links');
       await dialog.locator('select').first().selectOption('p1');
